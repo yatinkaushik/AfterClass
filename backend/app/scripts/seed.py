@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
     Activity,
@@ -248,7 +249,7 @@ EXTRA_PROFILES = [
 ]
 
 
-def seed_database(db: Session) -> None:
+def seed_database(db: Session, *, include_demo: bool = True) -> None:
     """Idempotently seed SRM KTR, secondary campuses, 34 fictional students, hangouts, and sample data."""
     if db.query(Campus).count() > 0:
         return
@@ -293,6 +294,10 @@ def seed_database(db: Session) -> None:
     )
     db.add_all([srm_ktr, srm_rmp, iitm])
     db.flush()
+
+    if not include_demo:
+        db.commit()
+        return
 
     pw_hash = hash_password(DEMO_PASSWORD)
     users_by_handle: dict[str, User] = {}
@@ -527,8 +532,8 @@ def main() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_database(db)
-        print("AfterClass database seeded successfully with 34 fictional profiles.")
+        seed_database(db, include_demo=settings.APP_ENV == "development")
+        print("AfterClass database seed completed.")
     finally:
         db.close()
 

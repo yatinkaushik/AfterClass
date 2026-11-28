@@ -17,6 +17,7 @@ from app.schemas import (
     TokenResponse,
     VerifyEmailRequest,
 )
+from app.scripts.seed import CORE_STUDENTS, DEMO_PASSWORD, EXTRA_PROFILES
 from app.security.deps import bearer_scheme, get_current_user, hash_token
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.passwords import hash_password, verify_password
@@ -25,6 +26,15 @@ from app.services.email_outbox import email_service
 from app.utils.profile_helpers import calculate_age
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+DEMO_SIGN_INS = {
+    student["handle"]: student["email"]
+    for student in CORE_STUDENTS
+    if student["handle"] in {"aarav.cse", "ananya.ece"}
+}
+DEMO_EMAILS = {student["email"] for student in CORE_STUDENTS} | {
+    f"{profile[0]}@srmist.edu.in" for profile in EXTRA_PROFILES
+}
 
 
 def _issue_verification(db: Session, user: User, campus: Campus) -> dict:
@@ -111,7 +121,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
     outbox_record = _issue_verification(db, user, campus)
     return {
-        "message": "Account created. Check your institutional email (or local dev outbox) for your verification code.",
+        "message": "Account created. Your verification code was written to the local outbox.",
         "email": user.email,
         "campus": campus.short_name,
         "dev_outbox_id": outbox_record["id"] if settings.DEBUG else None,
@@ -175,7 +185,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     check_rate_limit(db, f"login:{client_ip}:{email}", max_requests=20, window_seconds=60)
 
     user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    demo_password_disabled = (
+        settings.APP_ENV != "development" and email in DEMO_EMAILS and payload.password == DEMO_PASSWORD
+    )
+    if demo_password_disabled or not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid institutional email or password.",
@@ -195,6 +208,14 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
         refresh_token=create_refresh_token(user.id),
     )
+
+
+@router.post("/dev-demo/{handle}", response_model=TokenResponse, include_in_schema=False)
+def dev_demo_login(handle: str, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+    email = DEMO_SIGN_INS.get(handle)
+    if settings.APP_ENV != "development" or not email:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo sign-in is unavailable.")
+    return login(LoginRequest(email=email, password=DEMO_PASSWORD), request, db)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -281,6 +302,6 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 @router.get("/dev-outbox")
 def dev_outbox(email: str | None = None) -> list[dict]:
     """Local development helper to inspect verification codes in storage/email_outbox."""
-    if not settings.DEBUG and settings.APP_ENV != "development":
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available in production.")
+    if settings.APP_ENV != "development":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available outside development.")
     return email_service.list_emails(to_email=email, limit=15)

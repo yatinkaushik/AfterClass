@@ -16,7 +16,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [ ] Phase 1: Audit & `PHASE_2_PROGRESS.md` + Git checkpoint
 - [x] Phase 2: Design System (`tokens.css`, Light/Dark theme, custom SVG logo)
 - [x] Phase 3: Mobile-first 5-tab Shell (`AppLayout.tsx`)
-- [ ] Phase 4: Consumer Landing Page (`LandingAuthPage.tsx`)
+- [x] Phase 4: Consumer Landing Page (`LandingAuthPage.tsx`)
 - [ ] Phase 5: Multi-step Onboarding (`OnboardingPage.tsx`)
 - [x] Phase 6: Discovery Redesign (intent filters, persistent action bar, photo/prompt likes, filter sheet, swipe/keyboard)
 - [ ] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
@@ -40,3 +40,16 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Chromium Playwright checks passed at **360?800, 390?844, 430?932, and 1440?900** in light and dark themes. Pass, Send Note, and Like were fully in view and clickable at scroll position zero. The suite also covered active tab highlighting, the Hangouts route, filter sizing and application, touch swipes, keyboard shortcuts, and the existing campus journey.
 - The production build passed with Vite's large-chunk warning. Vitest passed **2/2**, Playwright passed **8/8**, and the backend API suite passed **9/9**. Alembic upgraded a separate temporary SQLite database to head. Browser and backend verification used isolated seeded data.
 - [Updated screenshots](screenshots/phase-2/) cover all four viewports in both themes, plus the 390?844 filter sheet. The captures use fictional demo profiles.
+
+
+## Phase 2C delivery and verification
+
+- Shipped the mobile-first AfterClass landing page with the existing BrandMark, a persisted light/dark theme, and a product preview featuring the original fictional Ananya and Aarav illustrations. The page explains campus discovery, Secret Crush, mutual matches, Hangouts, Incognito, blocking, reporting, and the 18+ requirement.
+- Sign-in, registration, verification, and password recovery share a keyboard-accessible account dialog. Registration requires explicit age and student confirmation. The simulated outbox is scoped to the address entered in the form. New demo accounts seed only in development, and the two demo choices use a development-only endpoint instead of bundling the seeded password in the frontend.
+- The Privacy, Safety, and Community guidelines links lead to the available controls and current expectations. Formal guidelines remain in development. Email delivery still uses the simulated local outbox and requires no SMTP or external credentials.
+- Modified files include `LandingAuthPage.tsx`, `LandingAuthDialog.tsx`, `landing.css`, the static portraits, HTML metadata and web manifest, Playwright configuration and tests, and the backend authentication and seed paths with a demo-access regression test.
+- Verified the live local registration, age confirmation, verification, sign-in, password reset, and demo login flows using isolated SQLite data. Chromium checked both themes at **360?800, 390?844, 430?932, and 1440?900**, keyboard entry and focus return, reduced motion, and console errors. A production Chromium smoke check confirmed that demo and outbox controls are absent and sampled foreground/background pairs meet 4.5:1 contrast in both themes.
+- Production build passed with the existing Vite large-chunk warning. Vitest passed **2/2**, the full Playwright suite passed **13/13**, and the final focused landing and campus journey rerun passed **7/7**. Backend tests passed **10/10**. The existing local database was preserved.
+- [Mobile landing](screenshots/phase-2/landing-390x844-dark.png), [desktop landing](screenshots/phase-2/landing-desktop-full-dark.png), and [mobile registration](screenshots/phase-2/landing-390x844-registration-light.png). The screenshot folder includes both themes at all four viewport sizes.
+
+**Next task for Phase 2D** is to implement the multi-step onboarding flow for newly verified students, save progress through the existing profile API, and check that returning users with completed profiles go directly to Discovery.

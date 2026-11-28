@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LandingAuthPage } from "@/pages/LandingAuthPage";
@@ -7,6 +7,7 @@ import { useAuthStore } from "@/stores/authStore";
 
 describe("AfterClass Frontend", () => {
   beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
     useAuthStore.setState({ accessToken: null, refreshToken: null, toasts: [] });
     vi.stubGlobal(
       "fetch",
@@ -43,9 +44,12 @@ describe("AfterClass Frontend", () => {
       </QueryClientProvider>
     );
 
-    expect(screen.getByText("AfterClass")).toBeInTheDocument();
-    expect(screen.getByText("Something more than attendance.")).toBeInTheDocument();
-    expect(screen.getByText(/Aarav Sharma/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Something more\s+than attendance\./);
+    expect(screen.getByRole("button", { name: "Create an account" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Aarav Sharma/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
+    expect(screen.getByRole("dialog", { name: "Welcome back." })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Aarav Sharma/i })).toBeVisible();
   });
 
   it("manages auth tokens in Zustand store", () => {

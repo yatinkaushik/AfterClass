@@ -19,7 +19,7 @@ async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_database(db)
+        seed_database(db, include_demo=settings.APP_ENV == "development")
     finally:
         db.close()
     yield

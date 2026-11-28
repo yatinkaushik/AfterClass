@@ -4,8 +4,8 @@
   "description": "Something more than attendance. Privacy-first college dating and social discovery.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0d12",
-  "theme_color": "#e11d48",
+  "background_color": "#100e17",
+  "theme_color": "#100e17",
   "icons": [
     {
       "src": "/icon.svg",

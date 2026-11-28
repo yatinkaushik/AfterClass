@@ -9,6 +9,7 @@ const viewportSizes = [
 
 async function openDiscovery(page: Page, demoUser: RegExp = /Ananya Iyer/i) {
   await page.goto("/");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: demoUser }).click();
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
   await expect(page.getByTestId("discovery-photo")).toBeVisible();

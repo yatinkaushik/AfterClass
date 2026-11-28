@@ -10,10 +10,10 @@ test("full campus user journey with zero console errors", async ({
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "AfterClass" })).toBeVisible();
-  await expect(page.getByText("Something more than attendance.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Something more than attendance." })).toBeVisible();
 
   // Quick demo login as Aarav (Admin + Student)
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: /Aarav Sharma/i }).click();
   await expect(page).toHaveURL(/\/discover/);
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
@@ -58,11 +58,13 @@ test("multi-user privacy check in independent browser contexts", async ({ browse
 
   // User 1 (Aarav) signs in
   await page1.goto("/");
+  await page1.getByRole("button", { name: "Sign in", exact: true }).click();
   await page1.getByRole("button", { name: /Aarav Sharma/i }).click();
   await expect(page1).toHaveURL(/\/discover/);
 
   // User 2 (Ananya) signs in independently
   await page2.goto("/");
+  await page2.getByRole("button", { name: "Sign in", exact: true }).click();
   await page2.getByRole("button", { name: /Ananya Iyer/i }).click();
   await expect(page2).toHaveURL(/\/discover/);
 

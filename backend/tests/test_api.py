@@ -400,3 +400,22 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     # 5. Session revocation on logout
     assert client.post("/api/v1/auth/logout", headers=diya_hdr).status_code == 200
     assert client.get("/api/v1/profile/me", headers=diya_hdr).status_code == 401
+
+
+
+def test_landing_demo_sign_in_is_development_only(client: TestClient, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "APP_ENV", "development")
+    demo = client.post("/api/v1/auth/dev-demo/aarav.cse")
+    assert demo.status_code == 200
+    assert demo.json()["access_token"]
+    assert client.post("/api/v1/auth/dev-demo/non-demo-handle").status_code == 404
+
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    assert client.post("/api/v1/auth/dev-demo/aarav.cse").status_code == 404
+    assert client.get("/api/v1/auth/dev-outbox").status_code == 404
+    assert client.post("/api/v1/auth/login", json={
+        "email": "aarav.cse@srmist.edu.in",
+        "password": DEMO_PASSWORD,
+    }).status_code == 401
