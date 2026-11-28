@@ -43,19 +43,19 @@ export function LikesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">People Who Liked You</h1>
-        <p className="text-xs text-zinc-400">
+        <h1 className="text-2xl font-bold text-[var(--ac-text)]">People Who Liked You</h1>
+        <p className="text-xs text-[var(--ac-muted)]">
           Always 100% free to view and match — zero blurred cards or paywalls.
         </p>
       </div>
 
       {isLoading ? (
-        <p className="text-sm text-zinc-400">Loading likes...</p>
+        <p className="text-sm text-[var(--ac-muted)]">Loading likes...</p>
       ) : likes.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-zinc-900/50 p-10 text-center">
-          <Sparkles className="mx-auto h-9 w-9 text-rose-400" />
-          <h3 className="mt-3 text-base font-semibold text-white">No pending likes right now</h3>
-          <p className="mt-1 text-xs text-zinc-400">
+        <div className="rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-10 text-center">
+          <Sparkles className="mx-auto h-9 w-9 text-[var(--ac-rose-ink)]" />
+          <h3 className="mt-3 text-base font-semibold text-[var(--ac-text)]">No pending likes right now</h3>
+          <p className="mt-1 text-xs text-[var(--ac-muted)]">
             Update your prompts or join a Campus Hangout to meet more students.
           </p>
         </div>
@@ -64,9 +64,9 @@ export function LikesPage() {
           {likes.map((card) => (
             <div
               key={card.user_id}
-              className="overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 shadow-lg"
+              className="overflow-hidden rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] shadow-lg"
             >
-              <div className="relative aspect-[4/3.5] bg-zinc-800">
+              <div className="relative aspect-[4/3.5] bg-[var(--ac-surface-2)]">
                 {card.photos[0] && (
                   <img
                     src={card.photos[0].url}
@@ -80,22 +80,30 @@ export function LikesPage() {
               </div>
               <div className="space-y-3 p-4">
                 <div>
-                  <h3 className="text-base font-bold text-white">
+                  <h3 className="text-base font-bold text-[var(--ac-text)]">
                     {card.display_name}, {card.age}
                   </h3>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-[var(--ac-muted)]">
                     {card.degree_level} · {card.department}
                   </p>
                 </div>
+                {card.liked_item_type === "photo" && (
+                  <p className="text-xs font-medium text-[var(--ac-rose-ink)]">Liked one of your photos</p>
+                )}
+                {card.liked_item_type === "prompt" && (
+                  <p className="break-words text-xs font-medium text-[var(--ac-rose-ink)]">
+                    {card.liked_item_ref ? `Liked your prompt ?${card.liked_item_ref}?` : "Liked one of your prompts"}
+                  </p>
+                )}
                 {card.liked_you_note && (
-                  <p className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+                  <p className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-2.5 text-xs text-[var(--ac-rose-ink)]">
                     "{card.liked_you_note}"
                   </p>
                 )}
                 <div className="flex gap-2">
                   <button
                     onClick={() => respond(card, "pass")}
-                    className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-white/10 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5"
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-[var(--ac-border)] py-2 text-xs font-medium text-[var(--ac-text)] hover:bg-white/5"
                   >
                     <X className="h-4 w-4" /> Pass
                   </button>

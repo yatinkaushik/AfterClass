@@ -94,30 +94,30 @@ export function ProfilePage() {
   };
 
   if (isLoading || !profile) {
-    return <p className="text-sm text-zinc-400">Loading profile...</p>;
+    return <p className="text-sm text-[var(--ac-muted)]">Loading profile...</p>;
   }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Your Campus Profile</h1>
-        <p className="text-xs text-zinc-400">
+        <h1 className="text-2xl font-bold text-[var(--ac-text)]">Your Campus Profile</h1>
+        <p className="text-xs text-[var(--ac-muted)]">
           @{profile.handle} · {profile.campus.name}
         </p>
       </div>
 
       {/* Photos */}
-      <div className="rounded-3xl border border-white/10 bg-zinc-900/70 p-6">
+      <div className="rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-white">Profile Photos (EXIF Stripped)</h2>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15">
+          <h2 className="text-sm font-semibold text-[var(--ac-text)]">Profile Photos (EXIF Stripped)</h2>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-[var(--ac-text)] hover:bg-white/15">
             <Upload className="h-3.5 w-3.5" /> Add Photo
             <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
           </label>
         </div>
         <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
           {profile.photos.map((ph) => (
-            <div key={ph.id} className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-zinc-800">
+            <div key={ph.id} className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-[var(--ac-surface-2)]">
               <img src={ph.thumb_url} alt="Profile" className="h-full w-full object-cover" />
               <button
                 type="button"
@@ -129,7 +129,7 @@ export function ProfilePage() {
             </div>
           ))}
           {profile.photos.length === 0 && (
-            <div className="col-span-3 flex aspect-[3/2] items-center justify-center rounded-2xl border border-dashed border-white/15 text-xs text-zinc-500">
+            <div className="col-span-3 flex aspect-[3/2] items-center justify-center rounded-2xl border border-dashed border-[var(--ac-border)] text-xs text-[var(--ac-muted)]">
               <Plus className="mr-1 h-4 w-4" /> Upload a photo
             </div>
           )}
@@ -137,13 +137,13 @@ export function ProfilePage() {
       </div>
 
       {/* Profile Form */}
-      <form onSubmit={handleSave} className="space-y-5 rounded-3xl border border-white/10 bg-zinc-900/70 p-6">
+      <form onSubmit={handleSave} className="space-y-5 rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
         <div className="flex items-center justify-between rounded-2xl border border-violet-500/25 bg-violet-500/10 p-4">
           <div className="flex items-center gap-3">
             <EyeOff className="h-5 w-5 text-violet-300" />
             <div>
-              <p className="text-sm font-semibold text-white">Incognito Discovery</p>
-              <p className="text-xs text-zinc-400">
+              <p className="text-sm font-semibold text-[var(--ac-text)]">Incognito Discovery</p>
+              <p className="text-xs text-[var(--ac-muted)]">
                 Hide from general discovery. Only people you like can see your profile.
               </p>
             </div>
@@ -157,11 +157,11 @@ export function ProfilePage() {
         </div>
 
         <div>
-          <label className="text-xs font-medium text-zinc-300">Looking For</label>
+          <label className="text-xs font-medium text-[var(--ac-text)]">Looking For</label>
           <select
             value={intent}
             onChange={(e) => setIntent(e.target.value as Profile["intent"])}
-            className="mt-1 w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-white"
+            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-sm text-[var(--ac-text)]"
           >
             <option value="dating">Dating</option>
             <option value="friends">Campus Friends</option>
@@ -171,26 +171,26 @@ export function ProfilePage() {
         </div>
 
         <div>
-          <label className="text-xs font-medium text-zinc-300">Bio</label>
+          <label className="text-xs font-medium text-[var(--ac-text)]">Bio</label>
           <textarea
             rows={3}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-white/10 bg-zinc-950 p-3 text-sm text-white"
+            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] p-3 text-sm text-[var(--ac-text)]"
           />
         </div>
 
         <div>
-          <label className="text-xs font-medium text-zinc-300">Interests (comma separated)</label>
+          <label className="text-xs font-medium text-[var(--ac-text)]">Interests (comma separated)</label>
           <input
             value={interestsText}
             onChange={(e) => setInterestsText(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-white"
+            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-sm text-[var(--ac-text)]"
           />
         </div>
 
-        <div className="space-y-3 border-t border-white/10 pt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+        <div className="space-y-3 border-t border-[var(--ac-border)] pt-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
             Personality Compatibility Sliders (1–5)
           </h3>
           {(
@@ -203,7 +203,7 @@ export function ProfilePage() {
             ] as const
           ).map(([key, label]) => (
             <div key={key} className="flex items-center justify-between gap-4">
-              <span className="w-48 text-xs text-zinc-300">{label}</span>
+              <span className="w-48 text-xs text-[var(--ac-text)]">{label}</span>
               <input
                 type="range"
                 min={1}
@@ -214,7 +214,7 @@ export function ProfilePage() {
                 }
                 className="flex-1 accent-rose-500"
               />
-              <span className="w-6 text-right text-xs font-bold text-rose-300">
+              <span className="w-6 text-right text-xs font-bold text-[var(--ac-rose-ink)]">
                 {personality[key]}
               </span>
             </div>
@@ -232,20 +232,20 @@ export function ProfilePage() {
 
       {/* Blocked Users */}
       {blockedUsers.length > 0 && (
-        <div className="rounded-3xl border border-white/10 bg-zinc-900/70 p-6">
-          <h2 className="text-sm font-semibold text-white">Blocked Users</h2>
+        <div className="rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
+          <h2 className="text-sm font-semibold text-[var(--ac-text)]">Blocked Users</h2>
           <div className="mt-3 space-y-2">
             {blockedUsers.map((u) => (
               <div
                 key={u.user_id}
-                className="flex items-center justify-between rounded-xl bg-zinc-950 px-3.5 py-2.5 text-xs"
+                className="flex items-center justify-between rounded-xl bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-xs"
               >
                 <span>
                   {u.display_name} (@{u.handle})
                 </span>
                 <button
                   onClick={() => handleUnblock(u.user_id)}
-                  className="text-rose-400 hover:underline"
+                  className="text-[var(--ac-rose-ink)] hover:underline"
                 >
                   Unblock
                 </button>
@@ -257,8 +257,8 @@ export function ProfilePage() {
 
       {/* Danger Zone: Account Deletion */}
       <div className="rounded-3xl border border-red-500/20 bg-red-500/5 p-6">
-        <h2 className="text-sm font-semibold text-red-300">Delete Account</h2>
-        <p className="mt-1 text-xs text-zinc-400">
+        <h2 className="text-sm font-semibold text-[var(--ac-danger)]">Delete Account</h2>
+        <p className="mt-1 text-xs text-[var(--ac-muted)]">
           Permanently remove your profile, photos, matches, and messages from AfterClass.
         </p>
         <button
@@ -268,7 +268,7 @@ export function ProfilePage() {
             await apiFetch("/api/v1/profile/me", { method: "DELETE" });
             useAuthStore.getState().logout();
           }}
-          className="mt-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
+          className="mt-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-2 text-xs font-semibold text-[var(--ac-danger)] hover:bg-red-500/25"
         >
           Delete My Account
         </button>

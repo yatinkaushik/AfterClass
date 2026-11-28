@@ -335,3 +335,68 @@ def test_password_reset_undo_weekly_pick_and_account_deletion(client: TestClient
     assert del_res.status_code == 204
     assert client.post("/api/v1/auth/login", json={"email": "rohan.ai@srmist.edu.in", "password": "NewPassword@2026"}).status_code == 401
 
+
+def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
+    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
+    diya_hdr = _login(client, "diya.mba@srmist.edu.in")
+
+    # 1. Blind Match: join & verify identity is hidden until mutual reveal
+    bm = client.post("/api/v1/blind-match/join", headers=diya_hdr)
+    assert bm.status_code == 201, bm.text
+    bm_data = bm.json()
+    assert bm_data["status"] == "active"
+    assert bm_data["revealed_user"] is None
+    assert bm_data["my_alias"] != bm_data["other_alias"]
+    sess_id = bm_data["id"]
+
+    msg = client.post(
+        f"/api/v1/blind-match/{sess_id}/messages",
+        headers=diya_hdr,
+        json={"content": "Guess my favorite spot on campus!"},
+    )
+    assert msg.status_code == 201
+
+    # 2. Daily question & date ideas
+    dq = client.get("/api/v1/discovery/daily-question", headers=aarav_hdr)
+    assert dq.status_code == 200
+    ans = client.post(
+        "/api/v1/discovery/daily-question",
+        headers=aarav_hdr,
+        json={"answer": "Filter coffee at Java Green after 4 PM."},
+    )
+    assert ans.status_code == 200
+    assert len(client.get("/api/v1/discovery/date-ideas", headers=aarav_hdr).json()) >= 3
+
+    # 3. Data export & Pause discovery privacy
+    exp = client.get("/api/v1/profile/export", headers=aarav_hdr)
+    assert exp.status_code == 200
+    assert exp.json()["profile"]["handle"] == "aarav.cse"
+
+    client.put("/api/v1/profile/me", headers=aarav_hdr, json={"is_paused": True})
+    assert client.get("/api/v1/discovery/feed", headers=aarav_hdr).json() == []
+    client.put("/api/v1/profile/me", headers=aarav_hdr, json={"is_paused": False})
+
+    # 4. Photo verification submission & admin review
+    img = Image.new("RGB", (300, 300), (244, 91, 135))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    buf.seek(0)
+    pv = client.post(
+        "/api/v1/profile/photo-verification",
+        headers=diya_hdr,
+        data={"pose_prompt": "Two fingers near chin"},
+        files={"file": ("pose.jpg", buf, "image/jpeg")},
+    )
+    assert pv.status_code == 201
+    req_id = pv.json()["id"]
+    rev = client.post(
+        f"/api/v1/admin/verifications/{req_id}/review",
+        headers=aarav_hdr,
+        json={"decision": "approved", "notes": "Pose verified"},
+    )
+    assert rev.status_code == 200
+    assert len(client.get("/api/v1/admin/audit-logs", headers=aarav_hdr).json()) >= 1
+
+    # 5. Session revocation on logout
+    assert client.post("/api/v1/auth/logout", headers=diya_hdr).status_code == 200
+    assert client.get("/api/v1/profile/me", headers=diya_hdr).status_code == 401

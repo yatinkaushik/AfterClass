@@ -3,7 +3,16 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models import Block, Profile, User
-from app.schemas import CampusOut, MatchUserPreview, PersonalityTraits, PhotoItem, ProfileOut, PromptItem
+from app.schemas import (
+    CampusOut,
+    DailyAnswerItem,
+    MatchUserPreview,
+    MusicTaste,
+    PersonalityTraits,
+    PhotoItem,
+    ProfileOut,
+    PromptItem,
+)
 
 
 def calculate_age(birth_date: date) -> int:
@@ -31,6 +40,7 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
         user_id=user.id,
         handle=profile.handle,
         display_name=profile.display_name,
+        pronouns=profile.pronouns,
         gender=profile.gender,
         interested_in=profile.interested_in_json or ["all"],
         department=profile.department,
@@ -40,10 +50,22 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
         intent=profile.intent,
         prompts=[PromptItem(**p) for p in (profile.prompts_json or [])],
         interests=profile.interests_json or [],
+        music_taste=MusicTaste(**(profile.music_taste_json or {})),
+        daily_answer=DailyAnswerItem(**profile.daily_answer_json) if profile.daily_answer_json else None,
         personality=PersonalityTraits(**(profile.personality_json or {})),
         photos=[PhotoItem(**ph) for ph in (profile.photos_json or [])],
         is_incognito=profile.is_incognito,
+        is_paused=profile.is_paused,
         show_department=profile.show_department,
+        hide_graduation_year=profile.hide_graduation_year,
+        exclude_same_department=profile.exclude_same_department,
+        exclude_same_year=profile.exclude_same_year,
+        show_online_status=profile.show_online_status,
+        show_read_receipts=profile.show_read_receipts,
+        secret_crush_opt_in=profile.secret_crush_opt_in,
+        blind_match_opt_in=profile.blind_match_opt_in,
+        onboarding_completed=profile.onboarding_completed,
+        photo_verified=profile.photo_verified,
         campus=CampusOut.model_validate(user.campus),
         age=calculate_age(user.birth_date),
         is_verified=user.is_verified,

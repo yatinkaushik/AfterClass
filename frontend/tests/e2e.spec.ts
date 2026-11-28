@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("full campus user journey with zero console errors and screenshots", async ({
+test("full campus user journey with zero console errors", async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -12,40 +12,40 @@ test("full campus user journey with zero console errors and screenshots", async 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "AfterClass" })).toBeVisible();
   await expect(page.getByText("Something more than attendance.")).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/01-landing.png", fullPage: true });
 
   // Quick demo login as Aarav (Admin + Student)
   await page.getByRole("button", { name: /Aarav Sharma/i }).click();
   await expect(page).toHaveURL(/\/discover/);
-  await expect(page.getByRole("heading", { name: "Campus Discovery" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
   await expect(page.getByText(/%\s*$/m).or(page.getByText("Match")).first()).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/02-discover.png", fullPage: true });
 
-  // Navigate to Secret Crush and trigger mutual reveal with ananya.ece
-  await page.getByRole("link", { name: "Secret Crush" }).click();
+  // The seeded demo account may already have the mutual reveal from an earlier run.
+  const existingCrushes = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/secret-crush") && response.request().method() === "GET" && response.ok()
+  );
+  await page.getByRole("link", { name: "Crush", exact: true }).click();
   await expect(page).toHaveURL(/\/secret-crush/);
-  await page.getByPlaceholder(/Enter campus handle/i).fill("ananya.ece");
-  await page.getByRole("button", { name: /Add Secret Crush/i }).click();
-  await expect(page.getByText(/Mutual Reveal/i).first()).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/03-secret-crush.png", fullPage: true });
+  const crushes: { target_handle: string }[] = await (await existingCrushes).json();
+  if (!crushes.some((crush) => crush.target_handle === "ananya.ece")) {
+    await page.getByPlaceholder(/Enter campus handle/i).fill("ananya.ece");
+    await page.getByRole("button", { name: /Add Secret Crush/i }).click();
+  }
+  await expect(page.getByText(/^Mutual Reveal! Ananya/)).toBeVisible();
 
   // Navigate to Hangouts
   await page.getByRole("link", { name: "Hangouts" }).click();
   await expect(page).toHaveURL(/\/activities/);
   await expect(page.getByRole("heading", { name: "Campus Hangouts" })).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/04-hangouts.png", fullPage: true });
 
   // Navigate to Chat
-  await page.getByRole("link", { name: "Chat" }).click();
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
   await expect(page).toHaveURL(/\/chat/);
-  await expect(page.getByText(/Matches/i)).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/05-chat.png", fullPage: true });
+  await expect(page.getByRole("heading", { name: /^Matches/ })).toBeVisible();
 
   // Navigate to Admin
   await page.getByRole("link", { name: "Admin" }).click();
   await expect(page).toHaveURL(/\/admin/);
   await expect(page.getByRole("heading", { name: "Campus Moderation & Admin" })).toBeVisible();
-  await page.screenshot({ path: "../docs/screenshots/06-admin.png", fullPage: true });
 
   expect(consoleErrors).toEqual([]);
 });
@@ -68,8 +68,7 @@ test("multi-user privacy check in independent browser contexts", async ({ browse
 
   // Verify mobile viewport responsiveness
   await page2.setViewportSize({ width: 390, height: 844 });
-  await expect(page2.getByRole("heading", { name: "Campus Discovery" })).toBeVisible();
-  await page2.screenshot({ path: "../docs/screenshots/07-mobile-discover.png" });
+  await expect(page2.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
 
   await ctx1.close();
   await ctx2.close();

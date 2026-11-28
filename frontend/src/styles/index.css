@@ -1,13 +1,26 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
 @layer base {
-  body {
-    font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #0b0d12;
-    color: #f4f4f5;
+  html {
+    color-scheme: dark;
+    background-color: var(--ac-bg);
+    color: var(--ac-text);
+    overflow-x: hidden;
   }
 
-  /* Custom subtle scrollbars */
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  body {
+    font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--ac-bg);
+    color: var(--ac-text);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -16,10 +29,39 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--ac-border);
     border-radius: 9999px;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.24);
+}
+
+@layer components {
+  .ac-panel {
+    background: var(--ac-surface);
+    color: var(--ac-text);
+    border: 1px solid var(--ac-border);
+  }
+
+  .ac-control {
+    background: var(--ac-surface-2);
+    color: var(--ac-text);
+    border: 1px solid var(--ac-border);
+  }
+
+  button.ac-control:hover {
+    border-color: var(--ac-lavender);
+  }
+
+  .ac-primary {
+    background: var(--ac-rose);
+    color: #100e17;
+  }
+
+  .ac-primary:hover {
+    background: var(--ac-rose-hover);
+  }
+
+  .ac-control:disabled,
+  .ac-primary:disabled {
+    opacity: 0.55;
   }
 }

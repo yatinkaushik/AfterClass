@@ -70,15 +70,15 @@ export function ChatPage() {
   };
 
   return (
-    <div className="grid h-[calc(100vh-9.5rem)] grid-cols-1 overflow-hidden rounded-3xl border border-white/10 bg-zinc-900/70 md:grid-cols-12">
+    <div className="grid h-[calc(100vh-9.5rem)] grid-cols-1 overflow-hidden rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] md:grid-cols-12">
       {/* Left Matches List */}
-      <div className="border-b border-white/10 p-3 md:col-span-4 md:border-b-0 md:border-r">
-        <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+      <div className="border-b border-[var(--ac-border)] p-3 md:col-span-4 md:border-b-0 md:border-r">
+        <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
           Matches ({matches.length})
         </h2>
         <div className="space-y-1 overflow-y-auto">
           {matches.length === 0 ? (
-            <p className="p-4 text-xs text-zinc-500">
+            <p className="p-4 text-xs text-[var(--ac-muted)]">
               No matches yet. Head to Discover or Secret Crush!
             </p>
           ) : (
@@ -90,7 +90,7 @@ export function ChatPage() {
                   m.id === activeMatchId ? "bg-rose-500/15 ring-1 ring-rose-500/30" : "hover:bg-white/5"
                 }`}
               >
-                <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-zinc-800">
+                <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-[var(--ac-surface-2)]">
                   {m.other_user.photos[0] ? (
                     <img
                       src={m.other_user.photos[0].thumb_url}
@@ -105,7 +105,7 @@ export function ChatPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between">
-                    <span className="truncate text-sm font-semibold text-white">
+                    <span className="truncate text-sm font-semibold text-[var(--ac-text)]">
                       {m.other_user.display_name}
                     </span>
                     {m.unread_count > 0 && (
@@ -114,7 +114,7 @@ export function ChatPage() {
                       </span>
                     )}
                   </div>
-                  <p className="truncate text-xs text-zinc-400">
+                  <p className="truncate text-xs text-[var(--ac-muted)]">
                     {m.last_message ||
                       (m.origin === "secret_crush" ? "Secret Crush Reveal!" : "Say hello")}
                   </p>
@@ -128,25 +128,25 @@ export function ChatPage() {
       {/* Right Thread */}
       <div className="flex flex-col md:col-span-8">
         {!activeMatch ? (
-          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-zinc-400">
-            <MessageCircle className="h-10 w-10 text-zinc-600" />
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-[var(--ac-muted)]">
+            <MessageCircle className="h-10 w-10 text-[var(--ac-muted)]" />
             <p className="mt-2 text-sm">Select a match to start chatting.</p>
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3">
+            <div className="flex items-center justify-between border-b border-[var(--ac-border)] px-5 py-3">
               <div>
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-bold text-[var(--ac-text)]">
                   {activeMatch.other_user.display_name}
                 </h3>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-[var(--ac-muted)]">
                   @{activeMatch.other_user.handle} · {activeMatch.compatibility_score}% Match
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleUnmatch}
-                  className="rounded-xl border border-white/10 p-2 text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+                  className="rounded-xl border border-[var(--ac-border)] p-2 text-[var(--ac-muted)] hover:bg-white/5 hover:text-[var(--ac-text)]"
                   title="Unmatch"
                 >
                   <UserMinus className="h-4 w-4" />
@@ -158,7 +158,7 @@ export function ChatPage() {
                       name: activeMatch.other_user.display_name,
                     })
                   }
-                  className="rounded-xl border border-white/10 p-2 text-zinc-400 hover:bg-white/5 hover:text-rose-400"
+                  className="rounded-xl border border-[var(--ac-border)] p-2 text-[var(--ac-muted)] hover:bg-white/5 hover:text-[var(--ac-rose-ink)]"
                   title="Block or Report"
                 >
                   <ShieldAlert className="h-4 w-4" />
@@ -168,15 +168,15 @@ export function ChatPage() {
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
               {messages.length === 0 && (
-                <div className="space-y-2 rounded-2xl border border-white/10 bg-zinc-950/60 p-4 text-center">
-                  <Sparkles className="mx-auto h-5 w-5 text-rose-400" />
-                  <p className="text-xs text-zinc-400">Kick off a meaningful conversation:</p>
+                <div className="space-y-2 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] p-4 text-center">
+                  <Sparkles className="mx-auto h-5 w-5 text-[var(--ac-rose-ink)]" />
+                  <p className="text-xs text-[var(--ac-muted)]">Kick off a meaningful conversation:</p>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {ICEBREAKERS.map((ib) => (
                       <button
                         key={ib}
                         onClick={() => sendMessage(ib, "icebreaker")}
-                        className="rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs text-rose-200 hover:bg-rose-500/20"
+                        className="rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs text-[var(--ac-rose-ink)] hover:bg-rose-500/20"
                       >
                         {ib}
                       </button>
@@ -196,7 +196,7 @@ export function ChatPage() {
                       className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm ${
                         mine
                           ? "bg-gradient-to-br from-rose-600 to-purple-600 text-white"
-                          : "bg-zinc-800 text-zinc-100"
+                          : "bg-[var(--ac-surface-2)] text-[var(--ac-text)]"
                       }`}
                     >
                       <p>{msg.content}</p>
@@ -213,8 +213,8 @@ export function ChatPage() {
               <div ref={bottomRef} />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-white/10 bg-zinc-950/50 px-3 py-1.5">
-              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-3 py-1.5">
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
                 Games:
               </span>
               {[
@@ -226,7 +226,7 @@ export function ChatPage() {
                   key={prompt}
                   type="button"
                   onClick={() => sendMessage(prompt, "icebreaker")}
-                  className="shrink-0 rounded-full border border-white/10 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:border-rose-500/40 hover:text-rose-200"
+                  className="shrink-0 rounded-full border border-[var(--ac-border)] bg-[var(--ac-surface)] px-2.5 py-1 text-[11px] text-[var(--ac-text)] hover:border-rose-500/40 hover:text-[var(--ac-rose-ink)]"
                 >
                   {prompt.split(":")[0]}
                 </button>
@@ -238,13 +238,13 @@ export function ChatPage() {
                 e.preventDefault();
                 sendMessage(text);
               }}
-              className="flex items-center gap-2 border-t border-white/10 p-3"
+              className="flex items-center gap-2 border-t border-[var(--ac-border)] p-3"
             >
               <input
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={`Message ${activeMatch.other_user.display_name}...`}
-                className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-4 py-2.5 text-sm text-white outline-none focus:border-rose-500"
+                className="flex-1 rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-4 py-2.5 text-sm text-[var(--ac-text)] outline-none focus:border-rose-500"
               />
               <button
                 type="submit"

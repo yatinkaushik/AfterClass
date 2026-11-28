@@ -1,11 +1,22 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Activity, Campus, Match, Profile, Report, SecretCrush, User
+from app.models import (
+    Activity,
+    AdminAuditLog,
+    Campus,
+    Match,
+    PhotoVerificationRequest,
+    Profile,
+    Report,
+    SecretCrush,
+    User,
+)
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
+from app.services.media import media_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -134,6 +145,114 @@ def toggle_campus(
     if not campus:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campus not found.")
     campus.is_active = not campus.is_active
+    db.add(AdminAuditLog(admin_id=_admin.id, action="toggle_campus", target_type="campus", target_id=campus.id, details=f"is_active={campus.is_active}"))
     db.commit()
     db.refresh(campus)
     return campus
+
+
+@router.get("/verifications")
+def list_photo_verifications(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    reqs = db.query(PhotoVerificationRequest).order_by(PhotoVerificationRequest.created_at.desc()).all()
+    out: list[dict] = []
+    for r in reqs:
+        prof = db.query(Profile).filter(Profile.user_id == r.user_id).first()
+        out.append({
+            "id": r.id,
+            "user_id": r.user_id,
+            "handle": prof.handle if prof else f"user_{r.user_id}",
+            "pose_prompt": r.pose_prompt,
+            "image_url": r.image_url,
+            "status": r.status,
+            "created_at": r.created_at.isoformat(),
+        })
+    return out
+
+
+@router.post("/verifications/{req_id}/review")
+def review_photo_verification(
+    req_id: int,
+    decision: str = Body(..., embed=True),
+    notes: str = Body("", embed=True),
+    admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if decision not in ("approved", "rejected"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Decision must be approved or rejected.")
+    req = db.query(PhotoVerificationRequest).filter(PhotoVerificationRequest.id == req_id).first()
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification request not found.")
+
+    req.status = decision
+    req.reviewer_notes = notes
+    req.reviewed_at = datetime.now(timezone.utc)
+    if decision == "approved":
+        prof = db.query(Profile).filter(Profile.user_id == req.user_id).first()
+        if prof:
+            prof.photo_verified = True
+
+    # Delete stored verification evidence image once reviewed
+    media_service.delete_photo(req.image_id)
+    db.add(AdminAuditLog(admin_id=admin.id, action=f"photo_verification_{decision}", target_type="user", target_id=req.user_id, details=notes))
+    db.commit()
+    return {"ok": True, "status": req.status}
+
+
+@router.get("/users")
+def admin_list_users(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    rows = db.query(User, Profile).outerjoin(Profile, Profile.user_id == User.id).order_by(User.id.asc()).limit(100).all()
+    return [
+        {
+            "id": u.id,
+            "email": u.email,
+            "handle": p.handle if p else None,
+            "display_name": p.display_name if p else None,
+            "is_verified": u.is_verified,
+            "is_suspended": u.is_suspended,
+            "is_admin": u.is_admin,
+            "photo_verified": p.photo_verified if p else False,
+        }
+        for u, p in rows
+    ]
+
+
+@router.post("/users/{user_id}/toggle-suspend")
+def admin_toggle_suspend(
+    user_id: int,
+    admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target or target.is_admin:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
+    target.is_suspended = not target.is_suspended
+    target.suspension_reason = "Suspended by campus moderation." if target.is_suspended else None
+    db.add(AdminAuditLog(admin_id=admin.id, action="toggle_suspend", target_type="user", target_id=target.id, details=f"suspended={target.is_suspended}"))
+    db.commit()
+    return {"id": target.id, "is_suspended": target.is_suspended}
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    logs = db.query(AdminAuditLog).order_by(AdminAuditLog.created_at.desc()).limit(50).all()
+    return [
+        {
+            "id": l.id,
+            "admin_id": l.admin_id,
+            "action": l.action,
+            "target_type": l.target_type,
+            "target_id": l.target_id,
+            "details": l.details,
+            "created_at": l.created_at.isoformat(),
+        }
+        for l in logs
+    ]

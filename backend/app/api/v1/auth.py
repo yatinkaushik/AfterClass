@@ -1,11 +1,12 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models import Campus, Profile, User, VerificationToken
+from app.models import Campus, Profile, RevokedSession, User, VerificationToken
 from app.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -16,6 +17,7 @@ from app.schemas import (
     TokenResponse,
     VerifyEmailRequest,
 )
+from app.security.deps import bearer_scheme, get_current_user, hash_token
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.passwords import hash_password, verify_password
 from app.security.rate_limit import check_rate_limit
@@ -101,6 +103,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         prompts_json=[],
         interests_json=[],
         photos_json=[],
+        onboarding_completed=False,
     )
     db.add(profile)
     db.commit()
@@ -207,6 +210,20 @@ def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -
         access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
         refresh_token=create_refresh_token(user.id),
     )
+
+
+@router.post("/logout")
+def logout(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if credentials and credentials.credentials:
+        th = hash_token(credentials.credentials)
+        if not db.query(RevokedSession).filter(RevokedSession.token_hash == th).first():
+            db.add(RevokedSession(token_hash=th, user_id=current_user.id))
+            db.commit()
+    return {"ok": True}
 
 
 @router.post("/forgot-password")

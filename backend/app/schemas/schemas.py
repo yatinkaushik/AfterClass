@@ -104,10 +104,23 @@ class PhotoItem(BaseModel):
     thumb_url: str
 
 
+class MusicTaste(BaseModel):
+    artists: list[str] = Field(default_factory=list)
+    genres: list[str] = Field(default_factory=list)
+    anthem: str = ""
+
+
+class DailyAnswerItem(BaseModel):
+    question: str
+    answer: str
+    date: str
+
+
 class ProfileOut(BaseModel):
     user_id: int
     handle: str
     display_name: str
+    pronouns: Optional[str] = None
     gender: str
     interested_in: list[str]
     department: str
@@ -117,10 +130,22 @@ class ProfileOut(BaseModel):
     intent: str
     prompts: list[PromptItem]
     interests: list[str]
+    music_taste: MusicTaste = Field(default_factory=MusicTaste)
+    daily_answer: Optional[DailyAnswerItem] = None
     personality: PersonalityTraits
     photos: list[PhotoItem]
     is_incognito: bool
+    is_paused: bool = False
     show_department: bool
+    hide_graduation_year: bool = False
+    exclude_same_department: bool = False
+    exclude_same_year: bool = False
+    show_online_status: bool = True
+    show_read_receipts: bool = True
+    secret_crush_opt_in: bool = True
+    blind_match_opt_in: bool = True
+    onboarding_completed: bool = True
+    photo_verified: bool = False
     campus: CampusOut
     age: int
     is_verified: bool
@@ -129,6 +154,7 @@ class ProfileOut(BaseModel):
 
 class ProfileUpdate(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    pronouns: Optional[str] = Field(default=None, max_length=32)
     gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
     interested_in: Optional[list[str]] = None
     department: Optional[str] = Field(default=None, max_length=80)
@@ -138,35 +164,53 @@ class ProfileUpdate(BaseModel):
     intent: Optional[Literal["dating", "friends", "activity_partner", "open_to_anything"]] = None
     prompts: Optional[list[PromptItem]] = None
     interests: Optional[list[str]] = None
+    music_taste: Optional[MusicTaste] = None
     personality: Optional[PersonalityTraits] = None
     is_incognito: Optional[bool] = None
+    is_paused: Optional[bool] = None
     show_department: Optional[bool] = None
+    hide_graduation_year: Optional[bool] = None
+    exclude_same_department: Optional[bool] = None
+    exclude_same_year: Optional[bool] = None
+    show_online_status: Optional[bool] = None
+    show_read_receipts: Optional[bool] = None
+    secret_crush_opt_in: Optional[bool] = None
+    blind_match_opt_in: Optional[bool] = None
+    onboarding_completed: Optional[bool] = None
 
 
 class DiscoveryCardOut(BaseModel):
     user_id: int
     handle: str
     display_name: str
+    pronouns: Optional[str] = None
     age: int
     gender: str
     department: Optional[str]
     degree_level: str
-    graduation_year: int
+    graduation_year: Optional[int]
     bio: str
     intent: str
     prompts: list[PromptItem]
     interests: list[str]
+    music_taste: MusicTaste = Field(default_factory=MusicTaste)
+    daily_answer: Optional[DailyAnswerItem] = None
     photos: list[PhotoItem]
     campus_name: str
+    photo_verified: bool = False
     compatibility_score: int
     compatibility_reasons: list[str]
     liked_you_note: Optional[str] = None
+    liked_item_type: Optional[str] = None
+    liked_item_ref: Optional[str] = None
 
 
 class SwipeRequest(BaseModel):
     target_user_id: int
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
+    liked_item_type: Optional[Literal["photo", "prompt", "profile"]] = None
+    liked_item_ref: Optional[str] = Field(default=None, max_length=160)
 
 
 class SwipeResultOut(BaseModel):

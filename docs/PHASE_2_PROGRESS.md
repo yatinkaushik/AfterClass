@@ -1,0 +1,42 @@
+# AfterClass Phase 2 — Redesign & Refinement Progress
+
+## Audit Summary (Phase 1)
+From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
+1. **Visual & Brand:** Current UI uses generic `#0b0d12` + `zinc-900` SaaS-style cards and a generic heart icon. Needs the `#100E17` midnight / `#201C2B` elevated / `#F45B87` rose / `#B5A0F5` lavender / `#FAF6F2` warm ivory palette, light+dark themes, custom SVG brand mark, and consumer-dating editorial polish.
+2. **Mobile Discovery:** Profile card is tall, pushing Pass/Like/Note buttons below the initial mobile viewport (`360x800`, `390x844`). Needs compact photographic hero + persistent action bar above bottom nav + expandable profile sheet + swipe gestures & keyboard shortcuts.
+3. **Navigation:** Currently 6+ items in sidebar and mobile bottom nav. Needs 5 primary mobile tabs (**Discover, Likes, Crush, Chats, Profile**) with Hangouts & Blind Match / Weekly Pick cleanly integrated into Discover modes / secondary routes, and Admin separated cleanly.
+4. **Demo Profiles & Avatars:** Currently 8 profiles with plain initials circles. Needs 32+ diverse fictional SRM KTR adult profiles with rich illustrated SVG/PNG portraits, varied departments/years/intents/music/prompts.
+5. **Features to Add/Refine:**
+   - P0: Design tokens (dark & light themes), custom AfterClass SVG mark, 5-tab mobile-first shell, mobile Discovery redesign (photo carousel, persistent action bar above bottom nav, swipe/keyboard, filter sheet, profile-specific photo/prompt likes, Dating/Friendship/Activities modes), security & privacy regression tests.
+   - P1: Consumer Landing Page ("Your next favourite person might already be on campus."), Multi-step Onboarding flow, Secret Crush 2.0 (5 visual slots, mutual reveal animation, deduplicated reveal notifications), Likes (Incoming + Outgoing + compliments), Chat redesign (match intro, contextual starters, 5 games), 32+ illustrated demo profiles.
+   - P2: Blind Match (anonymous opt-in, alias chat, mutual reveal), Weekly Pick (curated card + accept/pass), Hangouts refinement (Indian date/time e.g. `Tomorrow · 6:30 PM`, organizer approval), Photo verification workflow, Privacy controls (pause discovery, hide year/dept, exclude own dept/year, data export, session revocation).
+   - P3: Daily Question, Music Taste, Date Ideas (campus spots), Admin Audit Logs & Verification Queue.
+
+## Phase Checklist
+- [ ] Phase 1: Audit & `PHASE_2_PROGRESS.md` + Git checkpoint
+- [x] Phase 2: Design System (`tokens.css`, Light/Dark theme, custom SVG logo)
+- [x] Phase 3: Mobile-first 5-tab Shell (`AppLayout.tsx`)
+- [ ] Phase 4: Consumer Landing Page (`LandingAuthPage.tsx`)
+- [ ] Phase 5: Multi-step Onboarding (`OnboardingPage.tsx`)
+- [x] Phase 6: Discovery Redesign (intent filters, persistent action bar, photo/prompt likes, filter sheet, swipe/keyboard)
+- [ ] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
+- [ ] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
+- [ ] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
+- [ ] Phase 10: Blind Match (backend + frontend + tests)
+- [ ] Phase 11: Weekly Pick Redesign
+- [ ] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
+- [ ] Phase 13: Campus Hangouts Refinement (Indian date formatting, organizer approval)
+- [ ] Phase 14: Daily Question, Music Taste, Date Ideas
+- [ ] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
+- [ ] Phase 18-20: Security Audit, Full Test Suite, Desktop+Mobile Screenshots (`docs/screenshots/phase-2/`)
+- [ ] Phase 21: Final Documentation & Delivery
+
+
+## Phase 2B delivery and verification
+
+- Discovery accepts a left swipe or Left Arrow to pass and a right swipe or Right Arrow to like. The photo surface allows vertical scrolling. Keyboard shortcuts are suspended while a dialog is open or an editing field has focus.
+- The filter dialog opens as a bottom sheet on narrow layouts and centers on larger screens. Intent and department changes apply together. Escape discards drafts, and Clear filters resets both fields before applying.
+- Photo and prompt likes use the existing swipe API. The photo reference is the selected photo ID. The prompt reference is its question text, which follows the existing seed convention. Both references persisted through FastAPI and were returned by the outgoing likes endpoint. Incoming Likes displays the item context.
+- Chromium Playwright checks passed at **360?800, 390?844, 430?932, and 1440?900** in light and dark themes. Pass, Send Note, and Like were fully in view and clickable at scroll position zero. The suite also covered active tab highlighting, the Hangouts route, filter sizing and application, touch swipes, keyboard shortcuts, and the existing campus journey.
+- The production build passed with Vite's large-chunk warning. Vitest passed **2/2**, Playwright passed **8/8**, and the backend API suite passed **9/9**. Alembic upgraded a separate temporary SQLite database to head. Browser and backend verification used isolated seeded data.
+- [Updated screenshots](screenshots/phase-2/) cover all four viewports in both themes, plus the 390?844 filter sheet. The captures use fictional demo profiles.

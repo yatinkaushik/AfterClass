@@ -61,11 +61,18 @@ def compute_compatibility(me: Profile, other: Profile) -> tuple[int, list[str]]:
     else:
         intent_pts = 4.0
 
-    # 4. Campus year proximity (0..8 pts)
+    # 4. Shared music taste
+    my_music = {a.strip().lower() for a in (me.music_taste_json or {}).get("artists", []) if a.strip()}
+    other_music = {a.strip().lower() for a in (other.music_taste_json or {}).get("artists", []) if a.strip()}
+    shared_music = sorted(my_music & other_music)
+    if shared_music:
+        reasons.append(f"Both listen to {shared_music[0].title()}")
+
+    # 5. Campus year proximity (0..8 pts)
     year_diff = abs((me.graduation_year or 2027) - (other.graduation_year or 2027))
     year_pts = max(2.0, 8.0 - year_diff * 2.0)
 
-    raw_score = round(personality_pts + interest_pts + intent_pts + year_pts)
+    raw_score = round(personality_pts + interest_pts + intent_pts + year_pts + (4.0 if shared_music else 0.0))
     score = max(42, min(99, raw_score))
 
     if not reasons:

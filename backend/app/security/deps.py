@@ -1,13 +1,18 @@
 from datetime import datetime, timezone
+import hashlib
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import User
+from app.models import RevokedSession, User
 from app.security.jwt import decode_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def get_current_user(
@@ -18,6 +23,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
+        )
+    if db.query(RevokedSession).filter(RevokedSession.token_hash == hash_token(credentials.credentials)).first():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been signed out",
         )
     payload = decode_token(credentials.credentials)
     if not payload or payload.get("type") != "access":

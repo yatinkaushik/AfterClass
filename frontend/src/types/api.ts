@@ -60,7 +60,7 @@ export interface DiscoveryCard {
   gender: string;
   department: string | null;
   degree_level: string;
-  graduation_year: number;
+  graduation_year: number | null;
   bio: string;
   intent: string;
   prompts: PromptItem[];
@@ -70,6 +70,8 @@ export interface DiscoveryCard {
   compatibility_score: number;
   compatibility_reasons: string[];
   liked_you_note: string | null;
+  liked_item_type?: "photo" | "prompt" | "profile" | null;
+  liked_item_ref?: string | null;
 }
 
 export interface MatchUserPreview {

@@ -71,42 +71,98 @@ class LocalImageService(MediaStorageService):
                 p.unlink(missing_ok=True)
 
     def generate_demo_avatar(
-        self, slug: str, initials: str, bg_hex: str, accent_hex: str
+        self,
+        slug: str,
+        initials: str,
+        bg_hex: str,
+        accent_hex: str,
+        skin_hex: str = "#E0A98B",
+        hair_hex: str = "#231B2E",
+        shirt_hex: str = "#F45B87",
+        hair_style: str = "wavy",
+        glasses: bool = False,
     ) -> dict[str, Any]:
-        """Generate a clean, offline-ready gradient/monogram avatar PNG for demo profiles."""
-        filename = f"demo_{slug}.png"
+        """Generate an original, offline-ready illustrated portrait PNG for fictional demo profiles."""
+        filename = f"demo_{slug}_v2.png"
         filepath = self.upload_dir / filename
         if not filepath.exists():
             w, h = 640, 800
-            bg_rgb = tuple(int(bg_hex.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
-            ac_rgb = tuple(int(accent_hex.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
+            def _rgb(hx: str) -> tuple[int, int, int]:
+                c = hx.lstrip("#")
+                return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16))
+
+            bg_rgb = _rgb(bg_hex)
+            ac_rgb = _rgb(accent_hex)
+            skin_rgb = _rgb(skin_hex)
+            hair_rgb = _rgb(hair_hex)
+            shirt_rgb = _rgb(shirt_hex)
 
             img = Image.new("RGB", (w, h), bg_rgb)
             draw = ImageDraw.Draw(img)
-            # Subtle vertical gradient
+
+            # Warm studio gradient background
             for y in range(h):
                 t = y / h
-                r = int(bg_rgb[0] * (1 - t * 0.45) + ac_rgb[0] * (t * 0.45))
-                g = int(bg_rgb[1] * (1 - t * 0.45) + ac_rgb[1] * (t * 0.45))
-                b = int(bg_rgb[2] * (1 - t * 0.45) + ac_rgb[2] * (t * 0.45))
+                r = int(bg_rgb[0] * (1 - t * 0.5) + ac_rgb[0] * (t * 0.5))
+                g = int(bg_rgb[1] * (1 - t * 0.5) + ac_rgb[1] * (t * 0.5))
+                b = int(bg_rgb[2] * (1 - t * 0.5) + ac_rgb[2] * (t * 0.5))
                 draw.line([(0, y), (w, y)], fill=(r, g, b))
 
-            # Decorative circles
-            draw.ellipse([w - 220, -60, w + 80, 240], fill=ac_rgb)
-            draw.ellipse([-90, h - 240, 190, h + 40], fill=ac_rgb)
+            # Soft ambient bokeh circles
+            draw.ellipse([w - 260, -80, w + 100, 280], fill=ac_rgb)
+            draw.ellipse([-120, h - 260, 220, h + 80], fill=ac_rgb)
 
-            # Center badge
-            cx, cy, rad = w // 2, h // 2 - 20, 115
-            draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(255, 255, 255))
-            font = ImageFont.load_default(size=84)
-            bbox = draw.textbbox((0, 0), initials, font=font)
-            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-            draw.text((cx - tw // 2, cy - th // 2 - 8), initials, fill=bg_rgb, font=font)
+            cx = w // 2
+            # Back hair for long/wavy styles
+            if hair_style in ("long", "wavy"):
+                draw.ellipse([cx - 150, 145, cx + 150, 490], fill=hair_rgb)
+
+            # Shoulders & outfit
+            draw.ellipse([cx - 210, 500, cx + 210, 900], fill=shirt_rgb)
+            # Neck
+            draw.rectangle([cx - 38, 430, cx + 38, 540], fill=skin_rgb)
+
+            # Face
+            draw.ellipse([cx - 110, 195, cx + 110, 455], fill=skin_rgb)
+
+            # Ears
+            draw.ellipse([cx - 122, 305, cx - 94, 355], fill=skin_rgb)
+            draw.ellipse([cx + 94, 305, cx + 122, 355], fill=skin_rgb)
+
+            # Hair crown / fringe
+            if hair_style == "curly":
+                for ox, oy, rad in [(-75, 195, 58), (0, 175, 68), (75, 195, 58), (-95, 245, 45), (95, 245, 45)]:
+                    draw.ellipse([cx + ox - rad, oy - rad, cx + ox + rad, oy + rad], fill=hair_rgb)
+            elif hair_style == "short":
+                draw.chord([cx - 115, 170, cx + 115, 310], start=180, end=360, fill=hair_rgb)
+                draw.ellipse([cx - 95, 175, cx + 95, 255], fill=hair_rgb)
+            else:
+                draw.chord([cx - 118, 170, cx + 118, 325], start=175, end=365, fill=hair_rgb)
+
+            # Eyes
+            eye_y = 315
+            draw.ellipse([cx - 52, eye_y - 9, cx - 34, eye_y + 9], fill=(32, 24, 42))
+            draw.ellipse([cx + 34, eye_y - 9, cx + 52, eye_y + 9], fill=(32, 24, 42))
+            draw.ellipse([cx - 48, eye_y - 6, cx - 42, eye_y], fill=(255, 255, 255))
+            draw.ellipse([cx + 38, eye_y - 6, cx + 44, eye_y], fill=(255, 255, 255))
+
+            # Eyebrows
+            draw.line([(cx - 60, eye_y - 24), (cx - 26, eye_y - 28)], fill=hair_rgb, width=6)
+            draw.line([(cx + 26, eye_y - 28), (cx + 60, eye_y - 24)], fill=hair_rgb, width=6)
+
+            # Optional glasses
+            if glasses:
+                draw.rounded_rectangle([cx - 72, eye_y - 22, cx - 16, eye_y + 22], radius=12, outline=(250, 246, 242), width=5)
+                draw.rounded_rectangle([cx + 16, eye_y - 22, cx + 72, eye_y + 22], radius=12, outline=(250, 246, 242), width=5)
+                draw.line([(cx - 16, eye_y), (cx + 16, eye_y)], fill=(250, 246, 242), width=5)
+
+            # Warm smile
+            draw.arc([cx - 36, 355, cx + 36, 405], start=15, end=165, fill=(130, 58, 66), width=5)
 
             img.save(filepath, format="PNG")
 
         return {
-            "id": f"demo_{slug}",
+            "id": f"demo_{slug}_v2",
             "url": f"/uploads/{filename}",
             "thumb_url": f"/uploads/{filename}",
         }
