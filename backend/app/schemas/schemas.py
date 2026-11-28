@@ -144,7 +144,7 @@ class ProfileOut(BaseModel):
     show_online_status: bool = True
     show_read_receipts: bool = True
     secret_crush_opt_in: bool = True
-    blind_match_opt_in: bool = True
+    blind_match_opt_in: bool = False
     onboarding_completed: bool = True
     photo_verified: bool = False
     campus: CampusOut
@@ -334,6 +334,11 @@ class JoinActivityRequest(BaseModel):
     note: Optional[str] = Field(default=None, max_length=200)
 
 
+class BlindMessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
+    client_id: UUID | None = None
+
+
 class MessageCreate(BaseModel):
     client_id: UUID | None = None
     content: str = Field(min_length=1, max_length=2000)
@@ -361,10 +366,13 @@ class NotificationOut(BaseModel):
     created_at: datetime
 
 
-class ReportCreate(BaseModel):
-    reported_user_id: int
+class ReportDetails(BaseModel):
     category: Literal["harassment", "fake_profile", "underage", "spam", "inappropriate_content", "other"]
     details: str = Field(min_length=5, max_length=1000)
+
+
+class ReportCreate(ReportDetails):
+    reported_user_id: int
 
 
 class ReportOut(BaseModel):

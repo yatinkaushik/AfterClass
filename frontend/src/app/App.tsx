@@ -5,6 +5,7 @@ import { ToastHost } from "@/components/ToastHost";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ActivitiesPage } from "@/pages/ActivitiesPage";
 import { AdminPage } from "@/pages/AdminPage";
+import { BlindMatchPage } from "@/pages/BlindMatchPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { DiscoverPage } from "@/pages/DiscoverPage";
 import { LandingAuthPage } from "@/pages/LandingAuthPage";
@@ -61,6 +62,7 @@ export function App() {
         <Route element={<AccountRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/blind-match" element={<BlindMatchPage />} />
             <Route path="/likes" element={<LikesPage />} />
             <Route path="/secret-crush" element={<SecretCrushPage />} />
             <Route path="/activities" element={<ActivitiesPage />} />

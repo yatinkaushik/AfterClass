@@ -22,7 +22,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
 - [x] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
 - [x] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
-- [ ] Phase 10: Blind Match (backend + frontend + tests)
+- [x] Phase 10: Blind Match (backend + frontend + tests)
 - [ ] Phase 11: Weekly Pick Redesign
 - [x] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
 - [ ] Phase 13: Campus Hangouts Refinement (Indian date formatting, organizer approval)
@@ -123,3 +123,21 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - The real-time registry remains single-process. Before public hosting, verify TLS, exact production origins and the reverse proxy's request-header and cookie logging configuration. Raw upload URLs may still resolve after the viewer loses profile access. [Known limitations](KNOWN_LIMITATIONS.md).
 
 **Next task for Phase 2H** is to refine Blind Match for anonymous opt-in, alias chat and mutual identity reveal, reusing the conversation components where they preserve the anonymity boundary. Verify each state with two independent campus sessions.
+
+
+
+## Phase 2H delivery and verification
+
+- Discovery links to a mobile-first Blind Match page with explicit opt-in and opt-out, a real 15-minute waiting queue, cancellation, anonymous compatibility cards, and shared topics. Matching requires both eligible students to join independently and excludes previous Blind Match pairs. Pausing Discovery or enabling Incognito ends active anonymous participation.
+- Anonymous chat reuses the regular composer and bubbles, with paginated history, local starters, generic live updates, reconnect polling and idempotent send retries. Messages and safety actions use only the authorized conversation reference. Block and report resolve the partner on the server.
+- Either partner can withdraw pending reveal consent. Mutual consent atomically reveals identities, reuses or creates one normal conversation, transfers the transcript, and writes one notification. The anonymous screen links to that exact conversation. The reveal respects reduced motion.
+- Modified the Blind Match API and models, profile and safety routes, chat composer, WebSocket invalidation hook, Discovery entry, and the new Blind Match page and styles. Alembic revision `cb34a0972f18` adds queue storage, anonymous block metadata, compatibility snapshots and retry IDs. Existing records were preserved.
+- Backend passed **23/23**, Vitest **2/2** and Chromium Playwright **24/24**. The production build passed with Vite's existing bundle-size warning. Verification used isolated SQLite data and independent browser sessions. It covered opt-in, cancellation, opt-out, campus and account eligibility, anonymous retries and live updates, one-sided consent and withdrawal, mutual reveal, exact chat navigation, reporting, blocking and notification deduplication.
+- Both themes passed without horizontal overflow at **360×800, 390×844, 430×932 and 1440×900**. [Local mobile and desktop captures](../frontend/playwright-report/phase-2h/).
+
+### Limitations
+
+- Students can voluntarily share identifying details in messages. Shared topics, campus context, timing, and changes in public profile visibility after a block can support inference. Blind Match does not issue profile or media links before consent. Existing raw upload URLs remain a separate access limitation.
+- Legacy anonymous chats created without the new mutual queue remain stored and are excluded from active participation. Legacy preference values are preserved. Every new pairing still requires each participant to choose Find a Blind Match. Anonymous blocks are hidden from the identifying block list and have no self-service unblock action.
+
+**Next task for Phase 2I** is to refine Hangouts and Weekly Pick, including their mobile flows, campus-specific presentation, and regression verification.

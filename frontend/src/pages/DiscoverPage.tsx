@@ -156,6 +156,7 @@ export function DiscoverPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Discover</h1>
+          <Link to="/blind-match" className="mr-4 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--ac-rose-ink)]">Blind Match</Link>
           <Link to="/activities" className="inline-flex min-h-9 items-center text-sm font-semibold text-[var(--ac-lavender)]">
             Campus Hangouts
           </Link>

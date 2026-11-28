@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -36,7 +36,7 @@ export function useRealtimeSocket() {
         if (stopped) return;
         attempt = 0;
         setConnection("connected");
-        invalidate("matches", "messages", "notifications", "likes", "secret-crushes");
+        invalidate("matches", "messages", "notifications", "likes", "secret-crushes", "blind-match");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
           if (Date.now() - lastPong > 45_000) current.close();
@@ -59,6 +59,7 @@ export function useRealtimeSocket() {
               window.clearTimeout(typingTimer);
               typingTimer = window.setTimeout(() => setTyping(undefined), 3800);
               break;
+            case "blind_match_changed": invalidate("blind-match"); break;
             case "likes_changed": invalidate("likes", "matches"); break;
             case "secret_crush_reveal": invalidate("secret-crushes", "likes", "matches", "notifications"); break;
             case "notification": invalidate("notifications"); break;

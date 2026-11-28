@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.api.v1.matches import _chat_write
 from app.core.database import get_db
-from app.models import Block, Match, Profile, Report, User
+from app.models import BlindMatchSession, Block, Match, Profile, Report, User
 from app.schemas import MatchUserPreview, ReportCreate
 from app.security.deps import get_current_verified_user
 from app.utils.profile_helpers import serialize_preview
@@ -21,6 +22,7 @@ async def block_user(
     if target_user_id == current_user.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot block yourself.")
 
+    _chat_write(db)
     existing = (
         db.query(Block)
         .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id)
@@ -34,7 +36,17 @@ async def block_user(
     if match:
         match.is_active = False
 
+    ended = db.query(BlindMatchSession).filter(
+        BlindMatchSession.status == "active",
+        or_(
+            (BlindMatchSession.user1_id == u1) & (BlindMatchSession.user2_id == u2),
+            (BlindMatchSession.user1_id == u2) & (BlindMatchSession.user2_id == u1),
+        ),
+    ).update({BlindMatchSession.status: "left"})
     db.commit()
+    if ended:
+        await ws_manager.send_to_user(target_user_id, "blind_match_changed", {})
+        await ws_manager.send_to_user(current_user.id, "blind_match_changed", {})
     await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
     return {"ok": True, "blocked_user_id": target_user_id}
 
@@ -47,7 +59,7 @@ def unblock_user(
 ) -> None:
     block = (
         db.query(Block)
-        .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id)
+        .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id, Block.anonymous.is_(False))
         .first()
     )
     if block:
@@ -63,7 +75,7 @@ def list_blocked_users(
     rows = (
         db.query(Block, Profile)
         .join(Profile, Profile.user_id == Block.blocked_id)
-        .filter(Block.blocker_id == current_user.id)
+        .filter(Block.blocker_id == current_user.id, Block.anonymous.is_(False))
         .all()
     )
     return [serialize_preview(p) for _, p in rows]

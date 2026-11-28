@@ -124,7 +124,7 @@ class Profile(Base):
     show_online_status: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_read_receipts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     secret_crush_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    blind_match_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    blind_match_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     photo_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
@@ -182,12 +182,21 @@ class SecretCrush(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class BlindMatchQueue(Base):
+    __tablename__ = "blind_match_queue"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class BlindMatchSession(Base):
     __tablename__ = "blind_match_sessions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user1_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     user2_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    compatibility_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    mutual_queue: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     alias1: Mapped[str] = mapped_column(String(48), nullable=False)
     alias2: Mapped[str] = mapped_column(String(48), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")  # active, revealed, left
@@ -199,6 +208,9 @@ class BlindMatchSession(Base):
 
 class BlindMatchMessage(Base):
     __tablename__ = "blind_match_messages"
+    __table_args__ = (Index("uq_blind_send", "session_id", "sender_id", "client_id", unique=True),)
+
+    client_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("blind_match_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -275,6 +287,7 @@ class Block(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     blocker_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    anonymous: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     blocked_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 

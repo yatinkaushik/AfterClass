@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.blind_match import end_blind_activity, notify_blind_change
+from app.api.v1.matches import _chat_write
 from app.api.v1.discovery import _available_profile, _to_card
 from app.core.database import get_db
 from app.models import PhotoVerificationRequest, Profile, User
@@ -89,16 +91,21 @@ def apply_profile_update(profile: Profile, payload: ProfileUpdate) -> None:
 
 
 @router.put("/me", response_model=ProfileOut)
-def update_my_profile(
+async def update_my_profile(
     payload: ProfileUpdate,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> ProfileOut:
+    leave_blind = payload.blind_match_opt_in is False or payload.is_paused is True or payload.is_incognito is True
+    if leave_blind:
+        _chat_write(db)
     profile = own_profile(db, current_user)
     if payload.onboarding_completed is not None and payload.onboarding_completed != profile.onboarding_completed:
         raise HTTPException(status_code=400, detail="Complete your profile through onboarding.")
     apply_profile_update(profile, payload)
+    affected = end_blind_activity(db, current_user.id) if leave_blind else []
     db.commit()
+    await notify_blind_change(*affected)
     return serialize_profile(current_user, profile)
 
 

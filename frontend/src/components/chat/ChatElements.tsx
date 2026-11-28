@@ -1,4 +1,4 @@
-﻿import type { FormEvent, RefObject } from "react";
+import type { FormEvent, RefObject } from "react";
 import { Send } from "lucide-react";
 
 export function messageDate(value: string) {
@@ -32,11 +32,12 @@ export function MessageBubble({ content, time, mine, status, retry }: {
   </li>;
 }
 
-export function ChatComposer({ draft, onChange, onSend, pending, input }: {
+export function ChatComposer({ draft, onChange, onSend, pending, input, maxLength = 2000 }: {
   draft: string;
   onChange: (value: string) => void;
   onSend: () => void;
   pending: boolean;
+  maxLength?: number;
   input: RefObject<HTMLTextAreaElement | null>;
 }) {
   function submit(event: FormEvent) {
@@ -45,7 +46,7 @@ export function ChatComposer({ draft, onChange, onSend, pending, input }: {
   }
   return <form className="chat-composer" onSubmit={submit}>
     <textarea ref={input} aria-label="Message" placeholder="Write a message…" value={draft}
-      maxLength={2000} rows={2} onChange={(event) => onChange(event.target.value)}
+      maxLength={maxLength} rows={2} onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
         // On touch keyboards, Enter remains available for line breaks.

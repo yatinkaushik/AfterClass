@@ -1,0 +1,46 @@
+﻿.blind-page { width: min(100%, 58rem); margin-inline: auto; color: var(--ac-text); }
+.blind-back { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; color: var(--ac-muted); font-weight: 700; }
+.blind-heading { padding: clamp(.8rem, 3vw, 1.9rem) 0 1.25rem; }
+.blind-heading h1 { font-size: clamp(2.6rem, 8vw, 4.75rem); line-height: 1.02; font-weight: 800; letter-spacing: -.07em; margin: .55rem 0; }
+.blind-heading p, .blind-panel p, .blind-chat header p { color: var(--ac-muted); }
+.blind-panel, .blind-chat {
+  display: grid; gap: .75rem; min-width: 0; border-radius: var(--ac-radius-card); border: 1px solid var(--ac-border);
+  background: var(--ac-surface); padding: clamp(.9rem, 3vw, 1.5rem); overflow-wrap: anywhere;
+}
+.blind-ready, .blind-reveal {
+  max-width: 35rem; padding: clamp(1.4rem, 5vw, 3rem); justify-items: center; text-align: center;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--ac-lavender) 13%, var(--ac-surface)), var(--ac-surface) 72%);
+}
+.blind-panel h2, .blind-chat h2 { font-size: 1.45rem; font-weight: 800; letter-spacing: -.045em; }
+.blind-ready > svg, .blind-wait-icon { color: var(--ac-rose-ink); }
+.blind-ready .interaction-button { width: min(100%, 20rem); }
+.blind-active { display: grid; gap: 1rem; align-items: start; grid-template-columns: minmax(0, 1fr); }
+.blind-card ul { list-style: disc; padding-inline-start: 1.2rem; color: var(--ac-muted); }
+.blind-aliases { display: flex; justify-content: center; gap: 1rem; text-align: center; flex-wrap: wrap; }
+.blind-aliases figure { display: grid; justify-items: center; gap: .35rem; font-size: .85rem; font-weight: 750; }
+.blind-portrait, .blind-reveal .chat-avatar, .blind-wait-icon { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; }
+.blind-portrait {
+  color: var(--ac-rose-ink); background: radial-gradient(circle at 30% 27%, var(--ac-surface), color-mix(in srgb, var(--ac-rose) 30%, var(--ac-surface)));
+}
+.blind-portrait.partner {
+  color: var(--ac-lavender); background: radial-gradient(circle at 65% 27%, var(--ac-surface), color-mix(in srgb, var(--ac-lavender) 30%, var(--ac-surface)));
+}
+.blind-wait-icon { background: var(--ac-surface); }
+.blind-reveal .chat-avatar { width: 90px; height: 90px; animation: blind-arrive 420ms ease-out both; }
+@keyframes blind-arrive { from { transform: scale(.85); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .blind-reveal .chat-avatar { animation: none; } }
+.blind-privacy { border-top: 1px solid var(--ac-border); padding-top: .65rem; font-size: .9rem; }
+.blind-actions, .blind-starters { display: flex; flex-wrap: wrap; gap: .4rem; }
+.blind-actions > button { flex: 1 1 auto; }
+.blind-starters button { font-size: .8rem; text-align: left; }
+.blind-chat .chat-composer { min-width: 0; }
+.blind-history { min-height: 9rem; max-height: min(40dvh, 28rem); overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--ac-border); padding: .65rem 0; }
+.blind-history > p { color: var(--ac-muted); font-size: .9rem; }
+.blind-history .interaction-button { margin-bottom: .55rem; }
+.blind-error { color: var(--ac-danger); margin-bottom: .6rem; }
+.blind-feedback { color: var(--ac-success); margin-bottom: .6rem; }
+.blind-page :focus-visible { outline: 2px solid var(--ac-lavender); outline-offset: 2px; }
+.blind-page :disabled { opacity: .55; }
+@media (min-width: 800px) {
+  .blind-active { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
+}

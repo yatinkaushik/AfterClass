@@ -15,3 +15,8 @@
 ## Raw media URLs
 
 The static `/uploads` handler serves files directly. Profile and chat APIs enforce eligibility, but a previously obtained raw URL can still resolve independently of those checks. Raw-media authorization is unresolved. Existing notification rows retain their stored content, including previews created by earlier versions.
+
+
+## Blind Match anonymity
+
+Blind Match withholds partner identities, account IDs, profile links and media URLs until both participants consent. It shares a fixed snapshot of broad compatibility and common overlapping topics. Participants can disclose identifying information in messages or infer identity from context. Independently available public profiles and raw upload URLs retain their existing access rules. Blocking can change which public profiles remain visible, which can support inference. Anonymous blocks stay out of the identifying block list, and campus moderators can resolve reports to the underlying accounts.

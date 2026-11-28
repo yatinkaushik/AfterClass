@@ -340,6 +340,9 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     diya_hdr = _login(client, "diya.mba@srmist.edu.in")
 
     # 1. Blind Match: join & verify identity is hidden until mutual reveal
+    for student in (aarav_hdr, diya_hdr):
+        assert client.put("/api/v1/blind-match/preference", headers=student, json={"enabled": True}).is_success
+    assert client.post("/api/v1/blind-match/join", headers=aarav_hdr).json() == {"status": "waiting"}
     bm = client.post("/api/v1/blind-match/join", headers=diya_hdr)
     assert bm.status_code == 201, bm.text
     bm_data = bm.json()
@@ -939,3 +942,119 @@ def test_password_reset_invalidates_browser_socket_and_refresh(client: TestClien
         assert closed.value.code == 4401
     assert client.get("/api/v1/auth/session").json()["access_token"] is None
     assert client.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]}).status_code == 401
+
+
+def test_blind_match_anonymity_withdraw_mutual_reveal_and_retry(client: TestClient):
+    from uuid import uuid4
+
+    a = _login(client, "aarav.cse@srmist.edu.in")
+    b = _login(client, "diya.mba@srmist.edu.in")
+    outsider = _login(client, "rohan.ai@srmist.edu.in")
+    path = "/api/v1/blind-match"
+
+    def status(headers):
+        return client.get(f"{path}/status", headers=headers).json()
+
+    assert client.post(f"{path}/join", headers=a).status_code == 403
+    for student in (a, b):
+        assert client.put(f"{path}/preference", headers=student, json={"enabled": True}).is_success
+    assert client.post(f"{path}/join", headers=a).json() == {"status": "waiting"}
+    assert status(a)["session"] is None and status(a)["waiting"]
+    assert status(b)["session"] is None and not status(b)["waiting"]
+    assert client.delete(f"{path}/queue", headers=a).status_code == 204
+    assert not status(a)["waiting"]
+    assert client.post(f"{path}/join", headers=a).status_code == 201
+    session = client.post(f"{path}/join", headers=b).json()
+    assert session["status"] == "active"
+    assert session["other_alias"] == status(a)["session"]["my_alias"]
+    assert session["match_id"] is None and session["revealed_user"] is None
+    assert not ({"user_id", "handle", "photos", "email", "score"} & set(session))
+    assert client.post(f"{path}/join", headers=b).json()["id"] == session["id"]
+    url = f"{path}/{session['id']}"
+    assert client.get(f"{url}/messages", headers=outsider).status_code == 404
+    assert client.post(f"{url}/reveal", headers=outsider).status_code == 404
+    assert client.post(f"{url}/block", headers=outsider).status_code == 404
+
+    message = {"content": "Coffee after class?", "client_id": str(uuid4())}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: client.post(f"{url}/messages", headers=a, json=message), range(2)))
+    assert all(reply.status_code == 201 for reply in replies)
+    assert replies[0].json()["id"] == replies[1].json()["id"]
+    items = client.get(f"{url}/messages", headers=b).json()
+    assert len(items) == 1 and items[0]["content"] == message["content"]
+    assert items[0]["client_id"] is None and "sender_id" not in items[0]
+    assert all("diya.mba" != m["other_user"]["handle"]
+               for m in client.get("/api/v1/matches", headers=a).json())
+    assert not any("Blind Match" in row["title"] for row in client.get("/api/v1/notifications", headers=b).json())
+
+    first = client.post(f"{url}/reveal", headers=a).json()
+    assert first["my_reveal_consent"] and first["revealed_user"] is None
+    withdrawal = client.delete(f"{url}/reveal", headers=a).json()
+    assert not withdrawal["my_reveal_consent"]
+    assert client.post(f"{url}/reveal", headers=b).json()["revealed_user"] is None
+    result = client.post(f"{url}/reveal", headers=a).json()
+    assert result["revealed_user"]["handle"] == "diya.mba"
+    match_id = result["match_id"]
+    assert status(b)["session"]["match_id"] == match_id
+    assert client.post(f"{url}/reveal", headers=a).json()["match_id"] == match_id
+    assert client.delete(f"{url}/reveal", headers=b).status_code == 409
+    chat = client.get(f"/api/v1/matches/{match_id}/messages", headers=b).json()
+    assert [row["content"] for row in chat] == [message["content"]]
+    notices = client.get("/api/v1/notifications", headers=b).json()
+    assert len([row for row in notices if row["title"] == "Blind Match revealed"]) == 1
+
+
+def test_blind_match_campus_report_block_and_opt_out(client: TestClient):
+    from app.models import Campus, Profile, Report
+    a = _login(client, "aarav.cse@srmist.edu.in")
+    b = _login(client, "diya.mba@srmist.edu.in")
+    path = "/api/v1/blind-match"
+    for student in (a, b):
+        assert client.put(f"{path}/preference", headers=student, json={"enabled": True}).is_success
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        user = db.query(Profile).filter_by(handle="diya.mba").one().user
+        original = user.campus_id
+        user.campus_id = db.query(Campus).filter(Campus.id != original).first().id
+        db.commit()
+        for student in (a, b):
+            assert client.post(f"{path}/join", headers=student).json() == {"status": "waiting"}
+        user.campus_id = original
+        db.commit()
+        assert client.put(f"{path}/preference", headers=b, json={"enabled": False}).is_success
+        assert not client.get(f"{path}/status", headers=b).json()["waiting"]
+        assert client.post(f"{path}/join", headers=b).status_code == 403
+        assert client.put(f"{path}/preference", headers=b, json={"enabled": True}).is_success
+        session = client.post(f"{path}/join", headers=b).json()
+        url = f"{path}/{session['id']}"
+        assert client.post(f"{url}/report", headers=a, json={"category": "other", "details": "Test report"}).status_code == 204
+        assert db.query(Report).filter_by(reported_user_id=user.id).count() == 1
+        assert client.post(f"{url}/block", headers=a).status_code == 204
+        assert client.get("/api/v1/safety/blocks", headers=a).json() == []
+        assert client.get(f"{url}/messages", headers=b).status_code == 404
+        assert client.post(f"{url}/reveal", headers=b).status_code == 404
+        for student in (a, b):
+            assert client.post(f"{path}/join", headers=student).json() == {"status": "waiting"}
+    finally:
+        dependency.close()
+
+
+def test_blind_match_respects_profile_privacy_changes(client: TestClient):
+    a = _login(client, "aarav.cse@srmist.edu.in")
+    b = _login(client, "diya.mba@srmist.edu.in")
+    path = "/api/v1/blind-match"
+    for student in (a, b):
+        assert client.put(f"{path}/preference", headers=student, json={"enabled": True}).is_success
+    assert client.put("/api/v1/profile/me", headers=b, json={"is_incognito": True}).is_success
+    assert client.post(f"{path}/join", headers=b).status_code == 403
+    assert client.put("/api/v1/profile/me", headers=b, json={"is_incognito": False}).is_success
+    assert client.post(f"{path}/join", headers=a).json() == {"status": "waiting"}
+    session = client.post(f"{path}/join", headers=b).json()
+    address = f"{path}/{session['id']}/messages"
+    assert client.put("/api/v1/profile/me", headers=b, json={"is_paused": True}).is_success
+    assert client.get(address, headers=a).status_code == 404
+    assert client.put("/api/v1/profile/me", headers=b, json={"is_paused": False}).is_success
+    assert client.get(address, headers=b).status_code == 404
+    assert client.delete("/api/v1/profile/me", headers=b).status_code == 204
+    assert client.get(address, headers=a).status_code == 404
