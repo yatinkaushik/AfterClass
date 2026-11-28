@@ -18,7 +18,7 @@ from app.schemas import (
 )
 from app.security.deps import get_current_verified_user
 from app.services.notifications import create_and_push_notification
-from app.utils.profile_helpers import calculate_age, get_blocked_user_ids
+from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
@@ -117,8 +117,12 @@ def _compute_feed(
     my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
     if not my_profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
-    if my_profile.is_paused:
+    if my_profile.is_paused or not my_profile.onboarding_completed:
         return []
+
+    preferred_min, preferred_max = discovery_age_range(my_profile)
+    min_age = min_age if min_age is not None else preferred_min
+    max_age = max_age if max_age is not None else preferred_max
 
     blocked_ids = get_blocked_user_ids(db, current_user.id)
     swiped_ids = {
@@ -141,6 +145,7 @@ def _compute_feed(
             User.is_verified == True,  # noqa: E712
             User.is_active == True,  # noqa: E712
             User.is_suspended == False,  # noqa: E712
+            Profile.onboarding_completed == True,  # noqa: E712
             Profile.is_paused == False,  # noqa: E712
         )
         .all()
@@ -264,7 +269,7 @@ def get_likes_received(
         if s.from_user_id in blocked_ids or s.from_user_id in my_swiped_ids:
             continue
         u = db.query(User).filter(User.id == s.from_user_id, User.is_active == True, User.is_suspended == False).first()  # noqa: E712
-        if not u or not u.profile:
+        if not u or not u.profile or not u.profile.onboarding_completed:
             continue
         cards.append(
             _to_card(
@@ -302,7 +307,7 @@ def get_likes_sent(
         if s.to_user_id in blocked_ids:
             continue
         u = db.query(User).filter(User.id == s.to_user_id, User.is_active == True, User.is_suspended == False).first()  # noqa: E712
-        if not u or not u.profile:
+        if not u or not u.profile or not u.profile.onboarding_completed:
             continue
         cards.append(
             _to_card(
@@ -323,6 +328,8 @@ async def swipe_user(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> SwipeResultOut:
+    if not current_user.profile or not current_user.profile.onboarding_completed:
+        raise HTTPException(status_code=403, detail="Complete onboarding before using Discovery.")
     if payload.target_user_id == current_user.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot swipe on yourself.")
 
@@ -331,7 +338,7 @@ async def swipe_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Action unavailable.")
 
     target_user = db.query(User).filter(User.id == payload.target_user_id, User.is_verified == True).first()  # noqa: E712
-    if not target_user or not target_user.profile:
+    if not target_user or not target_user.profile or not target_user.profile.onboarding_completed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
 
     if payload.note:
@@ -441,7 +448,7 @@ def undo_last_pass(
     db.delete(last_pass)
     db.commit()
 
-    if not target_user or not target_user.profile or target_user.is_suspended:
+    if not target_user or not target_user.profile or not target_user.profile.onboarding_completed or target_user.is_suspended:
         return None
     return _to_card(my_profile, target_user, target_user.profile)
 

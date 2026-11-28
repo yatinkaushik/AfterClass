@@ -11,12 +11,14 @@ export interface ToastItem {
 interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
+  sessionReady: boolean;
   theme: "dark" | "light";
   toasts: ToastItem[];
   setTokens: (access: string, refresh: string) => void;
   setTheme: (theme: "dark" | "light") => void;
   toggleTheme: () => void;
-  logout: () => void;
+  logout: () => Promise<void>;
+  restoreSession: () => Promise<void>;
   pushToast: (toast: Omit<ToastItem, "id">) => void;
   dismissToast: (id: string) => void;
 }
@@ -27,14 +29,28 @@ const applyTheme = (theme: "dark" | "light") => {
   }
 };
 
+let sessionRestore: Promise<void> | undefined;
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
       accessToken: null,
       refreshToken: null,
+      sessionReady: false,
       theme: "dark",
       toasts: [],
-      setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken }),
+      setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken, sessionReady: true }),
+      restoreSession: () => {
+        if (get().sessionReady) return Promise.resolve();
+        sessionRestore ??= fetch("/api/v1/auth/session", { cache: "no-store" })
+          .then(async (response) => response.ok ? (await response.json()).access_token as string | null : null)
+          .catch(() => null)
+          .then((accessToken) => {
+            if (!get().sessionReady) set({ accessToken, sessionReady: true });
+          })
+          .finally(() => { sessionRestore = undefined; });
+        return sessionRestore;
+      },
       setTheme: (theme) => {
         applyTheme(theme);
         set({ theme });
@@ -44,15 +60,16 @@ export const useAuthStore = create<AuthState>()(
         applyTheme(next);
         set({ theme: next });
       },
-      logout: () => {
+      logout: async () => {
         const token = get().accessToken;
-        if (token && typeof fetch !== "undefined") {
-          fetch("/api/v1/auth/logout", {
+        set({ accessToken: null, refreshToken: null, sessionReady: !token });
+        if (token) {
+          await fetch("/api/v1/auth/logout", {
             method: "POST",
             headers: { Authorization: `Bearer ${token}` },
           }).catch(() => {});
+          if (!get().accessToken) set({ sessionReady: true });
         }
-        set({ accessToken: null, refreshToken: null });
       },
       pushToast: (toast) => {
         const id = Math.random().toString(36).slice(2, 10);
@@ -66,10 +83,11 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: "afterclass-auth",
-      partialize: (state) => ({
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
-        theme: state.theme,
+      version: 1,
+      partialize: (state) => ({ theme: state.theme }),
+      migrate: (state) => ({ theme: (state as { theme?: string } | undefined)?.theme === "light" ? "light" : "dark" }),
+      merge: (persisted, current) => ({
+        ...current, theme: (persisted as { theme?: string } | undefined)?.theme === "light" ? "light" : "dark",
       }),
       onRehydrateStorage: () => (state) => {
         if (state?.theme) applyTheme(state.theme);

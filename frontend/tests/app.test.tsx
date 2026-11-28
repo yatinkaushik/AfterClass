@@ -55,6 +55,8 @@ describe("AfterClass Frontend", () => {
   it("manages auth tokens in Zustand store", () => {
     useAuthStore.getState().setTokens("acc_123", "ref_456");
     expect(useAuthStore.getState().accessToken).toBe("acc_123");
+    const persisted = JSON.parse(localStorage.getItem("afterclass-auth")!);
+    expect(persisted.state).toEqual({ theme: expect.any(String) });
     useAuthStore.getState().logout();
     expect(useAuthStore.getState().accessToken).toBeNull();
   });

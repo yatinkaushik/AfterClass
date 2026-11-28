@@ -22,6 +22,9 @@ export function ProfilePage() {
   const [bio, setBio] = useState("");
   const [intent, setIntent] = useState<Profile["intent"]>("open_to_anything");
   const [isIncognito, setIsIncognito] = useState(false);
+  const [visibility, setVisibility] = useState({
+    is_paused: false, show_department: true, hide_graduation_year: false, secret_crush_opt_in: true,
+  });
   const [interestsText, setInterestsText] = useState("");
   const [personality, setPersonality] = useState({
     social_energy: 3,
@@ -37,6 +40,12 @@ export function ProfilePage() {
       setBio(profile.bio);
       setIntent(profile.intent);
       setIsIncognito(profile.is_incognito);
+      setVisibility({
+        is_paused: profile.is_paused,
+        show_department: profile.show_department,
+        hide_graduation_year: profile.hide_graduation_year,
+        secret_crush_opt_in: profile.secret_crush_opt_in,
+      });
       setInterestsText(profile.interests.join(", "));
       setPersonality(profile.personality);
     }
@@ -52,6 +61,7 @@ export function ProfilePage() {
           bio,
           intent,
           is_incognito: isIncognito,
+          ...visibility,
           interests: interestsText
             .split(",")
             .map((s) => s.trim())
@@ -60,6 +70,7 @@ export function ProfilePage() {
         }),
       });
       queryClient.invalidateQueries({ queryKey: ["me"] });
+      queryClient.invalidateQueries({ queryKey: ["discovery"] });
       pushToast({ title: "Profile updated!", tone: "success" });
     } catch (err: any) {
       pushToast({ title: "Update failed", body: err.message, tone: "error" });
@@ -150,11 +161,29 @@ export function ProfilePage() {
           </div>
           <input
             type="checkbox"
+            aria-label="Incognito Discovery"
             checked={isIncognito}
             onChange={(e) => setIsIncognito(e.target.checked)}
             className="h-5 w-5 accent-violet-500"
           />
         </div>
+
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-semibold">Profile visibility</legend>
+          {([
+            ["is_paused", "Pause Discovery"],
+            ["show_department", "Show my department"],
+            ["hide_graduation_year", "Hide my graduation year"],
+            ["secret_crush_opt_in", "Allow Secret Crush"],
+          ] as const).map(([key, label]) => (
+            <label className="flex min-h-11 items-center justify-between gap-2 text-sm" key={key}>
+              {label}
+              <input className="size-5 accent-violet-500" type="checkbox" checked={visibility[key]} onChange={(event) =>
+                setVisibility({ ...visibility, [key]: event.target.checked })
+              } />
+            </label>
+          ))}
+        </fieldset>
 
         <div>
           <label className="text-xs font-medium text-[var(--ac-text)]">Looking For</label>

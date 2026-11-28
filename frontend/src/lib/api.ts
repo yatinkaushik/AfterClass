@@ -21,7 +21,7 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { cache: "no-store", ...options, headers });
   if (res.status === 401 && accessToken) {
     logout();
   }
@@ -31,7 +31,11 @@ export async function apiFetch<T>(
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, data?.detail || "Request failed");
+    const detail = data?.detail;
+    const message = typeof detail === "string"
+      ? detail
+      : Array.isArray(detail) ? detail.map(({ msg }) => msg).filter(Boolean).join(" ") : "";
+    throw new ApiError(res.status, message || "Request failed");
   }
   return data as T;
 }

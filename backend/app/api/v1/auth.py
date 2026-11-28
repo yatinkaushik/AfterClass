@@ -1,6 +1,6 @@
 import secrets
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,37 @@ DEMO_SIGN_INS = {
 DEMO_EMAILS = {student["email"] for student in CORE_STUDENTS} | {
     f"{profile[0]}@srmist.edu.in" for profile in EXTRA_PROFILES
 }
+
+
+
+SESSION_COOKIE = "afterclass_session"
+SESSION_PATH = "/api/v1/auth"
+
+
+def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
+    access = create_access_token(user.id, {"is_admin": user.is_admin})
+    response.set_cookie(
+        SESSION_COOKIE, access, httponly=True, samesite="strict",
+        secure=request.url.scheme == "https" or settings.APP_ENV != "development",
+        path=SESSION_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return TokenResponse(access_token=access, refresh_token=create_refresh_token(user.id))
+
+
+@router.get("/session")
+def browser_session(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        try:
+            user = get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
+            if user.is_verified:
+                return {"access_token": token}
+        except HTTPException:
+            pass
+        response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    return {"access_token": None}
 
 
 def _issue_verification(db: Session, user: User, campus: Campus) -> dict:
@@ -129,7 +160,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 
 @router.post("/verify", response_model=TokenResponse)
-def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def verify_email(payload: VerifyEmailRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
     if not user:
@@ -157,10 +188,7 @@ def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)) -> 
     user.is_verified = True
     db.commit()
 
-    return TokenResponse(
-        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
-        refresh_token=create_refresh_token(user.id),
-    )
+    return _start_browser_session(user, request, response)
 
 
 @router.post("/resend")
@@ -179,7 +207,7 @@ def resend_verification(payload: ResendVerificationRequest, db: Session = Depend
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
     email = payload.email.strip().lower()
     client_ip = request.client.host if request.client else "local"
     check_rate_limit(db, f"login:{client_ip}:{email}", max_requests=20, window_seconds=60)
@@ -204,18 +232,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             detail=f"Account suspended: {user.suspension_reason or 'Policy violation'}",
         )
 
-    return TokenResponse(
-        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
-        refresh_token=create_refresh_token(user.id),
-    )
+    return _start_browser_session(user, request, response)
 
 
 @router.post("/dev-demo/{handle}", response_model=TokenResponse, include_in_schema=False)
-def dev_demo_login(handle: str, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+def dev_demo_login(handle: str, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
     email = DEMO_SIGN_INS.get(handle)
     if settings.APP_ENV != "development" or not email:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo sign-in is unavailable.")
-    return login(LoginRequest(email=email, password=DEMO_PASSWORD), request, db)
+    return login(LoginRequest(email=email, password=DEMO_PASSWORD), request, response, db)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -235,15 +260,20 @@ def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -
 
 @router.post("/logout")
 def logout(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    if credentials and credentials.credentials:
-        th = hash_token(credentials.credentials)
-        if not db.query(RevokedSession).filter(RevokedSession.token_hash == th).first():
-            db.add(RevokedSession(token_hash=th, user_id=current_user.id))
-            db.commit()
+    response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    token = credentials.credentials if credentials else request.cookies.get(SESSION_COOKIE)
+    if token:
+        try:
+            user = get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
+        except HTTPException:
+            return {"ok": True}
+        db.add(RevokedSession(token_hash=hash_token(token), user_id=user.id))
+        db.commit()
     return {"ok": True}
 
 

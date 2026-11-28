@@ -419,3 +419,77 @@ def test_landing_demo_sign_in_is_development_only(client: TestClient, monkeypatc
         "email": "aarav.cse@srmist.edu.in",
         "password": DEMO_PASSWORD,
     }).status_code == 401
+
+
+
+def test_onboarding_progress_session_and_discovery_gate(client: TestClient):
+    email = "onboarding.test@srmist.edu.in"
+    register = client.post("/api/v1/auth/register", json={
+        "email": email,
+        "password": "SampleOnly2026",
+        "display_name": "Draft Student",
+        "handle": "onboarding.test",
+        "campus_slug": "srm-ktr",
+        "birth_date": "2004-05-01",
+        "age_confirmed_18_plus": True,
+        "department": "Design",
+    })
+    assert register.status_code == 201
+    code = client.get("/api/v1/auth/dev-outbox", params={"email": email}).json()[0]["code"]
+    verified = client.post("/api/v1/auth/verify", json={"email": email, "code": code})
+    assert verified.status_code == 200
+    token = verified.json()["access_token"]
+    assert "HttpOnly" in verified.headers["set-cookie"]
+    assert "SameSite=strict" in verified.headers["set-cookie"]
+    assert client.get("/api/v1/auth/session").json()["access_token"] == token
+    assert client.get("/api/v1/profile/me").status_code == 401
+    headers = {"Authorization": f"Bearer {token}"}
+
+    def save(step, **fields):
+        return client.put("/api/v1/profile/onboarding", headers=headers, json={"step": step, **fields})
+
+    profile = client.get("/api/v1/profile/onboarding", headers=headers)
+    assert profile.headers["Cache-Control"] == "no-store"
+    assert profile.json()["birth_date"] == "2004-05-01"
+    user_id = profile.json()["user_id"]
+    assert profile.json()["step"] == 1
+    assert save(7).status_code == 409
+    assert save(1).status_code == 400
+    assert client.put("/api/v1/profile/me", headers=headers, json={"onboarding_completed": True}).status_code == 400
+    assert client.get("/api/v1/discovery/feed", headers=headers).json() == []
+
+    other = _login(client, "ananya.ece@srmist.edu.in")
+    assert client.get("/api/v1/profile/by-handle/onboarding.test", headers=other).status_code == 404
+    assert client.post("/api/v1/discovery/swipe", headers=other, json={
+        "target_user_id": user_id, "action": "like",
+    }).status_code == 404
+    assert user_id not in {card["user_id"] for card in client.get("/api/v1/discovery/feed?limit=50", headers=other).json()}
+
+    assert save(1, adult_acknowledged=True).json()["step"] == 2
+    assert save(2, display_name=" ", department="Design").status_code == 422
+    assert save(2, display_name="  ", department="Design").status_code == 400
+    assert save(2, display_name="Ready Student").json()["step"] == 3
+    assert save(3, min_age=25, max_age=22).status_code == 400
+    assert save(3, min_age=21, max_age=24, advance=False).json()["step"] == 3
+    progress = client.get("/api/v1/profile/onboarding", headers=headers).json()
+    assert (progress["min_age"], progress["max_age"]) == (21, 24)
+    assert save(3).json()["step"] == 4
+    assert client.put("/api/v1/profile/photos/order", headers=headers, json={"photo_ids": ["not-owned"]}).status_code == 409
+    assert save(4).json()["step"] == 5
+    assert save(5, bio="", prompts=[], interests=[]).json()["step"] == 6
+    assert save(6, show_department=False, hide_graduation_year=True).json()["step"] == 7
+    assert save(7).json()["onboarding_completed"] is True
+
+    own_cards = client.get("/api/v1/discovery/feed", headers=headers).json()
+    assert own_cards and all(21 <= card["age"] <= 24 for card in own_cards)
+    candidates = client.get("/api/v1/discovery/feed?limit=50", headers=other).json()
+    discovered = next(card for card in candidates if card["user_id"] == user_id)
+    assert discovered["display_name"] == "Ready Student"
+    assert discovered["department"] is None and discovered["graduation_year"] is None
+    assert "birth_date" not in discovered
+
+    fresh = _login(client, email, "SampleOnly2026")
+    assert client.get("/api/v1/auth/session").json()["access_token"] == fresh["Authorization"].split(" ")[1]
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    assert client.get("/api/v1/auth/session").json()["access_token"] is None
+    assert client.get("/api/v1/profile/me", headers=fresh).status_code == 401

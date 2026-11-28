@@ -179,6 +179,25 @@ class ProfileUpdate(BaseModel):
     onboarding_completed: Optional[bool] = None
 
 
+class OnboardingOut(ProfileOut):
+    birth_date: date
+    step: int
+    min_age: int
+    max_age: int
+
+
+class OnboardingUpdate(ProfileUpdate):
+    step: int = Field(ge=1, le=7)
+    advance: bool = True
+    adult_acknowledged: bool = False
+    min_age: int | None = Field(default=None, ge=18, le=99)
+    max_age: int | None = Field(default=None, ge=18, le=99)
+
+
+class PhotoOrder(BaseModel):
+    photo_ids: list[str] = Field(max_length=6)
+
+
 class DiscoveryCardOut(BaseModel):
     user_id: int
     handle: str

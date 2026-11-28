@@ -34,6 +34,7 @@ def list_crush_suggestions(
             User.is_active == True,  # noqa: E712
             User.is_suspended == False,  # noqa: E712
             Profile.is_incognito == False,  # noqa: E712
+            Profile.onboarding_completed == True,  # noqa: E712
             Profile.is_paused == False,  # noqa: E712
             Profile.secret_crush_opt_in == True,  # noqa: E712
         )
@@ -95,6 +96,8 @@ async def add_secret_crush(
     my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
     if not my_profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
+    if not my_profile.onboarding_completed:
+        raise HTTPException(status_code=403, detail="Complete onboarding before using Secret Crush.")
     if not my_profile.secret_crush_opt_in:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enable Secret Crush in Privacy settings first.")
 
@@ -119,7 +122,7 @@ async def add_secret_crush(
     # Look up only if same campus, opted in, not blocked; never reveal existence if not mutual
     target_profile = db.query(Profile).filter(Profile.handle == payload.target_handle).first()
     target_user_id = None
-    if target_profile and target_profile.user.campus_id == current_user.campus_id:
+    if target_profile and target_profile.onboarding_completed and target_profile.user.campus_id == current_user.campus_id:
         blocked = get_blocked_user_ids(db, current_user.id)
         if target_profile.user_id in blocked:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot add this user.")

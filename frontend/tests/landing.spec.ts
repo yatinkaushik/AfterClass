@@ -78,7 +78,7 @@ async function openLogin(page: Page) {
 }
 
 async function signOut(page: Page) {
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("button", { name: "Save and sign out", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Something more/);
 }
 
@@ -110,7 +110,7 @@ test("register, verify, sign in and recover a password against the local API", a
   await verification.getByRole("button", { name: "Use this code" }).click();
   await expect(verification.getByLabel("Six-digit code")).toHaveValue(/^\d{6}$/);
   await verification.getByRole("button", { name: "Verify and enter AfterClass" }).click();
-  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page).toHaveURL(/\/onboarding$/);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await signOut(page);
@@ -118,7 +118,7 @@ test("register, verify, sign in and recover a password against the local API", a
   await login.getByLabel("Institutional email").fill(email);
   await login.getByLabel("Password", { exact: true }).fill(password);
   await login.getByRole("button", { name: "Sign in to AfterClass" }).click();
-  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page).toHaveURL(/\/onboarding$/);
 
   await signOut(page);
   login = await openLogin(page);
@@ -133,5 +133,5 @@ test("register, verify, sign in and recover a password against the local API", a
   await expect(page.getByRole("status")).toHaveText("Password updated. Sign in with your new password.");
   await page.getByLabel("Password", { exact: true }).fill(newPassword);
   await page.getByRole("button", { name: "Sign in to AfterClass" }).click();
-  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page).toHaveURL(/\/onboarding$/);
 });

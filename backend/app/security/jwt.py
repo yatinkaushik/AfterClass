@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from uuid import uuid4
 import jwt
 
 from app.core.config import settings
@@ -12,6 +13,7 @@ def create_access_token(user_id: int, extra: Optional[dict[str, Any]] = None) ->
     payload: dict[str, Any] = {
         "sub": str(user_id),
         "type": "access",
+        "jti": uuid4().hex,
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     }

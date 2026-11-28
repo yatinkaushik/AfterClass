@@ -34,6 +34,7 @@ export interface Profile {
   handle: string;
   display_name: string;
   gender: string;
+  pronouns: string | null;
   interested_in: string[];
   department: string;
   degree_level: string;
@@ -43,13 +44,25 @@ export interface Profile {
   prompts: PromptItem[];
   interests: string[];
   personality: PersonalityTraits;
+  music_taste: { artists: string[]; genres: string[]; anthem: string };
   photos: PhotoItem[];
   is_incognito: boolean;
   show_department: boolean;
+  hide_graduation_year: boolean;
+  is_paused: boolean;
+  secret_crush_opt_in: boolean;
+  onboarding_completed: boolean;
   campus: Campus;
   age: number;
   is_verified: boolean;
   is_admin: boolean;
+}
+
+export interface OnboardingProfile extends Profile {
+  birth_date: string;
+  step: number;
+  min_age: number;
+  max_age: number;
 }
 
 export interface DiscoveryCard {

@@ -17,7 +17,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 2: Design System (`tokens.css`, Light/Dark theme, custom SVG logo)
 - [x] Phase 3: Mobile-first 5-tab Shell (`AppLayout.tsx`)
 - [x] Phase 4: Consumer Landing Page (`LandingAuthPage.tsx`)
-- [ ] Phase 5: Multi-step Onboarding (`OnboardingPage.tsx`)
+- [x] Phase 5: Multi-step Onboarding (`OnboardingPage.tsx`)
 - [x] Phase 6: Discovery Redesign (intent filters, persistent action bar, photo/prompt likes, filter sheet, swipe/keyboard)
 - [ ] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
 - [ ] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
@@ -53,3 +53,17 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [Mobile landing](screenshots/phase-2/landing-390x844-dark.png), [desktop landing](screenshots/phase-2/landing-desktop-full-dark.png), and [mobile registration](screenshots/phase-2/landing-390x844-registration-light.png). The screenshot folder includes both themes at all four viewport sizes.
 
 **Next task for Phase 2D** is to implement the multi-step onboarding flow for newly verified students, save progress through the existing profile API, and check that returning users with completed profiles go directly to Discovery.
+
+
+## Phase 2D delivery and verification
+
+- Implemented seven mobile-first steps for welcome, basics, discovery preferences, photos, personality, privacy, and profile preview. The preview reflects the saved department and graduation-year visibility settings, shows profile completeness, and links back to edit earlier steps.
+- Continue saves each step and advances the resume point. Save and sign out persists the current valid draft without advancing. On a refresh or subsequent sign-in, the app resumes at the server?s saved step. Finished profiles and existing completed accounts go directly to Discovery.
+- Basic details use the verified account?s campus and registration date of birth. These two values are read-only during onboarding. Pronouns, photos, bio, prompts, interests, hobbies, and music can be skipped. Discovery uses the saved age range; interests and hobbies share the existing interests field.
+- Photos reuse the secure upload and delete endpoints, with an ownership-checked reorder endpoint. Onboarding supports six images at up to 8 MB each. Profile visibility choices can be changed later on the Profile page.
+- The backend gates Discovery access and visibility on completed onboarding, including feed, swipe targeting, and profile lookup. Secret Crush and Blind Match also exclude unfinished profiles. Browser sessions survive refresh through an HttpOnly, SameSite=Strict cookie; only the theme persists to local storage. Existing browser sessions based on the old storage format require a one-time sign-in. Verification remains local through the simulated outbox.
+- Modified files include `OnboardingPage.tsx`, `onboarding.css`, routing, profile settings, the API client and auth store, plus backend profile/authentication/Discovery endpoints, schemas, JWT and profile helpers, and onboarding regression tests. Step and age preferences use existing profile JSON, so this phase requires no schema migration.
+- Production build passed with Vite?s existing bundle-size warning. Vitest passed **2/2**, Playwright passed **15/15**, and backend tests passed **11/11**. The tests covered signup and age-gate rejection, save and resume across refresh and sign-in, photo upload/reorder/removal and invalid upload, optional fields, returning login, and visibility before and after completion. Tests used isolated SQLite data. The existing local database was preserved.
+- Chromium verified both themes at **360?800, 390?844, 430?932, and 1440?900** and checked reduced motion. Eleven screenshots use fictional data, including the [mobile welcome](screenshots/phase-2/onboarding-390x844-dark.png), [photo step](screenshots/phase-2/onboarding-390x844-photos-dark.png), and [desktop preview](screenshots/phase-2/onboarding-1440x900-preview-light.png).
+
+**Next task for Phase 2E** is to verify the existing 34 fictional demo profiles and original portraits against a fresh isolated seed, confirm that the fixture set represents the intended Discovery modes and campus diversity, and close the demo-profile checklist item.

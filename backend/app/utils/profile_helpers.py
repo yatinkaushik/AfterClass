@@ -35,6 +35,18 @@ def get_blocked_user_ids(db: Session, user_id: int) -> set[int]:
     return blocked
 
 
+# Keep private onboarding metadata in the existing extensible profile JSON.
+# PersonalityTraits only exposes the five public trait fields.
+ONBOARDING_STEP = "_onboarding_step"
+DISCOVERY_MIN_AGE = "_discovery_min_age"
+DISCOVERY_MAX_AGE = "_discovery_max_age"
+
+
+def discovery_age_range(profile: Profile) -> tuple[int, int]:
+    settings = profile.personality_json or {}
+    return settings.get(DISCOVERY_MIN_AGE, 18), settings.get(DISCOVERY_MAX_AGE, 99)
+
+
 def serialize_profile(user: User, profile: Profile) -> ProfileOut:
     return ProfileOut(
         user_id=user.id,

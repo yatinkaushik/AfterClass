@@ -84,7 +84,7 @@ def join_blind_match(
     db: Session = Depends(get_db),
 ) -> dict:
     my_prof = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not my_prof or not my_prof.blind_match_opt_in:
+    if not my_prof or not my_prof.onboarding_completed or not my_prof.blind_match_opt_in:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Enable Blind Match in Privacy settings first.")
 
     existing = (
@@ -111,6 +111,7 @@ def join_blind_match(
             User.is_active == True,  # noqa: E712
             User.is_suspended == False,  # noqa: E712
             Profile.blind_match_opt_in == True,  # noqa: E712
+            Profile.onboarding_completed == True,  # noqa: E712
             Profile.is_paused == False,  # noqa: E712
         )
         .all()
