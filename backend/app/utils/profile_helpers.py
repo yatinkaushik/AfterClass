@@ -1,0 +1,63 @@
+from datetime import date
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.models import Block, Profile, User
+from app.schemas import CampusOut, MatchUserPreview, PersonalityTraits, PhotoItem, ProfileOut, PromptItem
+
+
+def calculate_age(birth_date: date) -> int:
+    today = date.today()
+    return today.year - birth_date.year - ((today.month, today.day) < (birth_date.month, birth_date.day))
+
+
+def get_blocked_user_ids(db: Session, user_id: int) -> set[int]:
+    rows = (
+        db.query(Block)
+        .filter(or_(Block.blocker_id == user_id, Block.blocked_id == user_id))
+        .all()
+    )
+    blocked: set[int] = set()
+    for row in rows:
+        if row.blocker_id != user_id:
+            blocked.add(row.blocker_id)
+        if row.blocked_id != user_id:
+            blocked.add(row.blocked_id)
+    return blocked
+
+
+def serialize_profile(user: User, profile: Profile) -> ProfileOut:
+    return ProfileOut(
+        user_id=user.id,
+        handle=profile.handle,
+        display_name=profile.display_name,
+        gender=profile.gender,
+        interested_in=profile.interested_in_json or ["all"],
+        department=profile.department,
+        degree_level=profile.degree_level,
+        graduation_year=profile.graduation_year,
+        bio=profile.bio,
+        intent=profile.intent,
+        prompts=[PromptItem(**p) for p in (profile.prompts_json or [])],
+        interests=profile.interests_json or [],
+        personality=PersonalityTraits(**(profile.personality_json or {})),
+        photos=[PhotoItem(**ph) for ph in (profile.photos_json or [])],
+        is_incognito=profile.is_incognito,
+        show_department=profile.show_department,
+        campus=CampusOut.model_validate(user.campus),
+        age=calculate_age(user.birth_date),
+        is_verified=user.is_verified,
+        is_admin=user.is_admin,
+    )
+
+
+def serialize_preview(profile: Profile) -> MatchUserPreview:
+    return MatchUserPreview(
+        user_id=profile.user_id,
+        handle=profile.handle,
+        display_name=profile.display_name,
+        department=profile.department if profile.show_department else None,
+        graduation_year=profile.graduation_year,
+        intent=profile.intent,
+        photos=[PhotoItem(**ph) for ph in (profile.photos_json or [])],
+    )

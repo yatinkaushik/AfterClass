@@ -1,0 +1,93 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models import Block, Match, Profile, Report, User
+from app.schemas import MatchUserPreview, ReportCreate
+from app.security.deps import get_current_verified_user
+from app.utils.profile_helpers import serialize_preview
+
+router = APIRouter(prefix="/safety", tags=["safety"])
+
+
+@router.post("/block/{target_user_id}", status_code=status.HTTP_201_CREATED)
+def block_user(
+    target_user_id: int,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if target_user_id == current_user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot block yourself.")
+
+    existing = (
+        db.query(Block)
+        .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id)
+        .first()
+    )
+    if not existing:
+        db.add(Block(blocker_id=current_user.id, blocked_id=target_user_id))
+
+    u1, u2 = sorted([current_user.id, target_user_id])
+    match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
+    if match:
+        match.is_active = False
+
+    db.commit()
+    return {"ok": True, "blocked_user_id": target_user_id}
+
+
+@router.delete("/block/{target_user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def unblock_user(
+    target_user_id: int,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> None:
+    block = (
+        db.query(Block)
+        .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id)
+        .first()
+    )
+    if block:
+        db.delete(block)
+        db.commit()
+
+
+@router.get("/blocks", response_model=list[MatchUserPreview])
+def list_blocked_users(
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> list[MatchUserPreview]:
+    rows = (
+        db.query(Block, Profile)
+        .join(Profile, Profile.user_id == Block.blocked_id)
+        .filter(Block.blocker_id == current_user.id)
+        .all()
+    )
+    return [serialize_preview(p) for _, p in rows]
+
+
+@router.post("/report", status_code=status.HTTP_201_CREATED)
+def report_user(
+    payload: ReportCreate,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if payload.reported_user_id == current_user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot report yourself.")
+
+    target = db.query(User).filter(User.id == payload.reported_user_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reported user not found.")
+
+    report = Report(
+        reporter_id=current_user.id,
+        reported_user_id=payload.reported_user_id,
+        category=payload.category,
+        details=payload.details.strip(),
+        status="pending",
+    )
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return {"ok": True, "report_id": report.id, "message": "Report submitted to campus moderation."}

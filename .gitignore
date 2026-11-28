@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.db-shm
+*.db-wal
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+.vite/
+playwright-report/
+test-results/
+
+# Environment & Local Storage
+.env
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/email_outbox/*
+!storage/email_outbox/.gitkeep
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

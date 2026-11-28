@@ -1,0 +1,26 @@
+from fastapi import APIRouter
+
+from app.api.v1 import (
+    activities,
+    admin,
+    auth,
+    campuses,
+    discovery,
+    matches,
+    notifications,
+    profile,
+    safety,
+    secret_crush,
+)
+
+api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(campuses.router)
+api_router.include_router(auth.router)
+api_router.include_router(profile.router)
+api_router.include_router(discovery.router)
+api_router.include_router(secret_crush.router)
+api_router.include_router(activities.router)
+api_router.include_router(matches.router)
+api_router.include_router(notifications.router)
+api_router.include_router(safety.router)
+api_router.include_router(admin.router)

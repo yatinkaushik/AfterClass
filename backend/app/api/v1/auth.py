@@ -1,0 +1,269 @@
+import secrets
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.models import Campus, Profile, User, VerificationToken
+from app.schemas import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    RefreshTokenRequest,
+    RegisterRequest,
+    ResendVerificationRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    VerifyEmailRequest,
+)
+from app.security.jwt import create_access_token, create_refresh_token, decode_token
+from app.security.passwords import hash_password, verify_password
+from app.security.rate_limit import check_rate_limit
+from app.services.email_outbox import email_service
+from app.utils.profile_helpers import calculate_age
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _issue_verification(db: Session, user: User, campus: Campus) -> dict:
+    code = f"{secrets.randbelow(900000) + 100000}"
+    token = secrets.token_urlsafe(24)
+    vt = VerificationToken(
+        user_id=user.id,
+        code=code,
+        token=token,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+    )
+    db.add(vt)
+    db.commit()
+    verify_url = f"{settings.FRONTEND_URL}/verify?email={user.email}&code={code}"
+    return email_service.send_verification_email(user.email, code, verify_url, campus.short_name)
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"register:{client_ip}", max_requests=15, window_seconds=60)
+
+    if not payload.age_confirmed_18_plus:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="AfterClass is strictly for adults aged 18 and above.",
+        )
+
+    age = calculate_age(payload.birth_date)
+    if age < 18:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You must be at least 18 years old to join AfterClass.",
+        )
+
+    campus = db.query(Campus).filter(Campus.slug == payload.campus_slug, Campus.is_active == True).first()  # noqa: E712
+    if not campus:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Selected campus not found.")
+
+    expected_domain = campus.email_domain.lower()
+    email_domain = payload.email.split("@")[-1].lower() if "@" in payload.email else ""
+    if email_domain != expected_domain and not email_domain.endswith(f".{expected_domain}"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Please use your institutional {campus.short_name} email (@{campus.email_domain}).",
+        )
+
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+
+    if db.query(Profile).filter(Profile.handle == payload.handle).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This campus handle is already taken.")
+
+    user = User(
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        campus_id=campus.id,
+        is_verified=False,
+        birth_date=payload.birth_date,
+        age_verified_18_plus=True,
+    )
+    db.add(user)
+    db.flush()
+
+    profile = Profile(
+        user_id=user.id,
+        handle=payload.handle,
+        display_name=payload.display_name.strip(),
+        gender=payload.gender,
+        interested_in_json=["all"],
+        department=payload.department.strip(),
+        degree_level=payload.degree_level.strip(),
+        graduation_year=payload.graduation_year,
+        bio="",
+        intent="open_to_anything",
+        prompts_json=[],
+        interests_json=[],
+        photos_json=[],
+    )
+    db.add(profile)
+    db.commit()
+    db.refresh(user)
+
+    outbox_record = _issue_verification(db, user, campus)
+    return {
+        "message": "Account created. Check your institutional email (or local dev outbox) for your verification code.",
+        "email": user.email,
+        "campus": campus.short_name,
+        "dev_outbox_id": outbox_record["id"] if settings.DEBUG else None,
+    }
+
+
+@router.post("/verify", response_model=TokenResponse)
+def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    now = datetime.now(timezone.utc)
+    vt = (
+        db.query(VerificationToken)
+        .filter(
+            VerificationToken.user_id == user.id,
+            VerificationToken.code == payload.code.strip(),
+            VerificationToken.used_at.is_(None),
+        )
+        .order_by(VerificationToken.id.desc())
+        .first()
+    )
+    if not vt:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code.")
+
+    exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code has expired.")
+
+    vt.used_at = now
+    user.is_verified = True
+    db.commit()
+
+    return TokenResponse(
+        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
+        refresh_token=create_refresh_token(user.id),
+    )
+
+
+@router.post("/resend")
+def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.strip().lower()
+    check_rate_limit(db, f"resend:{email}", max_requests=5, window_seconds=120)
+
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    if user.is_verified:
+        return {"message": "Account is already verified."}
+
+    _issue_verification(db, user, user.campus)
+    return {"message": "A new verification code has been sent to your local outbox."}
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"login:{client_ip}:{email}", max_requests=20, window_seconds=60)
+
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid institutional email or password.",
+        )
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your institutional email before signing in.",
+        )
+    if user.is_suspended:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Account suspended: {user.suspension_reason or 'Policy violation'}",
+        )
+
+    return TokenResponse(
+        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
+        refresh_token=create_refresh_token(user.id),
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    decoded = decode_token(payload.refresh_token)
+    if not decoded or decoded.get("type") != "refresh":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
+    user = db.query(User).filter(User.id == int(decoded["sub"]), User.is_active == True).first()  # noqa: E712
+    if not user or user.is_suspended:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable.")
+
+    return TokenResponse(
+        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
+        refresh_token=create_refresh_token(user.id),
+    )
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.strip().lower()
+    check_rate_limit(db, f"forgot:{email}", max_requests=5, window_seconds=120)
+
+    user = db.query(User).filter(User.email == email).first()
+    if user and user.is_active:
+        code = f"{secrets.randbelow(900000) + 100000}"
+        vt = VerificationToken(
+            user_id=user.id,
+            code=code,
+            token=secrets.token_urlsafe(24),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        )
+        db.add(vt)
+        db.commit()
+        email_service.send_password_reset_email(user.email, code)
+
+    return {"message": "If an account exists for that email, a reset code has been sent to the local outbox."}
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset request.")
+
+    now = datetime.now(timezone.utc)
+    vt = (
+        db.query(VerificationToken)
+        .filter(
+            VerificationToken.user_id == user.id,
+            VerificationToken.code == payload.code.strip(),
+            VerificationToken.used_at.is_(None),
+        )
+        .order_by(VerificationToken.id.desc())
+        .first()
+    )
+    if not vt:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset code.")
+
+    exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code has expired.")
+
+    vt.used_at = now
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Password updated successfully. You can now sign in."}
+
+
+@router.get("/dev-outbox")
+def dev_outbox(email: str | None = None) -> list[dict]:
+    """Local development helper to inspect verification codes in storage/email_outbox."""
+    if not settings.DEBUG and settings.APP_ENV != "development":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available in production.")
+    return email_service.list_emails(to_email=email, limit=15)

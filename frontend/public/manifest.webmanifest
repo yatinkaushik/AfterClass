@@ -1,0 +1,17 @@
+{
+  "name": "AfterClass",
+  "short_name": "AfterClass",
+  "description": "Something more than attendance. Privacy-first college dating and social discovery.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#e11d48",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

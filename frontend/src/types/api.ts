@@ -1,0 +1,170 @@
+export interface Campus {
+  id: number;
+  slug: string;
+  name: string;
+  short_name: string;
+  email_domain: string;
+  city: string;
+  country: string;
+  spots_json: string[];
+  is_active: boolean;
+}
+
+export interface PromptItem {
+  question: string;
+  answer: string;
+}
+
+export interface PersonalityTraits {
+  social_energy: number;
+  spontaneity: number;
+  night_owl: number;
+  deep_talk: number;
+  adventure: number;
+}
+
+export interface PhotoItem {
+  id: string;
+  url: string;
+  thumb_url: string;
+}
+
+export interface Profile {
+  user_id: number;
+  handle: string;
+  display_name: string;
+  gender: string;
+  interested_in: string[];
+  department: string;
+  degree_level: string;
+  graduation_year: number;
+  bio: string;
+  intent: "dating" | "friends" | "activity_partner" | "open_to_anything";
+  prompts: PromptItem[];
+  interests: string[];
+  personality: PersonalityTraits;
+  photos: PhotoItem[];
+  is_incognito: boolean;
+  show_department: boolean;
+  campus: Campus;
+  age: number;
+  is_verified: boolean;
+  is_admin: boolean;
+}
+
+export interface DiscoveryCard {
+  user_id: number;
+  handle: string;
+  display_name: string;
+  age: number;
+  gender: string;
+  department: string | null;
+  degree_level: string;
+  graduation_year: number;
+  bio: string;
+  intent: string;
+  prompts: PromptItem[];
+  interests: string[];
+  photos: PhotoItem[];
+  campus_name: string;
+  compatibility_score: number;
+  compatibility_reasons: string[];
+  liked_you_note: string | null;
+}
+
+export interface MatchUserPreview {
+  user_id: number;
+  handle: string;
+  display_name: string;
+  department: string | null;
+  graduation_year: number;
+  intent: string;
+  photos: PhotoItem[];
+}
+
+export interface MatchItem {
+  id: number;
+  origin: string;
+  compatibility_score: number;
+  created_at: string;
+  other_user: MatchUserPreview;
+  last_message: string | null;
+  last_message_at: string | null;
+  unread_count: number;
+}
+
+export interface SecretCrushItem {
+  id: number;
+  target_handle: string;
+  is_revealed: boolean;
+  revealed_at: string | null;
+  created_at: string;
+  matched_user: MatchUserPreview | null;
+}
+
+export interface ActivityParticipant {
+  user_id: number;
+  handle: string;
+  display_name: string;
+  photos: PhotoItem[];
+  note: string | null;
+}
+
+export interface ActivityItem {
+  id: number;
+  title: string;
+  description: string;
+  category: string;
+  spot: string;
+  scheduled_for: string;
+  max_participants: number;
+  status: string;
+  created_at: string;
+  creator: MatchUserPreview;
+  participants: ActivityParticipant[];
+  is_joined: boolean;
+}
+
+export interface MessageItem {
+  id: number;
+  match_id: number;
+  sender_id: number;
+  content: string;
+  message_type: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface AdminStats {
+  total_users: number;
+  verified_users: number;
+  active_matches: number;
+  secret_crushes: number;
+  mutual_crushes: number;
+  open_activities: number;
+  pending_reports: number;
+  campuses_count: number;
+}
+
+export interface ReportItem {
+  id: number;
+  reporter_id: number;
+  reported_user_id: number;
+  reported_handle: string;
+  category: string;
+  details: string;
+  status: string;
+  admin_notes: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}

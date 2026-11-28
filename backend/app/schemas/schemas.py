@@ -1,0 +1,311 @@
+from datetime import date, datetime
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+
+
+class CampusOut(BaseModel):
+    id: int
+    slug: str
+    name: str
+    short_name: str
+    email_domain: str
+    city: str
+    country: str
+    spots_json: list[str]
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+class CampusCreate(BaseModel):
+    slug: str = Field(min_length=2, max_length=64)
+    name: str = Field(min_length=3, max_length=180)
+    short_name: str = Field(min_length=2, max_length=64)
+    email_domain: str = Field(min_length=4, max_length=120)
+    city: str = Field(min_length=2, max_length=80)
+    country: str = Field(default="India", max_length=80)
+    spots_json: list[str] = Field(default_factory=list)
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(min_length=2, max_length=80)
+    handle: str = Field(min_length=3, max_length=48, pattern=r"^[a-zA-Z0-9._]+$")
+    campus_slug: str = Field(default="srm-ktr")
+    birth_date: date
+    age_confirmed_18_plus: bool
+    department: str = Field(default="Computer Science", max_length=80)
+    degree_level: str = Field(default="B.Tech", max_length=48)
+    graduation_year: int = Field(default=2027, ge=2024, le=2035)
+    gender: Literal["woman", "man", "non_binary", "prefer_not_to_say"] = "prefer_not_to_say"
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+    @field_validator("handle")
+    @classmethod
+    def normalize_handle(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str
+    code: str = Field(min_length=4, max_length=12)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str = Field(min_length=4, max_length=12)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+
+class PromptItem(BaseModel):
+    question: str = Field(min_length=3, max_length=160)
+    answer: str = Field(min_length=1, max_length=400)
+
+
+class PersonalityTraits(BaseModel):
+    social_energy: int = Field(default=3, ge=1, le=5)
+    spontaneity: int = Field(default=3, ge=1, le=5)
+    night_owl: int = Field(default=3, ge=1, le=5)
+    deep_talk: int = Field(default=3, ge=1, le=5)
+    adventure: int = Field(default=3, ge=1, le=5)
+
+
+class PhotoItem(BaseModel):
+    id: str
+    url: str
+    thumb_url: str
+
+
+class ProfileOut(BaseModel):
+    user_id: int
+    handle: str
+    display_name: str
+    gender: str
+    interested_in: list[str]
+    department: str
+    degree_level: str
+    graduation_year: int
+    bio: str
+    intent: str
+    prompts: list[PromptItem]
+    interests: list[str]
+    personality: PersonalityTraits
+    photos: list[PhotoItem]
+    is_incognito: bool
+    show_department: bool
+    campus: CampusOut
+    age: int
+    is_verified: bool
+    is_admin: bool
+
+
+class ProfileUpdate(BaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
+    interested_in: Optional[list[str]] = None
+    department: Optional[str] = Field(default=None, max_length=80)
+    degree_level: Optional[str] = Field(default=None, max_length=48)
+    graduation_year: Optional[int] = Field(default=None, ge=2024, le=2035)
+    bio: Optional[str] = Field(default=None, max_length=500)
+    intent: Optional[Literal["dating", "friends", "activity_partner", "open_to_anything"]] = None
+    prompts: Optional[list[PromptItem]] = None
+    interests: Optional[list[str]] = None
+    personality: Optional[PersonalityTraits] = None
+    is_incognito: Optional[bool] = None
+    show_department: Optional[bool] = None
+
+
+class DiscoveryCardOut(BaseModel):
+    user_id: int
+    handle: str
+    display_name: str
+    age: int
+    gender: str
+    department: Optional[str]
+    degree_level: str
+    graduation_year: int
+    bio: str
+    intent: str
+    prompts: list[PromptItem]
+    interests: list[str]
+    photos: list[PhotoItem]
+    campus_name: str
+    compatibility_score: int
+    compatibility_reasons: list[str]
+    liked_you_note: Optional[str] = None
+
+
+class SwipeRequest(BaseModel):
+    target_user_id: int
+    action: Literal["like", "pass", "super_note"]
+    note: Optional[str] = Field(default=None, max_length=280)
+
+
+class SwipeResultOut(BaseModel):
+    matched: bool
+    match_id: Optional[int] = None
+    compatibility_score: Optional[int] = None
+
+
+class MatchUserPreview(BaseModel):
+    user_id: int
+    handle: str
+    display_name: str
+    department: Optional[str]
+    graduation_year: int
+    intent: str
+    photos: list[PhotoItem]
+
+
+class MatchOut(BaseModel):
+    id: int
+    origin: str
+    compatibility_score: int
+    created_at: datetime
+    other_user: MatchUserPreview
+    last_message: Optional[str] = None
+    last_message_at: Optional[datetime] = None
+    unread_count: int = 0
+
+
+class SecretCrushCreate(BaseModel):
+    target_handle: str = Field(min_length=2, max_length=48)
+
+    @field_validator("target_handle")
+    @classmethod
+    def clean_handle(cls, v: str) -> str:
+        return v.strip().lstrip("@").lower()
+
+
+class SecretCrushOut(BaseModel):
+    id: int
+    target_handle: str
+    is_revealed: bool
+    revealed_at: Optional[datetime]
+    created_at: datetime
+    matched_user: Optional[MatchUserPreview] = None
+
+
+class ActivityCreate(BaseModel):
+    title: str = Field(min_length=4, max_length=120)
+    description: str = Field(min_length=8, max_length=600)
+    category: Literal["coffee", "sports", "study", "music", "food", "gaming", "explore"]
+    spot: str = Field(min_length=2, max_length=100)
+    scheduled_for: datetime
+    max_participants: int = Field(default=4, ge=2, le=20)
+
+
+class ActivityParticipantOut(BaseModel):
+    user_id: int
+    handle: str
+    display_name: str
+    photos: list[PhotoItem]
+    note: Optional[str] = None
+
+
+class ActivityOut(BaseModel):
+    id: int
+    title: str
+    description: str
+    category: str
+    spot: str
+    scheduled_for: datetime
+    max_participants: int
+    status: str
+    created_at: datetime
+    creator: MatchUserPreview
+    participants: list[ActivityParticipantOut]
+    is_joined: bool
+
+
+class JoinActivityRequest(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+    message_type: Literal["text", "icebreaker"] = "text"
+
+
+class MessageOut(BaseModel):
+    id: int
+    match_id: int
+    sender_id: int
+    content: str
+    message_type: str
+    is_read: bool
+    created_at: datetime
+
+
+class NotificationOut(BaseModel):
+    id: int
+    type: str
+    title: str
+    body: str
+    link: Optional[str]
+    is_read: bool
+    created_at: datetime
+
+
+class ReportCreate(BaseModel):
+    reported_user_id: int
+    category: Literal["harassment", "fake_profile", "underage", "spam", "inappropriate_content", "other"]
+    details: str = Field(min_length=5, max_length=1000)
+
+
+class ReportOut(BaseModel):
+    id: int
+    reporter_id: int
+    reported_user_id: int
+    reported_handle: str
+    category: str
+    details: str
+    status: str
+    admin_notes: Optional[str]
+    created_at: datetime
+    resolved_at: Optional[datetime]
+
+
+class ReportResolveRequest(BaseModel):
+    status: Literal["reviewed", "action_taken", "dismissed"]
+    suspend_user: bool = False
+    admin_notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminStatsOut(BaseModel):
+    total_users: int
+    verified_users: int
+    active_matches: int
+    secret_crushes: int
+    mutual_crushes: int
+    open_activities: int
+    pending_reports: int
+    campuses_count: int

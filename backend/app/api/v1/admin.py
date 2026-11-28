@@ -1,0 +1,139 @@
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models import Activity, Campus, Match, Profile, Report, SecretCrush, User
+from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
+from app.security.deps import get_current_admin_user
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/stats", response_model=AdminStatsOut)
+def get_admin_stats(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> AdminStatsOut:
+    return AdminStatsOut(
+        total_users=db.query(User).count(),
+        verified_users=db.query(User).filter(User.is_verified == True).count(),  # noqa: E712
+        active_matches=db.query(Match).filter(Match.is_active == True).count(),  # noqa: E712
+        secret_crushes=db.query(SecretCrush).count(),
+        mutual_crushes=db.query(SecretCrush).filter(SecretCrush.is_revealed == True).count() // 2,  # noqa: E712
+        open_activities=db.query(Activity).filter(Activity.status.in_(["open", "full"])).count(),
+        pending_reports=db.query(Report).filter(Report.status == "pending").count(),
+        campuses_count=db.query(Campus).count(),
+    )
+
+
+@router.get("/reports", response_model=list[ReportOut])
+def list_reports(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[ReportOut]:
+    reports = db.query(Report).order_by(Report.created_at.desc()).all()
+    out: list[ReportOut] = []
+    for r in reports:
+        prof = db.query(Profile).filter(Profile.user_id == r.reported_user_id).first()
+        out.append(
+            ReportOut(
+                id=r.id,
+                reporter_id=r.reporter_id,
+                reported_user_id=r.reported_user_id,
+                reported_handle=prof.handle if prof else f"user_{r.reported_user_id}",
+                category=r.category,
+                details=r.details,
+                status=r.status,
+                admin_notes=r.admin_notes,
+                created_at=r.created_at,
+                resolved_at=r.resolved_at,
+            )
+        )
+    return out
+
+
+@router.post("/reports/{report_id}/resolve", response_model=ReportOut)
+def resolve_report(
+    report_id: int,
+    payload: ReportResolveRequest,
+    admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> ReportOut:
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
+
+    report.status = payload.status
+    report.admin_notes = payload.admin_notes
+    report.resolved_by_id = admin.id
+    report.resolved_at = datetime.now(timezone.utc)
+
+    if payload.suspend_user:
+        target = db.query(User).filter(User.id == report.reported_user_id).first()
+        if target and not target.is_admin:
+            target.is_suspended = True
+            target.suspension_reason = payload.admin_notes or f"Suspended following {report.category} report."
+
+    db.commit()
+    db.refresh(report)
+    prof = db.query(Profile).filter(Profile.user_id == report.reported_user_id).first()
+    return ReportOut(
+        id=report.id,
+        reporter_id=report.reporter_id,
+        reported_user_id=report.reported_user_id,
+        reported_handle=prof.handle if prof else f"user_{report.reported_user_id}",
+        category=report.category,
+        details=report.details,
+        status=report.status,
+        admin_notes=report.admin_notes,
+        created_at=report.created_at,
+        resolved_at=report.resolved_at,
+    )
+
+
+@router.get("/campuses", response_model=list[CampusOut])
+def admin_list_campuses(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[Campus]:
+    return db.query(Campus).order_by(Campus.id.asc()).all()
+
+
+@router.post("/campuses", response_model=CampusOut, status_code=status.HTTP_201_CREATED)
+def admin_create_campus(
+    payload: CampusCreate,
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> Campus:
+    if db.query(Campus).filter(Campus.slug == payload.slug).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Campus slug already exists.")
+    campus = Campus(
+        slug=payload.slug.strip().lower(),
+        name=payload.name.strip(),
+        short_name=payload.short_name.strip(),
+        email_domain=payload.email_domain.strip().lower(),
+        city=payload.city.strip(),
+        country=payload.country.strip(),
+        spots_json=payload.spots_json,
+        is_active=True,
+    )
+    db.add(campus)
+    db.commit()
+    db.refresh(campus)
+    return campus
+
+
+@router.patch("/campuses/{campus_id}/toggle", response_model=CampusOut)
+def toggle_campus(
+    campus_id: int,
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> Campus:
+    campus = db.query(Campus).filter(Campus.id == campus_id).first()
+    if not campus:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campus not found.")
+    campus.is_active = not campus.is_active
+    db.commit()
+    db.refresh(campus)
+    return campus

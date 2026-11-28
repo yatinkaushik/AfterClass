@@ -1,0 +1,33 @@
+from app.models.models import (
+    Activity,
+    ActivityParticipant,
+    Block,
+    Campus,
+    Match,
+    Message,
+    Notification,
+    Profile,
+    RateLimitEntry,
+    Report,
+    SecretCrush,
+    Swipe,
+    User,
+    VerificationToken,
+)
+
+__all__ = [
+    "Activity",
+    "ActivityParticipant",
+    "Block",
+    "Campus",
+    "Match",
+    "Message",
+    "Notification",
+    "Profile",
+    "RateLimitEntry",
+    "Report",
+    "SecretCrush",
+    "Swipe",
+    "User",
+    "VerificationToken",
+]
