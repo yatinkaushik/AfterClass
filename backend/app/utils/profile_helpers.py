@@ -91,7 +91,7 @@ def serialize_preview(profile: Profile) -> MatchUserPreview:
         handle=profile.handle,
         display_name=profile.display_name,
         department=profile.department if profile.show_department else None,
-        graduation_year=profile.graduation_year,
+        graduation_year=None if profile.hide_graduation_year else profile.graduation_year,
         intent=profile.intent,
         photos=[PhotoItem(**ph) for ph in (profile.photos_json or [])],
     )

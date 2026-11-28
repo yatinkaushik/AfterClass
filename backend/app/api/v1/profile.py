@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.discovery import _available_profile, _to_card
 from app.core.database import get_db
 from app.models import PhotoVerificationRequest, Profile, User
 from app.moderation.guardrails import check_text_safety
-from app.schemas import OnboardingOut, OnboardingUpdate, PhotoOrder, ProfileOut, ProfileUpdate
+from app.schemas import DiscoveryCardOut, OnboardingOut, OnboardingUpdate, PhotoOrder, ProfileOut, ProfileUpdate
 from app.security.deps import get_current_verified_user
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
@@ -243,25 +244,20 @@ def delete_photo(
     return serialize_profile(current_user, profile)
 
 
-@router.get("/by-handle/{handle}", response_model=ProfileOut)
+@router.get("/by-handle/{handle}", response_model=DiscoveryCardOut)
 def get_by_handle(
     handle: str,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
-) -> ProfileOut:
+) -> DiscoveryCardOut:
     clean = handle.strip().lstrip("@").lower()
     profile = db.query(Profile).filter(Profile.handle == clean).first()
-    if not profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student profile not found.")
-    user = profile.user
-    if profile.user_id != current_user.id and (
-        user.campus_id != current_user.campus_id or not user.is_active
-        or not user.is_verified or user.is_suspended or not profile.onboarding_completed
-        or profile.is_incognito or profile.is_paused
-        or profile.user_id in get_blocked_user_ids(db, current_user.id)
+    if not profile or not current_user.profile or (
+        profile.user_id != current_user.id
+        and not _available_profile(current_user, profile.user, get_blocked_user_ids(db, current_user.id), False)
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student profile not found.")
-    return serialize_profile(profile.user, profile)
+    return _to_card(current_user.profile, profile.user, profile)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

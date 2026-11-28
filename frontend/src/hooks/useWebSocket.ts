@@ -4,7 +4,6 @@ import { useAuthStore } from "@/stores/authStore";
 
 export function useRealtimeSocket() {
   const accessToken = useAuthStore((s) => s.accessToken);
-  const pushToast = useAuthStore((s) => s.pushToast);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -29,15 +28,13 @@ export function useRealtimeSocket() {
         if (data.type === "new_message") {
           queryClient.invalidateQueries({ queryKey: ["matches"] });
           queryClient.invalidateQueries({ queryKey: ["messages", data.payload.match_id] });
-        } else if (data.type === "new_match") {
+        } else if (data.type === "likes_changed") {
+          queryClient.invalidateQueries({ queryKey: ["likes"] });
           queryClient.invalidateQueries({ queryKey: ["matches"] });
-          pushToast({
-            title: "It's an AfterClass Match!",
-            body: `You matched with ${data.payload.with_user} (${data.payload.score}% compatible)`,
-            tone: "rose",
-          });
+
         } else if (data.type === "secret_crush_reveal") {
           queryClient.invalidateQueries({ queryKey: ["secret-crushes"] });
+          queryClient.invalidateQueries({ queryKey: ["likes"] });
           queryClient.invalidateQueries({ queryKey: ["matches"] });
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
         } else if (data.type === "notification") {
@@ -53,5 +50,5 @@ export function useRealtimeSocket() {
       ws?.close();
       ws = null;
     };
-  }, [accessToken, pushToast, queryClient]);
+  }, [accessToken, queryClient]);
 }

@@ -21,7 +21,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 6: Discovery Redesign (intent filters, persistent action bar, photo/prompt likes, filter sheet, swipe/keyboard)
 - [x] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
 - [x] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
-- [ ] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
+- [x] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
 - [ ] Phase 10: Blind Match (backend + frontend + tests)
 - [ ] Phase 11: Weekly Pick Redesign
 - [ ] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
@@ -85,3 +85,22 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - **Production security blocker.** WebSocket authentication still places the bearer token in the handshake URL query. Server or reverse-proxy handshake logs can record it. Before any public deployment, move authentication off the logged URL or use a short-lived, single-use WebSocket credential with mandatory log redaction, and verify that handshake logs contain no credentials. See [known limitations](KNOWN_LIMITATIONS.md).
 
 **Next task for Phase 2F** is to redesign Likes into Incoming and Outgoing views using the existing endpoints, preserve notes and photo or prompt context, and verify the block and incognito behavior in both themes.
+
+
+
+## Phase 2F delivery and verification
+
+- The mobile-first Likes page offers free access to eligible incoming profiles, with Incoming, Outgoing and Matches views ordered by their latest swipe or match event. Unread incoming likes are marked as seen when opened. Each view handles loading, errors with retry, and empty results.
+- The profile sheet includes photographs, biography, dating intentions, prompts, interests, shared interests and compatibility explanations. Likes show the targeted photograph or prompt when it still exists. Incoming likes and mutual matches retain received compliments and Super Notes. Students can pass, like back or withdraw a pending outgoing like.
+- Discovery and Likes share a keyboard-accessible, reduced-motion-aware reveal with both portraits. The first successful reciprocal swipe opens it. Start Conversation links to the exact match, and Continue Discovering goes to Discovery. The receiving student gets one generic notification. Secret Crush retains its own reveal and notification flow.
+- The API checks campus, account status, age, onboarding, blocks, paused Discovery, Incognito and department or year exclusions. Swipe writes validate item references against the recipient's current profile. A SQLite transaction writes the swipe, match and notification together. Exact-handle lookup now returns public profile fields, and match chat access checks participant eligibility.
+- Modified frontend files include `LikesPage.tsx`, `likes.css`, `InteractionDialog.tsx`, `MatchReveal.tsx`, `DiscoverPage.tsx`, the WebSocket hook and API types. Backend changes span Discovery, profile and match routes, swipe storage, schemas, notifications and profile helpers. The additive Alembic revision `a2f0e016ac42` stores when an incoming swipe was seen. Applied it to the local database and verified that existing account, profile, interaction, match, message, notification and Secret Crush records were identical before and after.
+- Backend passed **17/17**, Vitest **2/2** and Chromium Playwright **20/20**. The production build passed with Vite's existing bundle-size warning. Tests used isolated SQLite databases and covered concurrent acceptance, notification deduplication, item references, compliments, blocks, deletion, campus boundaries, Incognito, unavailable profiles, exact conversation navigation, and loading, empty and retry states.
+- Chromium verified light and dark themes without horizontal overflow at **360×800, 390×844, 430×932 and 1440×900**. Mobile and desktop captures of the Likes list, profile sheet and match reveal are in [the local Playwright screenshot folder](../frontend/test-results/phase-2f/). Running the Likes Playwright tests against a fresh isolated seed regenerates the captures.
+
+### Limitations
+
+- Existing incoming likes start unread because earlier versions did not record when they were opened. If a targeted photo or prompt is removed, the interaction keeps its type and the profile sheet shows that the item is unavailable.
+- Earlier generic chat and upload infrastructure still applies. Existing conversations can remain accessible when someone pauses Discovery. A previously shared raw upload URL can still resolve through the legacy static-media handler. The Phase 2E WebSocket credential limitation remains a deployment blocker.
+
+**Next task for Phase 2G** is to refine the existing Blind Match experience for anonymous opt-in, alias chat and mutual reveals, and verify privacy for each stage with two separate campus accounts.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { MatchReveal } from "@/components/MatchReveal";
 import { SafetyModal } from "@/components/SafetyModal";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard } from "@/types/api";
@@ -20,7 +21,6 @@ import type { DiscoveryCard } from "@/types/api";
 type LikedItem = { type: "photo" | "prompt"; ref: string };
 
 export function DiscoverPage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pushToast = useAuthStore((s) => s.pushToast);
 
@@ -36,9 +36,8 @@ export function DiscoverPage() {
   const [noteText, setNoteText] = useState("");
   const [safetyTarget, setSafetyTarget] = useState<{ id: number; name: string } | null>(null);
   const [matchedBanner, setMatchedBanner] = useState<{
-    name: string;
+    card: DiscoveryCard;
     matchId: number;
-    score: number;
   } | null>(null);
 
   const { data: cards = [], isLoading } = useQuery({
@@ -69,9 +68,8 @@ export function DiscoverPage() {
     setIsPending(true);
     try {
       const res = await apiFetch<{
-        matched: boolean;
+        new_match: boolean;
         match_id: number | null;
-        compatibility_score: number | null;
       }>("/api/v1/discovery/swipe", {
         method: "POST",
         body: JSON.stringify({
@@ -86,12 +84,9 @@ export function DiscoverPage() {
         { queryKey: ["discovery"] },
         (previous) => previous?.filter((entry) => entry.user_id !== card.user_id)
       );
-      if (res.matched && res.match_id) {
-        setMatchedBanner({
-          name: card.display_name,
-          matchId: res.match_id,
-          score: res.compatibility_score || card.compatibility_score,
-        });
+      queryClient.invalidateQueries({ queryKey: ["likes"] });
+      if (res.new_match && res.match_id) {
+        setMatchedBanner({ card, matchId: res.match_id });
         queryClient.invalidateQueries({ queryKey: ["matches"] });
       }
     } catch (err: any) {
@@ -489,39 +484,7 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {/* Match Celebration Modal */}
-      {matchedBanner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-          <div className="w-full max-w-sm rounded-3xl border border-rose-500/30 bg-zinc-900 p-7 text-center shadow-2xl">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-rose-500 to-purple-600">
-              <Heart className="h-8 w-8 fill-white text-white" />
-            </div>
-            <h3 className="mt-4 text-2xl font-extrabold">It's a Match!</h3>
-            <p className="mt-1 text-sm text-[var(--ac-muted)]">
-              You and <span className="font-semibold">{matchedBanner.name}</span> are{" "}
-              <span className="font-semibold text-[var(--ac-rose-ink)]">{matchedBanner.score}% compatible</span>.
-            </p>
-            <div className="mt-6 flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  const id = matchedBanner.matchId;
-                  setMatchedBanner(null);
-                  navigate(`/chat/${id}`);
-                }}
-                className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 py-2.5 text-sm font-semibold text-white"
-              >
-                Send First Message
-              </button>
-              <button
-                onClick={() => setMatchedBanner(null)}
-                className="w-full rounded-xl py-2 text-xs font-medium text-zinc-400 hover:text-white"
-              >
-                Keep Discovering
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {matchedBanner && <MatchReveal {...matchedBanner} onClose={() => setMatchedBanner(null)} />}
 
       {safetyTarget && (
         <SafetyModal

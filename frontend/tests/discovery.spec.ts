@@ -199,8 +199,8 @@ test("touch, keyboard and item likes send the expected actions", async ({ browse
         liked_item_type: type,
         liked_item_ref: body.liked_item_ref,
       })]));
-      if ((await response.json()).matched) {
-        await page.getByRole("button", { name: "Keep Discovering" }).click();
+      if ((await response.json()).new_match) {
+        await page.getByRole("link", { name: "Continue Discovering" }).click();
       }
     }
 

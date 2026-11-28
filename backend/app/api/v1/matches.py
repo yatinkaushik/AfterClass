@@ -8,7 +8,7 @@ from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.security.deps import get_current_verified_user
 from app.services.notifications import create_and_push_notification
-from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
+from app.utils.profile_helpers import calculate_age, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -24,9 +24,27 @@ def _get_user_match(db: Session, match_id: int, user_id: int) -> Match:
         )
         .first()
     )
+    if match:
+        viewer = db.get(User, user_id)
+        other_id = match.user2_id if match.user1_id == user_id else match.user1_id
+        if _conversation_profile(db, viewer, other_id, get_blocked_user_ids(db, user_id)) is None:
+            match = None
     if not match:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Match not found.")
     return match
+
+
+def _conversation_profile(db: Session, viewer: User, other_id: int, blocked: set[int]) -> Profile | None:
+    if other_id in blocked:
+        return None
+    other = db.get(User, other_id)
+    if (
+        other and other.campus_id == viewer.campus_id and other.is_active and other.is_verified
+        and not other.is_suspended and calculate_age(other.birth_date) >= 18
+        and other.profile and other.profile.onboarding_completed
+    ):
+        return other.profile
+    return None
 
 
 @router.get("", response_model=list[MatchOut])
@@ -48,9 +66,7 @@ def list_matches(
     result: list[MatchOut] = []
     for m in matches:
         other_id = m.user2_id if m.user1_id == current_user.id else m.user1_id
-        if other_id in blocked:
-            continue
-        other_profile = db.query(Profile).filter(Profile.user_id == other_id).first()
+        other_profile = _conversation_profile(db, current_user, other_id, blocked)
         if not other_profile:
             continue
         last_msg = (

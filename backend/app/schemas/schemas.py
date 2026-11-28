@@ -219,13 +219,23 @@ class DiscoveryCardOut(BaseModel):
     photo_verified: bool = False
     compatibility_score: int
     compatibility_reasons: list[str]
+    shared_interests: list[str] = Field(default_factory=list)
     liked_you_note: Optional[str] = None
     liked_item_type: Optional[str] = None
     liked_item_ref: Optional[str] = None
 
 
+
+class LikeCardOut(DiscoveryCardOut):
+    interaction_kind: Literal["like", "super_note"] | None = None
+    activity_at: datetime
+    unread: bool = False
+    match_id: int | None = None
+
+
 class SwipeRequest(BaseModel):
     target_user_id: int
+    require_incoming: bool = False
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
     liked_item_type: Optional[Literal["photo", "prompt", "profile"]] = None
@@ -234,6 +244,7 @@ class SwipeRequest(BaseModel):
 
 class SwipeResultOut(BaseModel):
     matched: bool
+    new_match: bool = False
     match_id: Optional[int] = None
     compatibility_score: Optional[int] = None
 
@@ -243,7 +254,7 @@ class MatchUserPreview(BaseModel):
     handle: str
     display_name: str
     department: Optional[str]
-    graduation_year: int
+    graduation_year: Optional[int]
     intent: str
     photos: list[PhotoItem]
 

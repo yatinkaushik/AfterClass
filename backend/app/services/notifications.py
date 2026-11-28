@@ -23,8 +23,13 @@ async def create_and_push_notification(
     db.commit()
     db.refresh(notif)
 
+    await push_notification(notif)
+    return notif
+
+
+async def push_notification(notif: Notification) -> None:
     await ws_manager.send_to_user(
-        user_id,
+        notif.user_id,
         "notification",
         {
             "id": notif.id,
@@ -36,4 +41,3 @@ async def create_and_push_notification(
             "created_at": notif.created_at.isoformat(),
         },
     )
-    return notif

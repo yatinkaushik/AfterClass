@@ -146,6 +146,7 @@ class Swipe(Base):
     liked_item_type: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)  # photo, prompt, profile
     liked_item_ref: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Match(Base):

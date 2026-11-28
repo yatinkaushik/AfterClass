@@ -1,11 +1,11 @@
 import io
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.main import app
@@ -24,9 +24,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(email_service, "outbox_dir", outbox_tmp)
 
     engine = create_engine(
-        "sqlite://",
+        f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
         future=True,
     )
 
@@ -675,3 +674,150 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
     assert client.delete("/api/v1/profile/me", headers=ananya).status_code == 204
     orphan = client.get(endpoint, headers=aarav).json()[0]
     assert not orphan["is_revealed"] and orphan["matched_user"] is None and orphan["match_id"] is None
+
+
+def test_likes_read_accept_pass_and_notifications(client: TestClient):
+    aarav = _login(client, "aarav.cse@srmist.edu.in")
+    ananya = _login(client, "ananya.ece@srmist.edu.in")
+    tara = _login(client, "tara.design@srmist.edu.in")
+    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    endpoint = "/api/v1/discovery"
+
+    def cards(category, headers):
+        response = client.get(f"{endpoint}/likes-{category}", headers=headers)
+        assert response.status_code == 200
+        return {card["handle"]: card for card in response.json()}
+
+    def respond(card, action):
+        return client.post(f"{endpoint}/swipe", headers=aarav, json={
+            "target_user_id": card["user_id"], "action": action, "require_incoming": True,
+        })
+
+    assert client.get(f"{endpoint}/likes-received").status_code == 401
+    received = cards("received", aarav)
+    note, photo = received["ananya.ece"], received["tara.design"]
+    assert note["unread"] and note["interaction_kind"] == "super_note" and note["liked_you_note"]
+    assert note["liked_item_type"] == "prompt"
+    assert photo["unread"] and photo["liked_item_type"] == "photo"
+    assert cards("received", rohan) == {}
+    assert "aarav.cse" in cards("sent", tara)
+
+    seen = f"{endpoint}/likes-received/{note['user_id']}/seen"
+    assert client.post(seen, headers=rohan).status_code == 204
+    assert cards("received", aarav)["ananya.ece"]["unread"]
+    assert client.post(seen, headers=aarav).status_code == 204
+    assert not cards("received", aarav)["ananya.ece"]["unread"]
+
+    assert respond(photo, "pass").json()["matched"] is False
+    assert "tara.design" not in cards("received", aarav)
+    assert "aarav.cse" in cards("sent", tara)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: respond(note, "like"), range(2)))
+    assert all(response.is_success for response in responses)
+    results = [response.json() for response in responses]
+    assert sum(entry["new_match"] for entry in results) == 1
+    assert all(entry["matched"] for entry in results)
+    result = next(entry for entry in results if entry["new_match"])
+    assert len({entry["match_id"] for entry in results}) == 1
+    match_id = result["match_id"]
+    retry = respond(note, "like").json()
+    assert retry["matched"] and not retry["new_match"] and retry["match_id"] == match_id
+    assert "ananya.ece" not in cards("received", aarav)
+    assert "aarav.cse" not in cards("sent", ananya)
+    match_card = cards("matched", aarav)["ananya.ece"]
+    assert match_card["match_id"] == match_id and match_card["liked_you_note"] == note["liked_you_note"]
+    chat = f"/api/v1/matches/{match_id}/messages"
+    assert client.get(chat, headers=aarav).json() == []
+    assert client.get(chat, headers=rohan).status_code == 404
+    assert client.delete(f"{endpoint}/likes-sent/{note['user_id']}", headers=aarav).status_code == 409
+    notifications = client.get("/api/v1/notifications", headers=ananya).json()
+    new_match = [row for row in notifications if row["link"] == f"/chat/{match_id}"]
+    assert len(new_match) == 1 and "Aarav" not in new_match[0]["body"]
+
+    assert client.post(f"/api/v1/safety/block/{note['user_id']}", headers=aarav).status_code == 201
+    assert "ananya.ece" not in cards("matched", aarav)
+    assert client.get(chat, headers=aarav).status_code == 404
+
+
+def test_like_item_validation_compliments_withdraw_and_deleted_accounts(client: TestClient):
+    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    kabir = _login(client, "kabir.biotech@srmist.edu.in")
+    tara = _login(client, "tara.design@srmist.edu.in")
+    endpoint = "/api/v1/discovery"
+    recipient = client.get("/api/v1/profile/me", headers=kabir).json()
+    rohan_id = client.get("/api/v1/profile/me", headers=rohan).json()["user_id"]
+    tara_id = client.get("/api/v1/profile/me", headers=tara).json()["user_id"]
+
+    def send(target, headers=rohan, **fields):
+        return client.post(f"{endpoint}/swipe", headers=headers, json={
+            "target_user_id": target, "action": "like", **fields,
+        })
+
+    for kind in ("photo", "prompt"):
+        assert send(recipient["user_id"], liked_item_type=kind, liked_item_ref="unrelated").status_code == 422
+        assert send(recipient["user_id"], liked_item_type=kind).status_code == 422
+    assert send(tara_id).status_code == 404
+    public_profile = client.get("/api/v1/profile/by-handle/kabir.biotech", headers=rohan).json()
+    assert "interested_in" not in public_profile and "secret_crush_opt_in" not in public_profile
+    assert client.get("/api/v1/profile/by-handle/tara.design", headers=rohan).status_code == 404
+
+    photo = recipient["photos"][0]["id"]
+    assert send(recipient["user_id"], liked_item_type="photo", liked_item_ref=photo, note="Great photo!").is_success
+    incoming = client.get(f"{endpoint}/likes-received", headers=kabir).json()
+    assert incoming[0]["liked_item_ref"] == photo and incoming[0]["liked_you_note"] == "Great photo!"
+    assert incoming[0]["interaction_kind"] == "like"
+    assert client.delete(f"{endpoint}/likes-sent/{recipient['user_id']}", headers=tara).status_code == 204
+    assert client.get(f"{endpoint}/likes-received", headers=kabir).json() == incoming
+    assert client.delete(f"{endpoint}/likes-sent/{recipient['user_id']}", headers=rohan).status_code == 204
+    assert client.get(f"{endpoint}/likes-received", headers=kabir).json() == []
+    assert send(rohan_id, headers=kabir, require_incoming=True).status_code == 409
+
+    prompt = recipient["prompts"][0]["question"]
+    for _ in range(2):
+        assert send(recipient["user_id"], action="super_note", note="Great answer!",
+                    liked_item_type="prompt", liked_item_ref=prompt).is_success
+    assert client.get(f"{endpoint}/likes-sent", headers=rohan).json()[0]["liked_item_ref"] == prompt
+    notifications = client.get("/api/v1/notifications", headers=kabir).json()
+    notes = [row for row in notifications if row["title"] == "New campus note"]
+    assert len(notes) == 1 and "Great answer" not in notes[0]["body"]
+    assert client.delete("/api/v1/profile/me", headers=kabir).status_code == 204
+    assert client.get(f"{endpoint}/likes-sent", headers=rohan).json() == []
+    assert send(recipient["user_id"]).status_code == 404
+
+
+def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):
+    from app.models import Campus, Profile
+    aarav = _login(client, "aarav.cse@srmist.edu.in")
+    ananya = _login(client, "ananya.ece@srmist.edu.in")
+    endpoint = "/api/v1/discovery"
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    profile = db.query(Profile).filter_by(handle="ananya.ece").one()
+    campus = db.query(Campus).filter(Campus.id != profile.user.campus_id).first()
+    assert campus is not None
+    original_campus = profile.user.campus_id
+
+    def assert_hidden():
+        assert all(card["handle"] != "ananya.ece" for card in
+                   client.get(f"{endpoint}/likes-received", headers=aarav).json())
+        assert client.get("/api/v1/profile/by-handle/ananya.ece", headers=aarav).status_code == 404
+        assert client.post(f"{endpoint}/swipe", headers=aarav, json={
+            "target_user_id": profile.user_id, "action": "like", "require_incoming": True,
+        }).status_code == 404
+
+    try:
+        profile.user.campus_id = campus.id
+        db.commit()
+        assert_hidden()
+        assert client.get(f"{endpoint}/likes-sent", headers=ananya).json() == []
+        profile.user.campus_id = original_campus
+        profile.is_paused = True
+        db.commit()
+        assert_hidden()
+        profile.is_paused = False
+        profile.onboarding_completed = False
+        db.commit()
+        assert_hidden()
+    finally:
+        dependency.close()

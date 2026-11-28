@@ -82,9 +82,18 @@ export interface DiscoveryCard {
   campus_name: string;
   compatibility_score: number;
   compatibility_reasons: string[];
+  shared_interests?: string[];
+  pronouns?: string | null;
   liked_you_note: string | null;
   liked_item_type?: "photo" | "prompt" | "profile" | null;
   liked_item_ref?: string | null;
+}
+
+export interface LikeCard extends DiscoveryCard {
+  interaction_kind: "like" | "super_note" | null;
+  activity_at: string;
+  unread: boolean;
+  match_id: number | null;
 }
 
 export interface MatchUserPreview {
@@ -92,7 +101,7 @@ export interface MatchUserPreview {
   handle: string;
   display_name: string;
   department: string | null;
-  graduation_year: number;
+  graduation_year: number | null;
   intent: string;
   photos: PhotoItem[];
 }

@@ -1,15 +1,16 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.matching.engine import compute_compatibility
-from app.models import Match, Profile, Swipe, User
+from app.models import Match, Notification, Profile, Swipe, User
 from app.moderation.guardrails import check_text_safety
 from app.schemas import (
     DailyAnswerItem,
     DiscoveryCardOut,
+    LikeCardOut,
     MusicTaste,
     PhotoItem,
     PromptItem,
@@ -17,7 +18,7 @@ from app.schemas import (
     SwipeResultOut,
 )
 from app.security.deps import get_current_verified_user
-from app.services.notifications import create_and_push_notification
+from app.services.notifications import push_notification
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
@@ -96,6 +97,8 @@ def _to_card(
         photo_verified=target_profile.photo_verified,
         compatibility_score=score,
         compatibility_reasons=reasons,
+        shared_interests=sorted({i.strip().casefold() for i in me.interests_json or [] if i.strip()}
+                                & {i.strip().casefold() for i in target_profile.interests_json or [] if i.strip()}),
         liked_you_note=liked_note,
         liked_item_type=liked_item_type,
         liked_item_ref=liked_item_ref,
@@ -243,83 +246,163 @@ def get_discovery_feed(
     )
 
 
-@router.get("/likes-received", response_model=list[DiscoveryCardOut])
+POSITIVE_ACTIONS = ("like", "super_note")
+
+
+def _positive_swipe(db: Session, sender: int, recipient: int) -> Swipe | None:
+    return db.query(Swipe).filter_by(from_user_id=sender, to_user_id=recipient).filter(
+        Swipe.action.in_(POSITIVE_ACTIONS)
+    ).first()
+
+
+def _available_profile(viewer: User, target: User | None, blocked: set[int], liked_viewer: bool) -> bool:
+    if not target or target.id == viewer.id or target.id in blocked:
+        return False
+    profile = target.profile
+    me = viewer.profile
+    if not (
+        me and me.onboarding_completed and calculate_age(viewer.birth_date) >= 18
+        and target.campus_id == viewer.campus_id and target.is_active and target.is_verified
+        and not target.is_suspended and calculate_age(target.birth_date) >= 18
+        and profile and profile.onboarding_completed and not profile.is_paused
+        and (not profile.is_incognito or liked_viewer)
+    ):
+        return False
+    return not (
+        (me.exclude_same_department or profile.exclude_same_department)
+        and me.department.casefold() == profile.department.casefold()
+        or (me.exclude_same_year or profile.exclude_same_year)
+        and me.graduation_year == profile.graduation_year
+    )
+
+
+def _pair_match(db: Session, first: int, second: int) -> Match | None:
+    u1, u2 = sorted((first, second))
+    return db.query(Match).filter_by(user1_id=u1, user2_id=u2).first()
+
+
+def _like_card(viewer: User, target: User, swipe: Swipe | None, activity_at: datetime,
+               incoming: bool, match_id: int | None = None) -> LikeCardOut:
+    card = _to_card(viewer.profile, target, target.profile)
+    return LikeCardOut(
+        **card.model_dump(exclude={"liked_you_note", "liked_item_type", "liked_item_ref"}),
+        liked_you_note=swipe.note if swipe else None,
+        liked_item_type=swipe.liked_item_type if swipe else None,
+        liked_item_ref=swipe.liked_item_ref if swipe else None,
+        interaction_kind=swipe.action if swipe else None,
+        activity_at=activity_at,
+        unread=bool(incoming and swipe and not swipe.seen_at and not match_id),
+        match_id=match_id,
+    )
+
+
+def _list_likes(db: Session, viewer: User, incoming: bool) -> list[LikeCardOut]:
+    owner_column = Swipe.to_user_id if incoming else Swipe.from_user_id
+    rows = db.query(Swipe).filter(owner_column == viewer.id, Swipe.action.in_(POSITIVE_ACTIONS)).order_by(
+        Swipe.created_at.desc(), Swipe.id.desc()
+    )
+    blocked = get_blocked_user_ids(db, viewer.id)
+    cards = []
+    for swipe in rows:
+        other_id = swipe.from_user_id if incoming else swipe.to_user_id
+        target = db.get(User, other_id)
+        if not _available_profile(viewer, target, blocked, incoming or bool(_positive_swipe(db, other_id, viewer.id))):
+            continue
+        if _pair_match(db, viewer.id, other_id):
+            continue
+        if incoming and db.query(Swipe).filter_by(from_user_id=viewer.id, to_user_id=other_id).first():
+            continue
+        cards.append(_like_card(viewer, target, swipe, swipe.created_at, incoming))
+    return cards
+
+
+@router.get("/likes-received", response_model=list[LikeCardOut])
 def get_likes_received(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
-) -> list[DiscoveryCardOut]:
-    """Free access to see who liked you — zero paywalls or blurred cards."""
-    my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not my_profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
-
-    blocked_ids = get_blocked_user_ids(db, current_user.id)
-    my_swiped_ids = {
-        s.to_user_id for s in db.query(Swipe).filter(Swipe.from_user_id == current_user.id).all()
-    }
-    incoming = (
-        db.query(Swipe)
-        .filter(Swipe.to_user_id == current_user.id, Swipe.action.in_(["like", "super_note"]))
-        .order_by(Swipe.created_at.desc())
-        .all()
-    )
-
-    cards: list[DiscoveryCardOut] = []
-    for s in incoming:
-        if s.from_user_id in blocked_ids or s.from_user_id in my_swiped_ids:
-            continue
-        u = db.query(User).filter(User.id == s.from_user_id, User.is_active == True, User.is_suspended == False).first()  # noqa: E712
-        if not u or not u.profile or not u.profile.onboarding_completed:
-            continue
-        cards.append(
-            _to_card(
-                my_profile,
-                u,
-                u.profile,
-                liked_note=s.note,
-                liked_item_type=s.liked_item_type,
-                liked_item_ref=s.liked_item_ref,
-            )
-        )
-    return cards
+) -> list[LikeCardOut]:
+    return _list_likes(db, current_user, incoming=True)
 
 
-@router.get("/likes-sent", response_model=list[DiscoveryCardOut])
+@router.get("/likes-sent", response_model=list[LikeCardOut])
 def get_likes_sent(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
-) -> list[DiscoveryCardOut]:
-    """View outgoing likes that have not yet matched."""
-    my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not my_profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
+) -> list[LikeCardOut]:
+    return _list_likes(db, current_user, incoming=False)
 
-    blocked_ids = get_blocked_user_ids(db, current_user.id)
-    outgoing = (
-        db.query(Swipe)
-        .filter(Swipe.from_user_id == current_user.id, Swipe.action.in_(["like", "super_note"]))
-        .order_by(Swipe.created_at.desc())
-        .all()
-    )
 
-    cards: list[DiscoveryCardOut] = []
-    for s in outgoing:
-        if s.to_user_id in blocked_ids:
-            continue
-        u = db.query(User).filter(User.id == s.to_user_id, User.is_active == True, User.is_suspended == False).first()  # noqa: E712
-        if not u or not u.profile or not u.profile.onboarding_completed:
-            continue
-        cards.append(
-            _to_card(
-                my_profile,
-                u,
-                u.profile,
-                liked_note=s.note,
-                liked_item_type=s.liked_item_type,
-                liked_item_ref=s.liked_item_ref,
-            )
-        )
+@router.get("/likes-matched", response_model=list[LikeCardOut])
+def get_likes_matched(
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> list[LikeCardOut]:
+    blocked = get_blocked_user_ids(db, current_user.id)
+    matches = db.query(Match).filter(
+        Match.is_active.is_(True),
+        or_(Match.user1_id == current_user.id, Match.user2_id == current_user.id),
+    ).order_by(Match.created_at.desc(), Match.id.desc())
+    cards = []
+    for match in matches:
+        other_id = match.user2_id if match.user1_id == current_user.id else match.user1_id
+        swipe = _positive_swipe(db, other_id, current_user.id)
+        target = db.get(User, other_id)
+        if _available_profile(current_user, target, blocked, bool(swipe)):
+            cards.append(_like_card(current_user, target, swipe, match.created_at, True, match.id))
     return cards
+
+
+def _start_interaction_write(db: Session) -> None:
+    # Serialize the eligibility check, swipe and match as one SQLite write.
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
+@router.post("/likes-received/{sender_id}/seen", status_code=204)
+def mark_like_seen(
+    sender_id: int,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> None:
+    _start_interaction_write(db)
+    swipe = _positive_swipe(db, sender_id, current_user.id)
+    if swipe and not swipe.seen_at:
+        swipe.seen_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+@router.delete("/likes-sent/{target_id}", status_code=204)
+async def withdraw_like(
+    target_id: int,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> None:
+    _start_interaction_write(db)
+    if _pair_match(db, current_user.id, target_id):
+        raise HTTPException(status_code=409, detail="This interaction already has a match.")
+    swipe = _positive_swipe(db, current_user.id, target_id)
+    if swipe:
+        db.delete(swipe)
+    db.commit()
+    if swipe:
+        await ws_manager.send_to_user(target_id, "likes_changed", {})
+
+
+def _validate_swipe(payload: SwipeRequest, profile: Profile) -> None:
+    item_type, ref = payload.liked_item_type, payload.liked_item_ref
+    valid = (
+        (item_type in (None, "profile") and ref is None)
+        or (item_type == "photo" and bool(ref) and any(photo["id"] == ref for photo in profile.photos_json or []))
+        or (item_type == "prompt" and bool(ref) and any(prompt["question"] == ref for prompt in profile.prompts_json or []))
+    )
+    if not valid or (payload.action == "pass" and (payload.note or item_type)):
+        raise HTTPException(status_code=422, detail="Invalid profile interaction.")
+    if payload.action == "super_note" and not (payload.note or "").strip():
+        raise HTTPException(status_code=422, detail="Write a note before sending.")
+    if payload.note:
+        ok, err = check_text_safety(payload.note)
+        if not ok:
+            raise HTTPException(status_code=400, detail=err)
 
 
 @router.post("/swipe", response_model=SwipeResultOut)
@@ -328,105 +411,67 @@ async def swipe_user(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> SwipeResultOut:
+    _start_interaction_write(db)
     if not current_user.profile or not current_user.profile.onboarding_completed:
         raise HTTPException(status_code=403, detail="Complete onboarding before using Discovery.")
     if payload.target_user_id == current_user.id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot swipe on yourself.")
+        raise HTTPException(status_code=400, detail="Cannot swipe on yourself.")
 
-    blocked_ids = get_blocked_user_ids(db, current_user.id)
-    if payload.target_user_id in blocked_ids:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Action unavailable.")
-
-    target_user = db.query(User).filter(User.id == payload.target_user_id, User.is_verified == True).first()  # noqa: E712
-    if not target_user or not target_user.profile or not target_user.profile.onboarding_completed:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
-
-    if payload.note:
-        ok, err = check_text_safety(payload.note)
-        if not ok:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
-
-    existing = (
-        db.query(Swipe)
-        .filter(Swipe.from_user_id == current_user.id, Swipe.to_user_id == payload.target_user_id)
-        .first()
-    )
-    if existing:
-        existing.action = payload.action
-        existing.note = payload.note
-        existing.liked_item_type = payload.liked_item_type
-        existing.liked_item_ref = payload.liked_item_ref
-    else:
-        db.add(
-            Swipe(
-                from_user_id=current_user.id,
-                to_user_id=payload.target_user_id,
-                action=payload.action,
-                note=payload.note,
-                liked_item_type=payload.liked_item_type,
-                liked_item_ref=payload.liked_item_ref,
-            )
+    blocked = get_blocked_user_ids(db, current_user.id)
+    if payload.target_user_id in blocked:
+        raise HTTPException(status_code=403, detail="Action unavailable.")
+    target = db.get(User, payload.target_user_id)
+    reciprocal = _positive_swipe(db, payload.target_user_id, current_user.id)
+    if not _available_profile(current_user, target, blocked, bool(reciprocal)):
+        raise HTTPException(status_code=404, detail="Student not found.")
+    if current_user.profile.is_paused and payload.action != "pass":
+        raise HTTPException(status_code=403, detail="Resume Discovery before sending a like.")
+    _validate_swipe(payload, target.profile)
+    match = _pair_match(db, current_user.id, target.id)
+    if match:
+        return SwipeResultOut(
+            matched=match.is_active and payload.action != "pass",
+            match_id=match.id if match.is_active and payload.action != "pass" else None,
+            compatibility_score=match.compatibility_score if match.is_active and payload.action != "pass" else None,
         )
-    db.commit()
+    if payload.require_incoming and not reciprocal:
+        raise HTTPException(status_code=409, detail="This incoming like is no longer available.")
 
-    if payload.action == "pass":
+    swipe = db.query(Swipe).filter_by(from_user_id=current_user.id, to_user_id=target.id).first()
+    fields = (payload.action, (payload.note or "").strip() or None, payload.liked_item_type, payload.liked_item_ref)
+    if swipe and (swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref) == fields:
         return SwipeResultOut(matched=False)
+    notify_note = payload.action == "super_note" and (not swipe or swipe.action != "super_note")
+    if not swipe:
+        swipe = Swipe(from_user_id=current_user.id, to_user_id=target.id)
+        db.add(swipe)
+    swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref = fields
+    swipe.created_at = datetime.now(timezone.utc)
+    swipe.seen_at = None
 
-    reciprocal = (
-        db.query(Swipe)
-        .filter(
-            Swipe.from_user_id == payload.target_user_id,
-            Swipe.to_user_id == current_user.id,
-            Swipe.action.in_(["like", "super_note"]),
-        )
-        .first()
-    )
-    if not reciprocal:
-        if payload.action == "super_note":
-            await create_and_push_notification(
-                db,
-                payload.target_user_id,
-                "match",
-                "Someone sent you a campus note!",
-                f"{current_user.profile.display_name} liked your profile with a note.",
-                "/likes",
-            )
-        return SwipeResultOut(matched=False)
-
-    u1, u2 = sorted([current_user.id, payload.target_user_id])
-    match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
-    score, _ = compute_compatibility(current_user.profile, target_user.profile)
-    if not match:
-        match = Match(
-            user1_id=u1,
-            user2_id=u2,
-            origin="swipe",
-            compatibility_score=score,
-            is_active=True,
-        )
+    notification = None
+    if reciprocal and payload.action in POSITIVE_ACTIONS:
+        u1, u2 = sorted((current_user.id, target.id))
+        score, _ = compute_compatibility(current_user.profile, target.profile)
+        match = Match(user1_id=u1, user2_id=u2, origin="swipe", compatibility_score=score, is_active=True)
         db.add(match)
-        try:
-            db.commit()
-            db.refresh(match)
-        except IntegrityError:
-            db.rollback()
-            match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
-
-    await create_and_push_notification(
-        db,
-        payload.target_user_id,
-        "match",
-        "It's an AfterClass match!",
-        f"You and {current_user.profile.display_name} are now matched.",
-        f"/chat/{match.id}",
+        db.flush()
+        notification = Notification(user_id=target.id, type="match", title="New AfterClass match",
+                                    body="You have a new mutual match.", link=f"/chat/{match.id}")
+    elif notify_note:
+        notification = Notification(user_id=target.id, type="match", title="New campus note",
+                                    body="Open Likes to see your latest interactions.", link="/likes")
+    if notification:
+        db.add(notification)
+    result = SwipeResultOut(matched=True, new_match=True, match_id=match.id, compatibility_score=score) if match else (
+        SwipeResultOut(matched=False)
     )
-    await ws_manager.send_to_user(
-        payload.target_user_id,
-        "new_match",
-        {"match_id": match.id, "with_user": current_user.profile.display_name, "score": score},
-    )
-
-    return SwipeResultOut(matched=True, match_id=match.id, compatibility_score=score)
+    db.commit()
+    if notification:
+        await push_notification(notification)
+    if payload.action in POSITIVE_ACTIONS:
+        await ws_manager.send_to_user(target.id, "likes_changed", {})
+    return result
 
 
 @router.post("/undo", response_model=DiscoveryCardOut | None)
@@ -448,7 +493,8 @@ def undo_last_pass(
     db.delete(last_pass)
     db.commit()
 
-    if not target_user or not target_user.profile or not target_user.profile.onboarding_completed or target_user.is_suspended:
+    if not _available_profile(current_user, target_user, get_blocked_user_ids(db, current_user.id),
+                              bool(_positive_swipe(db, last_pass.to_user_id, current_user.id))):
         return None
     return _to_card(my_profile, target_user, target_user.profile)
 
