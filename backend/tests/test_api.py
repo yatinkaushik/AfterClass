@@ -821,3 +821,121 @@ def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):
         assert_hidden()
     finally:
         dependency.close()
+
+
+def test_chat_idempotent_sends_pagination_receipts_and_blocking(client: TestClient):
+    from uuid import uuid4
+
+    aarav = _login(client, "aarav.cse@srmist.edu.in")
+    meera = _login(client, "meera.arch@srmist.edu.in")
+    outsider = _login(client, "rohan.ai@srmist.edu.in")
+    matches = "/api/v1/matches"
+    match = next(row for row in client.get(matches, headers=aarav).json()
+                 if row["other_user"]["handle"] == "meera.arch")
+    thread = f"{matches}/{match['id']}"
+    messages = f"{thread}/messages"
+    body = {"content": "One message, even after a network retry.", "client_id": str(uuid4())}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: client.post(messages, headers=aarav, json=body), range(2)))
+    assert all(response.status_code == 201 for response in replies)
+    first, second = [response.json() for response in replies]
+    assert first["id"] == second["id"]
+    assert client.post(messages, headers=aarav, json={**body, "content": "Different"}).status_code == 409
+    assert client.post(messages, headers=aarav, json={"content": " "}).status_code == 400
+    assert client.post(messages, headers=aarav, json={"content": "A" * 2001}).status_code == 422
+    assert client.get(messages, headers=outsider).status_code == 404
+    assert client.post(f"{thread}/read/{first['id']}", headers=outsider).status_code == 404
+    assert client.post(f"{thread}/read/{first['id'] + 1000}", headers=meera).status_code == 404
+
+    page = client.get(messages, headers=meera, params={"limit": 1}).json()
+    assert len(page) == 1 and page[0]["id"] == first["id"] and page[0]["client_id"] is None
+    prior = client.get(messages, headers=meera, params={"limit": 2, "before_id": first["id"]}).json()
+    assert len(prior) == 2 and prior[0]["id"] < prior[1]["id"] < first["id"]
+    row = next(row for row in client.get(matches, headers=meera).json() if row["id"] == match["id"])
+    assert row["unread_count"] == 1
+    assert client.put("/api/v1/profile/me", headers=meera, json={"show_read_receipts": False}).is_success
+    assert client.post(f"{thread}/read/{first['id']}", headers=meera).status_code == 204
+    row = next(row for row in client.get(matches, headers=meera).json() if row["id"] == match["id"])
+    assert row["unread_count"] == 0
+    assert client.get(messages, headers=aarav, params={"limit": 1}).json()[0]["is_read"] is False
+    assert client.put("/api/v1/profile/me", headers=meera, json={"show_read_receipts": True}).is_success
+    assert client.get(messages, headers=aarav, params={"limit": 1}).json()[0]["is_read"] is False
+    visible = client.post(messages, headers=aarav, json={"content": "Share this receipt"}).json()
+    assert client.post(f"{thread}/read/{visible['id']}", headers=meera).status_code == 204
+    assert client.get(messages, headers=aarav, params={"limit": 1}).json()[0]["is_read"] is True
+    notices = [notice for notice in client.get("/api/v1/notifications", headers=meera).json()
+               if notice["title"] == "New AfterClass message" and notice["link"] == f"/chat/{match['id']}"]
+    assert len(notices) == 2 and all(notice["body"] == "Open Chats to read it." for notice in notices)
+
+    for i in range(28):
+        assert client.post(messages, headers=aarav, json={"content": f"Message {i}"}).status_code == 201
+    assert client.post(messages, headers=aarav, json={"content": "Over the limit"}).status_code == 429
+    assert client.post(messages, headers=aarav, json=body).status_code == 201
+    assert client.post(f"/api/v1/safety/block/{match['other_user']['user_id']}", headers=aarav).status_code == 201
+    assert client.get(messages, headers=meera).status_code == 404
+    assert client.post(messages, headers=meera, json={"content": "Blocked"}).status_code == 404
+
+
+def test_websocket_cookie_origin_logout_and_authorized_typing(client: TestClient):
+    from fastapi import WebSocketDisconnect
+    from app.security.jwt import create_access_token
+
+    endpoint = "/api/v1/auth/ws"
+    origin = "http://localhost:5173"
+    aarav = _login(client, "aarav.cse@srmist.edu.in")
+    meera = _login(client, "meera.arch@srmist.edu.in")
+    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    match = next(row for row in client.get("/api/v1/matches", headers=aarav).json()
+                 if row["other_user"]["handle"] == "meera.arch")
+
+    def headers(auth, request_origin=origin):
+        return {"origin": request_origin, "cookie": f"afterclass_session={auth['Authorization'].split()[1]}"}
+
+    assert "HttpOnly" in client.post("/api/v1/auth/login", json={
+        "email": "aarav.cse@srmist.edu.in", "password": DEMO_PASSWORD,
+    }).headers["set-cookie"]
+    for path, request_headers in [
+        (endpoint, headers(aarav, "https://untrusted.example")),
+        (endpoint, {"cookie": headers(aarav)["cookie"]}),
+        (f"{endpoint}?obsolete=1", headers(aarav)),
+        (endpoint, {"origin": origin, "cookie": "afterclass_session=invalid"}),
+        (endpoint, headers({"Authorization": f"Bearer {create_access_token(match['other_user']['user_id'], {'exp': 1})}"})),
+    ]:
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(path, headers=request_headers):
+                pytest.fail("Invalid WebSocket handshake accepted")
+
+    with client.websocket_connect(endpoint, headers=headers(meera)) as recipient:
+        with client.websocket_connect(endpoint, headers=headers(rohan)) as unauthorized:
+            unauthorized.send_json({"type": "typing", "match_id": match["id"], "to_user_id": match["other_user"]["user_id"]})
+            unauthorized.send_json({"type": "ping"})
+            assert unauthorized.receive_json() == {"type": "pong"}
+        with client.websocket_connect(endpoint, headers=headers(aarav)) as sender:
+            sender.send_json({"type": "typing", "match_id": match["id"]})
+            assert recipient.receive_json() == {"type": "typing", "payload": {"match_id": match["id"]}}
+            client.cookies.clear()
+            assert client.post("/api/v1/auth/logout", headers=aarav).is_success
+            with pytest.raises(WebSocketDisconnect) as closed:
+                sender.receive_json()
+            assert closed.value.code == 4401
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(endpoint, headers=headers(aarav)):
+                pytest.fail("Revoked WebSocket handshake accepted")
+
+
+def test_password_reset_invalidates_browser_socket_and_refresh(client: TestClient):
+    email = "rohan.ai@srmist.edu.in"
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": DEMO_PASSWORD})
+    credentials = login.json()
+    assert client.post("/api/v1/auth/forgot-password", json={"email": email}).is_success
+    code = client.get("/api/v1/auth/dev-outbox", params={"email": email}).json()[0]["code"]
+    with client.websocket_connect("/api/v1/auth/ws", headers={"origin": "http://localhost:5173"}) as socket:
+        assert client.post("/api/v1/auth/reset-password", json={
+            "email": email, "code": code, "new_password": "A-new-passphrase-2026",
+        }).is_success
+        from fastapi import WebSocketDisconnect
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+        assert closed.value.code == 4401
+    assert client.get("/api/v1/auth/session").json()["access_token"] is None
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]}).status_code == 401

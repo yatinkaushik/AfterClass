@@ -1,9 +1,14 @@
+import asyncio
+import json
 import secrets
+from time import monotonic
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
+from app.api.v1.matches import _get_user_match
 from app.core.config import settings
 from app.core.database import get_db
 from app.models import Campus, Profile, RevokedSession, User, VerificationToken
@@ -18,12 +23,15 @@ from app.schemas import (
     VerifyEmailRequest,
 )
 from app.scripts.seed import CORE_STUDENTS, DEMO_PASSWORD, EXTRA_PROFILES
-from app.security.deps import bearer_scheme, get_current_user, hash_token
+from app.security.deps import (
+    authenticate_access_token, bearer_scheme, get_current_user, session_digest, session_revoked,
+)
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.passwords import hash_password, verify_password
 from app.security.rate_limit import check_rate_limit
 from app.services.email_outbox import email_service
 from app.utils.profile_helpers import calculate_age
+from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -43,14 +51,15 @@ SESSION_PATH = "/api/v1/auth"
 
 
 def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
-    access = create_access_token(user.id, {"is_admin": user.is_admin})
+    session_id = uuid4().hex
+    access = create_access_token(user.id, {"is_admin": user.is_admin}, version=user.session_version, session_id=session_id)
     response.set_cookie(
         SESSION_COOKIE, access, httponly=True, samesite="strict",
         secure=request.url.scheme == "https" or settings.APP_ENV != "development",
         path=SESSION_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
     response.headers["Cache-Control"] = "no-store"
-    return TokenResponse(access_token=access, refresh_token=create_refresh_token(user.id))
+    return TokenResponse(access_token=access, refresh_token=create_refresh_token(user.id, version=user.session_version, session_id=session_id))
 
 
 @router.get("/session")
@@ -246,34 +255,43 @@ def dev_demo_login(handle: str, request: Request, response: Response, db: Sessio
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -> TokenResponse:
     decoded = decode_token(payload.refresh_token)
-    if not decoded or decoded.get("type") != "refresh":
+    if not decoded or decoded.get("type") != "refresh" or not decoded.get("sid"):
+        raise HTTPException(status_code=401, detail="Invalid refresh token.")
+    if session_revoked(db, payload.refresh_token, decoded):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
     user = db.query(User).filter(User.id == int(decoded["sub"]), User.is_active == True).first()  # noqa: E712
-    if not user or user.is_suspended:
+    if not user or user.is_suspended or decoded.get("version", 0) != user.session_version:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable.")
 
+    session_id = decoded["sid"]
     return TokenResponse(
-        access_token=create_access_token(user.id, {"is_admin": user.is_admin}),
-        refresh_token=create_refresh_token(user.id),
+        access_token=create_access_token(user.id, {"is_admin": user.is_admin}, version=user.session_version, session_id=session_id),
+        refresh_token=create_refresh_token(user.id, version=user.session_version, session_id=session_id),
     )
 
 
 @router.post("/logout")
-def logout(
+async def logout(
     request: Request,
     response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> dict:
     response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
-    token = credentials.credentials if credentials else request.cookies.get(SESSION_COOKIE)
-    if token:
+    tokens = {credentials.credentials if credentials else None, request.cookies.get(SESSION_COOKIE)}
+    for token in tokens - {None}:
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         try:
-            user = get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
+            user = authenticate_access_token(token, db)
         except HTTPException:
-            return {"ok": True}
-        db.add(RevokedSession(token_hash=hash_token(token), user_id=user.id))
+            db.rollback()
+            continue
+        payload = decode_token(token)
+        digest = session_digest(token, payload or {})
+        db.add(RevokedSession(token_hash=digest, user_id=user.id))
         db.commit()
+        await ws_manager.close_session(user.id, digest)
     return {"ok": True}
 
 
@@ -299,7 +317,7 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
 
 
 @router.post("/reset-password")
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+async def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
     if not user:
@@ -325,7 +343,9 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
     vt.used_at = now
     user.password_hash = hash_password(payload.new_password)
+    user.session_version += 1
     db.commit()
+    await ws_manager.close_invalid(user.id)
     return {"message": "Password updated successfully. You can now sign in."}
 
 
@@ -335,3 +355,71 @@ def dev_outbox(email: str | None = None) -> list[dict]:
     if settings.APP_ENV != "development":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available outside development.")
     return email_service.list_emails(to_email=email, limit=15)
+
+
+
+@router.websocket("/ws")
+async def session_socket(socket: WebSocket, db: Session = Depends(get_db)) -> None:
+    allowed_origins = {*settings.cors_origins_list, settings.FRONTEND_URL.rstrip("/")}
+    token = socket.cookies.get(SESSION_COOKIE)
+    if socket.headers.get("origin") not in allowed_origins or socket.scope["query_string"] or not token:
+        await socket.close(code=4401)
+        return
+
+    def verified_id() -> int | None:
+        try:
+            user = authenticate_access_token(token, db)
+            return user.id if user.is_verified else None
+        except HTTPException:
+            return None
+        finally:
+            db.rollback()
+
+    user_id = verified_id()
+    if user_id is None:
+        await socket.close(code=4401)
+        return
+    digest = session_digest(token, decode_token(token) or {})
+    await ws_manager.connect(user_id, socket, digest, lambda: verified_id() == user_id)
+    last_typing = -float("inf")
+    try:
+        while True:
+            try:
+                frame = await asyncio.wait_for(socket.receive(), timeout=15)
+                if frame["type"] == "websocket.disconnect":
+                    break
+                raw = frame.get("text")
+            except TimeoutError:
+                raw = ""
+            if verified_id() != user_id:
+                await ws_manager.close(user_id, socket)
+                return
+            if not raw or len(raw) > 256:
+                continue
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "ping":
+                await socket.send_json({"type": "pong"})
+                continue
+            if event.get("type") != "typing":
+                continue
+            match_id = event.get("match_id")
+            if type(match_id) is not int or not 0 < match_id < 2**63 or monotonic() - last_typing < 2:
+                continue
+            last_typing = monotonic()
+            try:
+                match = _get_user_match(db, match_id, user_id)
+                other_id = match.user2_id if match.user1_id == user_id else match.user1_id
+            except HTTPException:
+                continue
+            finally:
+                db.rollback()
+            await ws_manager.send_to_user(other_id, "typing", {"match_id": match_id})
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        ws_manager.disconnect(user_id, socket)

@@ -48,6 +48,7 @@ export interface Profile {
   photos: PhotoItem[];
   is_incognito: boolean;
   show_department: boolean;
+  show_read_receipts: boolean;
   hide_graduation_year: boolean;
   is_paused: boolean;
   secret_crush_opt_in: boolean;
@@ -115,6 +116,7 @@ export interface MatchItem {
   last_message: string | null;
   last_message_at: string | null;
   unread_count: number;
+  shared_interests: string[];
 }
 
 export interface SecretCrushItem {
@@ -152,6 +154,7 @@ export interface ActivityItem {
 }
 
 export interface MessageItem {
+  client_id: string | null;
   id: number;
   match_id: number;
   sender_id: number;

@@ -1,41 +1,53 @@
-import json
-from collections import defaultdict
-from typing import Any
+﻿from collections import defaultdict
+from collections.abc import Callable
+
 from fastapi import WebSocket
+from starlette.websockets import WebSocketDisconnect
 
 
 class ConnectionManager:
-    """In-memory WebSocket connection registry keyed by user_id."""
+    """Single-process, account-scoped invalidation hints."""
 
     def __init__(self) -> None:
-        self._connections: dict[int, set[WebSocket]] = defaultdict(set)
+        self._connections: dict[int, dict[WebSocket, tuple[str, Callable[[], bool]]]] = defaultdict(dict)
 
-    async def connect(self, user_id: int, websocket: WebSocket) -> None:
+    async def connect(self, user_id: int, websocket: WebSocket, digest: str, valid: Callable[[], bool]) -> None:
         await websocket.accept()
-        self._connections[user_id].add(websocket)
+        self._connections[user_id][websocket] = (digest, valid)
 
     def disconnect(self, user_id: int, websocket: WebSocket) -> None:
-        if user_id in self._connections:
-            self._connections[user_id].discard(websocket)
-            if not self._connections[user_id]:
-                del self._connections[user_id]
+        connections = self._connections.get(user_id)
+        if connections is not None:
+            connections.pop(websocket, None)
+            if not connections:
+                self._connections.pop(user_id, None)
 
-    async def send_to_user(self, user_id: int, event_type: str, payload: dict[str, Any]) -> None:
-        sockets = list(self._connections.get(user_id, set()))
-        if not sockets:
-            return
-        message = json.dumps({"type": event_type, "payload": payload})
-        dead: list[WebSocket] = []
-        for ws in sockets:
+    async def close(self, user_id: int, socket: WebSocket) -> None:
+        self.disconnect(user_id, socket)
+        try:
+            await socket.close(code=4401)
+        except (RuntimeError, WebSocketDisconnect):
+            pass
+
+    async def close_session(self, user_id: int, digest: str) -> None:
+        for socket, (session, _) in list(self._connections.get(user_id, {}).items()):
+            if session == digest:
+                await self.close(user_id, socket)
+
+    async def close_invalid(self, user_id: int) -> None:
+        for socket, (_, valid) in list(self._connections.get(user_id, {}).items()):
+            if not valid():
+                await self.close(user_id, socket)
+
+    async def send_to_user(self, user_id: int, event_type: str, payload: dict) -> None:
+        for socket, (_, valid) in list(self._connections.get(user_id, {}).items()):
+            if not valid():
+                await self.close(user_id, socket)
+                continue
             try:
-                await ws.send_text(message)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.disconnect(user_id, ws)
-
-    def is_online(self, user_id: int) -> bool:
-        return bool(self._connections.get(user_id))
+                await socket.send_json({"type": event_type, "payload": payload})
+            except (RuntimeError, WebSocketDisconnect):
+                self.disconnect(user_id, socket)
 
 
 ws_manager = ConnectionManager()

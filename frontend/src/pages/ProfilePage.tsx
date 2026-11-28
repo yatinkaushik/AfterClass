@@ -23,7 +23,7 @@ export function ProfilePage() {
   const [intent, setIntent] = useState<Profile["intent"]>("open_to_anything");
   const [isIncognito, setIsIncognito] = useState(false);
   const [visibility, setVisibility] = useState({
-    is_paused: false, show_department: true, hide_graduation_year: false, secret_crush_opt_in: true,
+    is_paused: false, show_department: true, hide_graduation_year: false, secret_crush_opt_in: true, show_read_receipts: true,
   });
   const [interestsText, setInterestsText] = useState("");
   const [personality, setPersonality] = useState({
@@ -45,6 +45,7 @@ export function ProfilePage() {
         show_department: profile.show_department,
         hide_graduation_year: profile.hide_graduation_year,
         secret_crush_opt_in: profile.secret_crush_opt_in,
+        show_read_receipts: profile.show_read_receipts,
       });
       setInterestsText(profile.interests.join(", "));
       setPersonality(profile.personality);
@@ -175,6 +176,7 @@ export function ProfilePage() {
             ["show_department", "Show my department"],
             ["hide_graduation_year", "Hide my graduation year"],
             ["secret_crush_opt_in", "Allow Secret Crush"],
+            ["show_read_receipts", "Share chat read receipts"],
           ] as const).map(([key, label]) => (
             <label className="flex min-h-11 items-center justify-between gap-2 text-sm" key={key}>
               {label}

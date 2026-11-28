@@ -10,6 +10,7 @@ def check_rate_limit(
     key: str,
     max_requests: int = 30,
     window_seconds: int = 60,
+    *, commit: bool = True,
 ) -> None:
     """Local database-backed fixed-window rate limiter."""
     now = datetime.now(timezone.utc)
@@ -19,7 +20,8 @@ def check_rate_limit(
     if entry is None:
         entry = RateLimitEntry(key=key, window_start=now, count=1)
         db.add(entry)
-        db.commit()
+        if commit:
+            db.commit()
         return
 
     window_start = entry.window_start
@@ -29,7 +31,8 @@ def check_rate_limit(
     if window_start < cutoff:
         entry.window_start = now
         entry.count = 1
-        db.commit()
+        if commit:
+            db.commit()
         return
 
     if entry.count >= max_requests:
@@ -39,4 +42,5 @@ def check_rate_limit(
         )
 
     entry.count += 1
-    db.commit()
+    if commit:
+        db.commit()

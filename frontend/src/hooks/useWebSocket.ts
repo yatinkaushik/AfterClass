@@ -1,54 +1,98 @@
-import { useEffect } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/authStore";
 
 export function useRealtimeSocket() {
-  const accessToken = useAuthStore((s) => s.accessToken);
+  const accessToken = useAuthStore((state) => state.accessToken);
   const queryClient = useQueryClient();
+  const socket = useRef<WebSocket>(null);
+  const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting">("connecting");
+  const [typing, setTyping] = useState<number>();
+  const sendTyping = useCallback((matchId: number) => {
+    if (socket.current?.readyState === WebSocket.OPEN) {
+      socket.current.send(JSON.stringify({ type: "typing", match_id: matchId }));
+    }
+  }, []);
 
   useEffect(() => {
     if (!accessToken) return;
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${scheme}//${location.host}/api/v1/auth/ws`;
+    let stopped = false;
+    let attempt = 0;
+    let retry: number | undefined;
+    let typingTimer: number | undefined;
+    let heartbeat: number | undefined;
+    const invalidate = (...keys: string[]) => keys.forEach((key) => {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    });
 
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(accessToken)}`;
-    let ws: WebSocket | null = new WebSocket(wsUrl);
-    let pingTimer: number | undefined;
-
-    ws.onopen = () => {
-      pingTimer = window.setInterval(() => {
-        if (ws?.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "ping" }));
+    function connect() {
+      if (stopped) return;
+      const current = new WebSocket(url);
+      socket.current = current;
+      let lastPong = Date.now();
+      current.onopen = () => {
+        if (stopped) return;
+        attempt = 0;
+        setConnection("connected");
+        invalidate("matches", "messages", "notifications", "likes", "secret-crushes");
+        heartbeat = window.setInterval(() => {
+          if (current.readyState !== WebSocket.OPEN) return;
+          if (Date.now() - lastPong > 45_000) current.close();
+          else current.send(JSON.stringify({ type: "ping" }));
+        }, 15_000);
+      };
+      current.onmessage = ({ data }) => {
+        if (stopped) return;
+        try {
+          const event = JSON.parse(data);
+          switch (event.type) {
+            case "pong": lastPong = Date.now(); break;
+            case "conversation_updated":
+              invalidate("matches");
+              void queryClient.invalidateQueries({ queryKey: ["messages", event.payload.match_id] });
+              break;
+            case "conversations_changed": invalidate("matches", "messages", "likes"); break;
+            case "typing":
+              setTyping(event.payload.match_id);
+              window.clearTimeout(typingTimer);
+              typingTimer = window.setTimeout(() => setTyping(undefined), 3800);
+              break;
+            case "likes_changed": invalidate("likes", "matches"); break;
+            case "secret_crush_reveal": invalidate("secret-crushes", "likes", "matches", "notifications"); break;
+            case "notification": invalidate("notifications"); break;
+          }
+        } catch {
+          // Malformed frames do not affect HTTP chat.
         }
-      }, 25000);
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === "new_message") {
-          queryClient.invalidateQueries({ queryKey: ["matches"] });
-          queryClient.invalidateQueries({ queryKey: ["messages", data.payload.match_id] });
-        } else if (data.type === "likes_changed") {
-          queryClient.invalidateQueries({ queryKey: ["likes"] });
-          queryClient.invalidateQueries({ queryKey: ["matches"] });
-
-        } else if (data.type === "secret_crush_reveal") {
-          queryClient.invalidateQueries({ queryKey: ["secret-crushes"] });
-          queryClient.invalidateQueries({ queryKey: ["likes"] });
-          queryClient.invalidateQueries({ queryKey: ["matches"] });
-          queryClient.invalidateQueries({ queryKey: ["notifications"] });
-        } else if (data.type === "notification") {
-          queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      };
+      current.onclose = ({ code }) => {
+        window.clearInterval(heartbeat);
+        if (socket.current === current) socket.current = null;
+        if (stopped) return;
+        setTyping(undefined);
+        if (code === 4401) {
+          void useAuthStore.getState().logout();
+          return;
         }
-      } catch {
-        // Ignore malformed frames
-      }
-    };
+        setConnection("reconnecting");
+        retry = window.setTimeout(connect, Math.min(1000 * 2 ** attempt++, 15000));
+      };
+    }
 
+    connect();
     return () => {
-      if (pingTimer) window.clearInterval(pingTimer);
-      ws?.close();
-      ws = null;
+      stopped = true;
+      window.clearTimeout(retry);
+      window.clearTimeout(typingTimer);
+      window.clearInterval(heartbeat);
+      socket.current?.close();
+      socket.current = null;
     };
   }, [accessToken, queryClient]);
+
+  return { connection, typing, sendTyping };
 }
+
+export type RealtimeChat = ReturnType<typeof useRealtimeSocket>;

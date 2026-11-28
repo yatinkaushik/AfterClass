@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
@@ -22,7 +22,8 @@ import { useAuthStore } from "@/stores/authStore";
 import type { NotificationItem, Profile } from "@/types/api";
 
 export function AppLayout() {
-  useRealtimeSocket();
+  const realtime = useRealtimeSocket();
+  const inConversation = Boolean(useMatch("/chat/:matchId"));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const theme = useAuthStore((s) => s.theme);
@@ -125,7 +126,7 @@ export function AppLayout() {
 
       {/* Main Content */}
       <div className="flex min-h-screen flex-col pb-[var(--ac-mobile-nav)] md:pl-64 md:pb-0">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:px-8">
+        <header className={`${inConversation ? "hidden md:flex" : "flex"} sticky top-0 z-20 items-center justify-between border-b border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:px-8`}>
           <div className="flex items-center gap-2 md:hidden">
             <BrandMark className="h-8 w-8" />
             <span className="font-bold text-[var(--ac-text)]">AfterClass</span>
@@ -211,12 +212,12 @@ export function AppLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 p-4 md:p-8">
-          <Outlet />
+          <Outlet context={realtime} />
         </main>
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-30 grid h-[var(--ac-mobile-nav)] grid-cols-5 border-t border-[var(--ac-border)] bg-[var(--ac-surface)] px-2 pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Main navigation" className={`${inConversation ? "!hidden" : ""} fixed inset-x-0 bottom-0 z-30 grid h-[var(--ac-mobile-nav)] grid-cols-5 border-t border-[var(--ac-border)] bg-[var(--ac-surface)] px-2 pb-[env(safe-area-inset-bottom)] md:hidden`}>
         {navItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}

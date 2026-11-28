@@ -44,6 +44,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     campus_id: Mapped[int] = mapped_column(ForeignKey("campuses.id", ondelete="RESTRICT"), nullable=False, index=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -239,6 +240,10 @@ class ActivityParticipant(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (Index("uq_message_client_id", "match_id", "sender_id", "client_id", unique=True),)
+
+    client_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    receipt_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True)

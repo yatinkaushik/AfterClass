@@ -9,7 +9,7 @@ if (-not (Test-Path "$Root\backend\.venv\Scripts\python.exe")) {
 
 Write-Host "Starting AfterClass Backend (http://127.0.0.1:8000)..." -ForegroundColor Cyan
 $BackendProc = Start-Process -FilePath "$Root\backend\.venv\Scripts\python.exe" `
-    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000" `
+    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--ws-max-size", "16384" `
     -WorkingDirectory "$Root\backend" `
     -PassThru -WindowStyle Hidden
 

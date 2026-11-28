@@ -1,13 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Match, Message, Profile, User
+from app.models import Match, Message, Notification, Profile, User
 from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.security.deps import get_current_verified_user
-from app.services.notifications import create_and_push_notification
+from app.security.rate_limit import check_rate_limit
+from app.services.notifications import push_notification
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -15,27 +16,20 @@ router = APIRouter(prefix="/matches", tags=["matches"])
 
 
 def _get_user_match(db: Session, match_id: int, user_id: int) -> Match:
-    match = (
-        db.query(Match)
-        .filter(
-            Match.id == match_id,
-            Match.is_active == True,  # noqa: E712
-            or_(Match.user1_id == user_id, Match.user2_id == user_id),
-        )
-        .first()
-    )
+    match = db.query(Match).filter(
+        Match.id == match_id, Match.is_active.is_(True),
+        or_(Match.user1_id == user_id, Match.user2_id == user_id),
+    ).first()
     if match:
         viewer = db.get(User, user_id)
-        other_id = match.user2_id if match.user1_id == user_id else match.user1_id
-        if _conversation_profile(db, viewer, other_id, get_blocked_user_ids(db, user_id)) is None:
-            match = None
-    if not match:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Match not found.")
-    return match
+        other_id = _partner(match, user_id)
+        if _conversation_profile(db, viewer, other_id, get_blocked_user_ids(db, user_id)):
+            return match
+    raise HTTPException(status_code=404, detail="Conversation unavailable.")
 
 
 def _conversation_profile(db: Session, viewer: User, other_id: int, blocked: set[int]) -> Profile | None:
-    if other_id in blocked:
+    if other_id in blocked or not viewer.profile or not viewer.profile.onboarding_completed:
         return None
     other = db.get(User, other_id)
     if (
@@ -47,137 +41,132 @@ def _conversation_profile(db: Session, viewer: User, other_id: int, blocked: set
     return None
 
 
+def _partner(match: Match, user_id: int) -> int:
+    return match.user2_id if match.user1_id == user_id else match.user1_id
+
+
+def _chat_write(db: Session) -> None:
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 @router.get("", response_model=list[MatchOut])
 def list_matches(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> list[MatchOut]:
     blocked = get_blocked_user_ids(db, current_user.id)
-    matches = (
-        db.query(Match)
-        .filter(
-            Match.is_active == True,  # noqa: E712
-            or_(Match.user1_id == current_user.id, Match.user2_id == current_user.id),
-        )
-        .order_by(Match.created_at.desc())
-        .all()
-    )
-
-    result: list[MatchOut] = []
-    for m in matches:
-        other_id = m.user2_id if m.user1_id == current_user.id else m.user1_id
-        other_profile = _conversation_profile(db, current_user, other_id, blocked)
-        if not other_profile:
+    matches = db.query(Match).filter(
+        Match.is_active.is_(True), or_(Match.user1_id == current_user.id, Match.user2_id == current_user.id),
+    ).order_by(Match.created_at.desc(), Match.id.desc())
+    result = []
+    for match in matches:
+        other = _conversation_profile(db, current_user, _partner(match, current_user.id), blocked)
+        if not other:
             continue
-        last_msg = (
-            db.query(Message)
-            .filter(Message.match_id == m.id)
-            .order_by(Message.created_at.desc())
-            .first()
-        )
-        unread = (
-            db.query(Message)
-            .filter(
-                Message.match_id == m.id,
-                Message.sender_id != current_user.id,
-                Message.is_read == False,  # noqa: E712
-            )
-            .count()
-        )
-        result.append(
-            MatchOut(
-                id=m.id,
-                origin=m.origin,
-                compatibility_score=m.compatibility_score,
-                created_at=m.created_at,
-                other_user=serialize_preview(other_profile),
-                last_message=last_msg.content if last_msg else None,
-                last_message_at=last_msg.created_at if last_msg else None,
-                unread_count=unread,
-            )
-        )
-    result.sort(key=lambda x: x.last_message_at or x.created_at, reverse=True)
-    return result
+        messages = db.query(Message).filter(Message.match_id == match.id)
+        last = messages.order_by(Message.id.desc()).first()
+        unread = messages.filter(Message.sender_id != current_user.id, Message.is_read.is_(False)).count()
+        mine = {value.strip().casefold() for value in current_user.profile.interests_json or []}
+        shared = [value for value in other.interests_json or [] if value.strip().casefold() in mine and value.strip()]
+        result.append(MatchOut(
+            id=match.id, origin=match.origin, compatibility_score=match.compatibility_score,
+            created_at=match.created_at, other_user=serialize_preview(other),
+            last_message=last.content if last else None, last_message_at=last.created_at if last else None,
+            unread_count=unread, shared_interests=shared,
+        ))
+    return sorted(result, key=lambda row: row.last_message_at or row.created_at, reverse=True)
 
 
-@router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
-def unmatch(
-    match_id: int,
-    current_user: User = Depends(get_current_verified_user),
-    db: Session = Depends(get_db),
+@router.delete("/{match_id}", status_code=204)
+async def unmatch(
+    match_id: int, current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db),
 ) -> None:
+    _chat_write(db)
     match = _get_user_match(db, match_id, current_user.id)
+    other_id = _partner(match, current_user.id)
     match.is_active = False
     db.commit()
+    await ws_manager.send_to_user(other_id, "conversations_changed", {})
+
+
+def _message_out(message: Message, viewer: User, partner: Profile) -> MessageOut:
+    mine = message.sender_id == viewer.id
+    return MessageOut(
+        id=message.id, match_id=message.match_id, sender_id=message.sender_id,
+        client_id=message.client_id if mine else None, content=message.content,
+        message_type=message.message_type, created_at=message.created_at,
+        is_read=mine and message.receipt_shared and viewer.profile.show_read_receipts and partner.show_read_receipts,
+    )
 
 
 @router.get("/{match_id}/messages", response_model=list[MessageOut])
 def get_messages(
-    match_id: int,
-    current_user: User = Depends(get_current_verified_user),
-    db: Session = Depends(get_db),
-) -> list[Message]:
-    _get_user_match(db, match_id, current_user.id)
-    msgs = (
-        db.query(Message)
-        .filter(Message.match_id == match_id)
-        .order_by(Message.created_at.asc())
-        .all()
-    )
-    updated = False
-    for msg in msgs:
-        if msg.sender_id != current_user.id and not msg.is_read:
-            msg.is_read = True
-            updated = True
-    if updated:
-        db.commit()
-    return msgs
-
-
-@router.post("/{match_id}/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
-async def send_message(
-    match_id: int,
-    payload: MessageCreate,
-    current_user: User = Depends(get_current_verified_user),
-    db: Session = Depends(get_db),
-) -> Message:
+    match_id: int, before_id: int | None = Query(default=None, gt=0, le=2**63 - 1),
+    limit: int = Query(default=40, ge=1, le=100),
+    current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db),
+) -> list[MessageOut]:
     match = _get_user_match(db, match_id, current_user.id)
-    other_id = match.user2_id if match.user1_id == current_user.id else match.user1_id
+    partner = db.get(User, _partner(match, current_user.id)).profile
+    query = db.query(Message).filter(Message.match_id == match.id)
+    if before_id is not None:
+        query = query.filter(Message.id < before_id)
+    return [_message_out(message, current_user, partner)
+            for message in reversed(query.order_by(Message.id.desc()).limit(limit).all())]
 
-    if other_id in get_blocked_user_ids(db, current_user.id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot message this user.")
 
-    ok, err = check_text_safety(payload.content)
-    if not ok:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
-
-    msg = Message(
-        match_id=match_id,
-        sender_id=current_user.id,
-        content=payload.content.strip(),
-        message_type=payload.message_type,
-        is_read=False,
-    )
-    db.add(msg)
+@router.post("/{match_id}/read/{message_id}", status_code=204)
+async def mark_read(
+    match_id: int, message_id: int,
+    current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db),
+) -> None:
+    _chat_write(db)
+    match = _get_user_match(db, match_id, current_user.id)
+    other_id = _partner(match, current_user.id)
+    if not db.query(Message.id).filter_by(id=message_id, match_id=match.id).first():
+        raise HTTPException(status_code=404, detail="Message unavailable.")
+    share = current_user.profile.show_read_receipts and db.get(User, other_id).profile.show_read_receipts
+    updated = db.query(Message).filter(
+        Message.match_id == match.id, Message.sender_id == other_id, Message.id <= message_id,
+        Message.is_read.is_(False),
+    ).update({Message.is_read: True, Message.receipt_shared: share})
     db.commit()
-    db.refresh(msg)
+    if updated and share:
+        await ws_manager.send_to_user(other_id, "conversation_updated", {"match_id": match_id})
+    if updated:
+        await ws_manager.send_to_user(current_user.id, "conversations_changed", {})
 
-    msg_payload = {
-        "id": msg.id,
-        "match_id": msg.match_id,
-        "sender_id": msg.sender_id,
-        "content": msg.content,
-        "message_type": msg.message_type,
-        "is_read": msg.is_read,
-        "created_at": msg.created_at.isoformat(),
-    }
-    await ws_manager.send_to_user(other_id, "new_message", msg_payload)
-    await create_and_push_notification(
-        db,
-        other_id,
-        "message",
-        f"New message from {current_user.profile.display_name}",
-        msg.content[:90],
-        f"/chat/{match.id}",
-    )
-    return msg
+
+@router.post("/{match_id}/messages", response_model=MessageOut, status_code=201)
+async def send_message(
+    match_id: int, payload: MessageCreate,
+    current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db),
+) -> MessageOut:
+    _chat_write(db)
+    match = _get_user_match(db, match_id, current_user.id)
+    other_id = _partner(match, current_user.id)
+    partner = db.get(User, other_id).profile
+    content = payload.content.strip()
+    client_id = str(payload.client_id) if payload.client_id else None
+    if client_id:
+        existing = db.query(Message).filter_by(match_id=match.id, sender_id=current_user.id, client_id=client_id).first()
+        if existing:
+            if existing.content != content or existing.message_type != payload.message_type:
+                raise HTTPException(status_code=409, detail="This send ID was already used.")
+            return _message_out(existing, current_user, partner)
+    ok, error = check_text_safety(content)
+    if not content or not ok:
+        raise HTTPException(status_code=400, detail=error or "Write a message first.")
+    check_rate_limit(db, f"chat:{current_user.id}", max_requests=30, commit=False)
+    message = Message(match_id=match.id, sender_id=current_user.id, content=content,
+                      message_type=payload.message_type, client_id=client_id)
+    notification = Notification(user_id=other_id, type="message", title="New AfterClass message",
+                                body="Open Chats to read it.", link=f"/chat/{match.id}")
+    db.add_all([message, notification])
+    db.flush()
+    result = _message_out(message, current_user, partner)
+    db.commit()
+    await ws_manager.send_to_user(other_id, "conversation_updated", {"match_id": match_id})
+    await ws_manager.send_to_user(current_user.id, "conversation_updated", {"match_id": match_id})
+    await push_notification(notification)
+    return result

@@ -31,7 +31,7 @@ test("full campus user journey with zero console errors", async ({
   // Navigate to Chat
   await page.getByRole("link", { name: "Chats", exact: true }).click();
   await expect(page).toHaveURL(/\/chat/);
-  await expect(page.getByRole("heading", { name: /^Matches/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chats", exact: true })).toBeVisible();
 
   // Navigate to Admin
   await page.getByRole("link", { name: "Admin" }).click();

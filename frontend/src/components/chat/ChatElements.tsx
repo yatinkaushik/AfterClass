@@ -1,0 +1,60 @@
+﻿import type { FormEvent, RefObject } from "react";
+import { Send } from "lucide-react";
+
+export function messageDate(value: string) {
+  return new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
+}
+
+export function ChatAvatar({ name, photo }: { name: string; photo?: string }) {
+  return <span className="chat-avatar" aria-hidden="true">
+    {photo ? <img src={photo} alt="" /> : name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}
+  </span>;
+}
+
+export function MessageBubble({ content, time, mine, status, retry }: {
+  content: string;
+  time?: string;
+  mine: boolean;
+  status?: string;
+  retry?: () => void;
+}) {
+  return <li className={`chat-message ${mine ? "mine" : ""}`}>
+    <div>
+      <p>{content}</p>
+      <footer>
+        {time && <time dateTime={messageDate(time).toISOString()}>
+          {messageDate(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+        </time>}
+        {status && <span>{status}</span>}
+        {retry && <button type="button" onClick={retry}>Retry</button>}
+      </footer>
+    </div>
+  </li>;
+}
+
+export function ChatComposer({ draft, onChange, onSend, pending, input }: {
+  draft: string;
+  onChange: (value: string) => void;
+  onSend: () => void;
+  pending: boolean;
+  input: RefObject<HTMLTextAreaElement | null>;
+}) {
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (draft.trim() && !pending) onSend();
+  }
+  return <form className="chat-composer" onSubmit={submit}>
+    <textarea ref={input} aria-label="Message" placeholder="Write a message…" value={draft}
+      maxLength={2000} rows={2} onChange={(event) => onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        // On touch keyboards, Enter remains available for line breaks.
+        if (matchMedia("(pointer: coarse)").matches && !event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+      }} />
+    <button className="chat-send" type="submit" aria-label="Send message" disabled={pending || !draft.trim()}>
+      <Send size={19} aria-hidden="true" />
+    </button>
+  </form>;
+}

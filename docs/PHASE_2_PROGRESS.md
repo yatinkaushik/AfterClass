@@ -24,7 +24,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
 - [ ] Phase 10: Blind Match (backend + frontend + tests)
 - [ ] Phase 11: Weekly Pick Redesign
-- [ ] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
+- [x] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
 - [ ] Phase 13: Campus Hangouts Refinement (Indian date formatting, organizer approval)
 - [ ] Phase 14: Daily Question, Music Taste, Date Ideas
 - [ ] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
@@ -82,7 +82,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 
 - The server stores the submitter?s outgoing handle text in the local database. The pending-save contract avoids deliberate membership signals; it does not guarantee constant-time database execution. Eligible public profiles remain intentionally visible to same-campus students through Discovery and the existing exact-handle profile endpoint.
 - Mutual eligibility is checked on submission. If an attempted pair was ineligible, a fresh submission after removing a slot is needed once both students are eligible. Previously delivered mutual reveals and independently opened chats are historical. Blocking closes chat access, and ineligible or deleted accounts stop appearing as current Crush reveals.
-- **Production security blocker.** WebSocket authentication still places the bearer token in the handshake URL query. Server or reverse-proxy handshake logs can record it. Before any public deployment, move authentication off the logged URL or use a short-lived, single-use WebSocket credential with mandatory log redaction, and verify that handshake logs contain no credentials. See [known limitations](KNOWN_LIMITATIONS.md).
+- **Phase 2E security finding.** The WebSocket handshake carried a bearer token in its URL, which could expose the token in access logs. Phase 2G replaced that mechanism and verified the local handshake logs. See [known limitations](KNOWN_LIMITATIONS.md).
 
 **Next task for Phase 2F** is to redesign Likes into Incoming and Outgoing views using the existing endpoints, preserve notes and photo or prompt context, and verify the block and incognito behavior in both themes.
 
@@ -101,6 +101,25 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 ### Limitations
 
 - Existing incoming likes start unread because earlier versions did not record when they were opened. If a targeted photo or prompt is removed, the interaction keeps its type and the profile sheet shows that the item is unavailable.
-- Earlier generic chat and upload infrastructure still applies. Existing conversations can remain accessible when someone pauses Discovery. A previously shared raw upload URL can still resolve through the legacy static-media handler. The Phase 2E WebSocket credential limitation remains a deployment blocker.
+- Earlier generic chat and upload infrastructure still applies. Existing conversations can remain accessible when someone pauses Discovery. A previously shared raw upload URL can still resolve through the legacy static-media handler. Phase 2G resolves the WebSocket credential exposure documented in Phase 2E.
 
-**Next task for Phase 2G** is to refine the existing Blind Match experience for anonymous opt-in, alias chat and mutual reveals, and verify privacy for each stage with two separate campus accounts.
+**Next task for Phase 2G** is to replace URL-based WebSocket authentication and redesign chat.
+
+
+
+## Phase 2G delivery and verification
+
+- Chats now offer searchable, activity-sorted conversations with portraits, previews, timestamps, unread counts and new-match indicators. Phones open a full-screen conversation, and desktop keeps the list beside the thread. The header and composer stay in place while history scrolls. New messages follow the latest position when appropriate, with a Latest control and 40-message history pages.
+- The composer supports multiline drafts, keyboard sending and retry after an interruption. A client's retry ID keeps message and notification writes idempotent. Sent means saved by the server. Read appears only for a read shared while both students allowed receipts, and Profile includes a read-receipt toggle. Typing indicators expire and are scoped to active matches.
+- Locally generated campus prompts, shared-interest starters and five games fill the draft for review. Discovery and Likes continue to use the same exact conversation links and Secret Crush keeps its origin and notification behavior. Block and unmatch require confirmation, and reports use the existing moderation endpoint.
+- The WebSocket now upgrades at `/api/v1/auth/ws` with the existing scoped HttpOnly cookie. It requires a configured browser Origin and an active verified session. Its account-scoped hints contain no message bodies. Typing authority is checked against the match, and chat history and sends require membership over bearer-authenticated HTTP. Logout revokes that login session and closes its socket. Password reset invalidates prior tokens and sockets for the account.
+- Modified files include the chat page, reusable chat components, styles, safety dialog, layout, profile settings, real-time hook and Vite proxy. Backend changes span auth, matches, blocking, the WebSocket registry, tokens, models, schemas and message rate limiting. Alembic revision `d7e3c6fb20a1` adds session versions, send IDs, consented receipt tracking and a unique send index. The migration preserved existing local records, verified by comparing their data before and after.
+- Backend passed **20/20**, Vitest **2/2**, and Chromium Playwright **23/23**. The production build passed with Vite's existing bundle-size warning. Tests used isolated SQLite databases, independent browser sessions and actual loopback WebSocket connections. Tests covered lost responses, retry deduplication, persistence, unread counts, reconnect, authorization, blocking, origins, expired and revoked tokens, and reset invalidation. Captured Uvicorn handshake logs contained the new path with no query parameters, JWTs or cookie values.
+- Both themes were verified at **360×800, 390×844, 430×932 and 1440×900**. The focused mobile composer remained visible during a simulated viewport resize. [Local mobile and desktop captures](../frontend/playwright-report/phase-2g/).
+
+### Limitations
+
+- Mobile keyboard behavior was checked with Chromium viewport simulation. Physical iOS and Android keyboards were outside this verification. Drafts and failed messages live in the open thread until sent. Older stored read flags retain their unread-count meaning, while the migration starts public receipt history with newly shared reads.
+- The real-time registry remains single-process. Before public hosting, verify TLS, exact production origins and the reverse proxy's request-header and cookie logging configuration. Raw upload URLs may still resolve after the viewer loses profile access. [Known limitations](KNOWN_LIMITATIONS.md).
+
+**Next task for Phase 2H** is to refine Blind Match for anonymous opt-in, alias chat and mutual identity reveal, reusing the conversation components where they preserve the anonymity boundary. Verify each state with two independent campus sessions.

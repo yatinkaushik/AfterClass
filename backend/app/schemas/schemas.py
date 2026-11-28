@@ -1,3 +1,4 @@
+from uuid import UUID
 from datetime import date, datetime
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
@@ -268,6 +269,7 @@ class MatchOut(BaseModel):
     last_message: Optional[str] = None
     last_message_at: Optional[datetime] = None
     unread_count: int = 0
+    shared_interests: list[str] = Field(default_factory=list)
 
 
 class SecretCrushCreate(BaseModel):
@@ -333,11 +335,13 @@ class JoinActivityRequest(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    client_id: UUID | None = None
     content: str = Field(min_length=1, max_length=2000)
     message_type: Literal["text", "icebreaker"] = "text"
 
 
 class MessageOut(BaseModel):
+    client_id: str | None = None
     id: int
     match_id: int
     sender_id: int

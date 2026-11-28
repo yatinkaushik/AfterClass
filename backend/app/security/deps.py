@@ -15,25 +15,23 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    if credentials is None or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        )
-    if db.query(RevokedSession).filter(RevokedSession.token_hash == hash_token(credentials.credentials)).first():
+def session_digest(token: str, payload: dict) -> str:
+    session_id = payload.get("sid")
+    return hash_token(f"session:{session_id}") if session_id else hash_token(token)
+
+
+def session_revoked(db: Session, token: str, payload: dict) -> bool:
+    return db.query(RevokedSession.id).filter_by(token_hash=session_digest(token, payload)).first() is not None
+
+
+def authenticate_access_token(token: str, db: Session) -> User:
+    payload = decode_token(token)
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    if session_revoked(db, token, payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has been signed out",
-        )
-    payload = decode_token(credentials.credentials)
-    if not payload or payload.get("type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
         )
     try:
         user_id = int(payload["sub"])
@@ -44,7 +42,7 @@ def get_current_user(
         )
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
+    if not user or not user.is_active or payload.get("version", 0) != user.session_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
@@ -55,6 +53,16 @@ def get_current_user(
             detail=f"Account suspended: {user.suspension_reason or 'Policy violation'}",
         )
 
+    return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = authenticate_access_token(credentials.credentials, db)
     user.last_active_at = datetime.now(timezone.utc)
     db.commit()
     return user

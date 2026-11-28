@@ -7,12 +7,13 @@ from app.models import Block, Match, Profile, Report, User
 from app.schemas import MatchUserPreview, ReportCreate
 from app.security.deps import get_current_verified_user
 from app.utils.profile_helpers import serialize_preview
+from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/safety", tags=["safety"])
 
 
 @router.post("/block/{target_user_id}", status_code=status.HTTP_201_CREATED)
-def block_user(
+async def block_user(
     target_user_id: int,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -34,6 +35,7 @@ def block_user(
         match.is_active = False
 
     db.commit()
+    await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
     return {"ok": True, "blocked_user_id": target_user_id}
 
 
