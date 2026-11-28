@@ -114,7 +114,9 @@ export interface SecretCrushItem {
   is_revealed: boolean;
   revealed_at: string | null;
   created_at: string;
-  matched_user: MatchUserPreview | null;
+  matched_user: { handle: string; display_name: string; photo_url: string | null } | null;
+  match_id: number | null;
+  new_reveal: boolean;
 }
 
 export interface ActivityParticipant {

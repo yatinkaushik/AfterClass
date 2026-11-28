@@ -1,158 +1,239 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, MessageCircle, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, Heart, HeartHandshake, LockKeyhole, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { useAuthStore } from "@/stores/authStore";
-import type { SecretCrushItem } from "@/types/api";
+import type { Profile, SecretCrushItem } from "@/types/api";
+import "@/styles/secret-crush.css";
+
+const crushKey = ["secret-crushes"];
+const slotNumbers = [1, 2, 3, 4, 5];
+type CrushDialog = { kind: "add" } | { kind: "reveal"; entry: SecretCrushItem; celebrate: boolean };
 
 export function SecretCrushPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const pushToast = useAuthStore((s) => s.pushToast);
-  const [handleInput, setHandleInput] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const client = useQueryClient();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
+  const [panel, setPanel] = useState<CrushDialog | null>(null);
+  const [handle, setHandle] = useState("");
+  const [pending, setPending] = useState(false);
+  const [inputError, setInputError] = useState("");
+  const [pageError, setPageError] = useState("");
+  const [status, setStatus] = useState("");
 
-  const { data: crushes = [], isLoading } = useQuery({
-    queryKey: ["secret-crushes"],
-    queryFn: () => apiFetch<SecretCrushItem[]>("/api/v1/secret-crush"),
+  const profile = useQuery({
+    queryKey: ["me"],
+    queryFn: () => apiFetch<Profile>("/api/v1/profile/me"),
   });
+  const slots = useQuery({
+    queryKey: crushKey,
+    queryFn: () => apiFetch<SecretCrushItem[]>("/api/v1/secret-crush"),
+    refetchOnMount: "always",
+  });
+  const entries = slots.data ?? [];
+  const optedIn = Boolean(profile.data?.secret_crush_opt_in);
+  const hidden = profile.data?.is_incognito || profile.data?.is_paused;
+  const canAdd = optedIn && entries.length < slotNumbers.length && !pending;
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!handleInput.trim()) return;
-    setSubmitting(true);
+  useEffect(() => {
+    if (!panel || !dialog.current) return;
+    if (!dialog.current.open) dialog.current.showModal();
+    if (panel.kind === "add") field.current?.focus();
+    else title.current?.focus();
+  }, [panel]);
+
+  function openAdd() {
+    setHandle("");
+    setInputError("");
+    setPanel({ kind: "add" });
+  }
+
+  async function mutate(action: () => Promise<void>, report: (message: string) => void) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setStatus("");
     try {
-      const res = await apiFetch<SecretCrushItem>("/api/v1/secret-crush", {
-        method: "POST",
-        body: JSON.stringify({ target_handle: handleInput }),
-      });
-      setHandleInput("");
-      queryClient.invalidateQueries({ queryKey: ["secret-crushes"] });
-      queryClient.invalidateQueries({ queryKey: ["matches"] });
-      if (res.is_revealed) {
-        pushToast({
-          title: "Mutual Secret Crush Reveal!",
-          body: `You and @${res.target_handle} both added each other!`,
-          tone: "rose",
-        });
-      } else {
-        pushToast({
-          title: "Secret Crush saved privately",
-          body: `@${res.target_handle} will never know unless they add you too.`,
-          tone: "success",
-        });
-      }
-    } catch (err: any) {
-      pushToast({ title: "Could not add crush", body: err.message, tone: "error" });
+      await action();
+    } catch (error) {
+      report(error instanceof Error ? error.message : "Something went wrong. Please try again.");
     } finally {
-      setSubmitting(false);
+      inFlight.current = false;
+      setPending(false);
     }
-  };
+  }
 
-  const handleRemove = async (id: number) => {
-    await apiFetch(`/api/v1/secret-crush/${id}`, { method: "DELETE" });
-    queryClient.invalidateQueries({ queryKey: ["secret-crushes"] });
-  };
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    const normalized = handle.trim().replace(/^@/, "").toLowerCase();
+    setInputError("");
+    if (!/^[a-z0-9._]{3,48}$/.test(normalized)) {
+      setInputError("Enter a handle with 3–48 letters, numbers, dots, or underscores.");
+      return;
+    }
+    if (normalized === profile.data?.handle) {
+      setInputError("You cannot add your own handle.");
+      return;
+    }
+    if (entries.some((entry) => entry.target_handle === normalized)) {
+      setInputError("That handle is already in your private list.");
+      return;
+    }
+    void mutate(async () => {
+      const entry = await apiFetch<SecretCrushItem>("/api/v1/secret-crush", {
+        method: "POST",
+        body: JSON.stringify({ target_handle: normalized }),
+      });
+      client.setQueryData<SecretCrushItem[]>(crushKey, (saved = []) =>
+        [...saved.filter((item) => item.id !== entry.id), entry]
+      );
+      void client.invalidateQueries({ queryKey: crushKey });
+      if (entry.is_revealed) void client.invalidateQueries({ queryKey: ["matches"] });
+      if (entry.new_reveal && entry.matched_user && entry.match_id) {
+        setPanel({ kind: "reveal", entry, celebrate: true });
+      } else {
+        dialog.current?.close();
+        setStatus(entry.is_revealed ? "Your mutual crush is in your list." : "Handle saved privately.");
+        listTitle.current?.focus({ preventScroll: true });
+      }
+    }, setInputError);
+  }
+
+  function remove(entry: SecretCrushItem) {
+    setPageError("");
+    void mutate(async () => {
+      await apiFetch(`/api/v1/secret-crush/${entry.id}`, { method: "DELETE" });
+      client.setQueryData<SecretCrushItem[]>(crushKey, (saved = []) => saved.filter((item) => item.id !== entry.id));
+      void client.invalidateQueries({ queryKey: crushKey });
+      setStatus("Crush removed from your list.");
+      listTitle.current?.focus({ preventScroll: true });
+    }, setPageError);
+  }
+
+  function viewReveal(id: number) {
+    setPageError("");
+    void mutate(async () => {
+      const refreshed = await slots.refetch({ throwOnError: true });
+      const entry = refreshed.data?.find((crush) => crush.id === id);
+      if (entry?.matched_user && entry.match_id && entry.is_revealed) {
+        setPanel({ kind: "reveal", entry, celebrate: false });
+      } else {
+        setStatus("This reveal is no longer available.");
+      }
+    }, setPageError);
+  }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="rounded-3xl border border-purple-500/25 bg-gradient-to-br from-purple-500/15 via-[var(--ac-surface)] to-rose-500/10 p-6">
-        <div className="flex items-center gap-2 text-[var(--ac-lavender)]">
-          <Sparkles className="h-5 w-5" />
-          <span className="text-xs font-semibold uppercase tracking-wider">
-            Zero-Awkwardness Campus Feature
-          </span>
+    <div className="secret-crush">
+      <section className="crush-intro" aria-labelledby="crush-title">
+        <div className="crush-emblem" aria-hidden="true"><Heart className="crush-emblem-back" /><Heart className="crush-emblem-front" /></div>
+        <h1 id="crush-title">Secret Crush</h1>
+        <p className="crush-tagline">Some things are better mutual.</p>
+        <p>Add up to five campus handles you already know. If you both add each other and are eligible, AfterClass reveals the match and opens a chat.</p>
+        <div className="crush-private"><LockKeyhole size={16} aria-hidden="true" /> Unmatched crushes stay private.</div>
+        {hidden && optedIn && <p className="crush-setting">Reveals are paused while you use Incognito or Pause Discovery. <Link to="/profile">Profile settings</Link></p>}
+      </section>
+
+      <section className="crush-slots" aria-labelledby="slots-title">
+        <div className="crush-slots-heading">
+          <h2 id="slots-title" ref={listTitle} tabIndex={-1}>Your private list</h2>
+          {slots.isSuccess && <p>{Math.max(0, slotNumbers.length - entries.length)} of 5 available</p>}
         </div>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--ac-text)]">Secret Crush</h1>
-        <p className="mt-1 text-sm text-[var(--ac-text)]">
-          Add up to 5 campus <code className="text-[var(--ac-rose-ink)]">@handles</code>. Your list is
-          completely private — nobody is ever notified unless they add your handle too.
-        </p>
-
-        <form onSubmit={handleAdd} className="mt-5 flex flex-col gap-2 sm:flex-row">
-          <input
-            value={handleInput}
-            onChange={(e) => setHandleInput(e.target.value)}
-            placeholder="Enter campus handle (e.g. ananya.ece)"
-            className="flex-1 rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-4 py-2.5 text-sm text-[var(--ac-text)] placeholder:text-[var(--ac-muted)] outline-none focus:border-purple-400"
-          />
-          <button
-            type="submit"
-            disabled={submitting || crushes.length >= 5}
-            className="rounded-xl bg-gradient-to-r from-purple-600 to-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
-          >
-            Add Secret Crush ({crushes.length}/5)
-          </button>
-        </form>
-        <p className="mt-2 text-[11px] text-[var(--ac-muted)]">
-          Demo tip: Signed in as Aarav? Try adding <code>ananya.ece</code> to see a live Mutual Reveal.
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
-          Your Secret Crushes
-        </h2>
-        {isLoading ? (
-          <p className="text-sm text-[var(--ac-muted)]">Loading...</p>
-        ) : crushes.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6 text-center text-sm text-[var(--ac-muted)]">
-            No Secret Crushes added yet.
+        {(slots.isPending || profile.isPending) && <p className="crush-message" role="status">Loading your private list…</p>}
+        {(slots.isError || profile.isError) && (
+          <div className="crush-message" role="alert">
+            We couldn’t load your private list.
+            <button className="crush-link" type="button" onClick={() => { void slots.refetch(); void profile.refetch(); }}>Try again</button>
           </div>
-        ) : (
-          crushes.map((c) => (
-            <div
-              key={c.id}
-              className={`flex items-center justify-between rounded-2xl border p-4 ${
-                c.is_revealed
-                  ? "border-rose-500/40 bg-rose-500/10"
-                  : "border-[var(--ac-border)] bg-[var(--ac-surface)]"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                    c.is_revealed
-                      ? "bg-rose-500/20 text-[var(--ac-rose-ink)]"
-                      : "bg-[var(--ac-surface-2)] text-[var(--ac-muted)]"
-                  }`}
-                >
-                  {c.is_revealed ? <Sparkles className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-[var(--ac-text)]">@{c.target_handle}</p>
-                  {c.is_revealed && c.matched_user ? (
-                    <p className="text-xs text-[var(--ac-rose-ink)]">
-                      Mutual Reveal! {c.matched_user.display_name} likes you too.
-                    </p>
-                  ) : (
-                    <p className="text-xs text-[var(--ac-muted)]">Hidden · Waiting for mutual match</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {c.is_revealed && (
-                  <button
-                    onClick={() => navigate("/chat")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" /> Chat
-                  </button>
-                )}
-                <button
-                  onClick={() => handleRemove(c.id)}
-                  className="rounded-xl p-2 text-[var(--ac-muted)] hover:bg-white/5 hover:text-[var(--ac-danger)]"
-                  aria-label="Remove crush"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))
         )}
-      </div>
+        {slots.isSuccess && profile.isSuccess && (
+          <>
+            {!optedIn && <p className="crush-message">Secret Crush is turned off. <Link to="/profile">Manage privacy settings</Link></p>}
+            <ol className="crush-list" aria-label="Five crush slots">
+              {slotNumbers.map((number) => {
+                const entry = entries[number - 1];
+                const mutual = entry?.is_revealed && entry.matched_user && entry.match_id;
+                return (
+                  <li key={entry?.id ? `entry-${entry.id}` : `empty-${number}`} className={`crush-slot ${entry ? mutual ? "crush-slot-mutual" : "crush-slot-filled" : "crush-slot-empty"}`}>
+                    <span className="crush-index" aria-hidden="true">{String(number).padStart(2, "0")}</span>
+                    {entry ? (
+                      <>
+                        <div className="crush-slot-icon" aria-hidden="true">
+                          {mutual && entry.matched_user?.photo_url
+                            ? <img src={entry.matched_user.photo_url} alt="" />
+                            : mutual ? <HeartHandshake size={19} /> : <LockKeyhole size={17} />}
+                        </div>
+                        <div className="crush-slot-copy">
+                          <strong>@{entry.target_handle}</strong>
+                          <span>{mutual ? `Mutual Reveal! ${entry.matched_user?.display_name}` : "Saved privately"}</span>
+                        </div>
+                        <div className="crush-slot-actions">
+                          {mutual && <button type="button" className="crush-link" disabled={pending} onClick={() => viewReveal(entry.id)}>View reveal</button>}
+                          <button type="button" className="crush-icon-button" disabled={pending} aria-label={`Remove @${entry.target_handle}`} onClick={() => remove(entry)}><Trash2 size={17} aria-hidden="true" /></button>
+                        </div>
+                      </>
+                    ) : optedIn && number === entries.length + 1 ? (
+                      <button type="button" className="crush-empty-button" aria-label={`Add a crush to slot ${number}`} disabled={!canAdd} onClick={openAdd}>
+                        <span className="crush-slot-icon"><Plus size={18} aria-hidden="true" /></span>
+                        <span className="crush-slot-copy"><strong>Add a crush</strong></span>
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <div className="crush-empty-placeholder">
+                        <span className="crush-slot-icon"><Heart size={15} aria-hidden="true" /></span>
+                        <span>Available slot</span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </>
+        )}
+        {pageError && <p className="crush-error" role="alert">{pageError}</p>}
+        {status && <p className="crush-status" role="status">{status}</p>}
+      </section>
+
+      <dialog ref={dialog} className="crush-dialog" aria-labelledby="crush-dialog-title"
+        onCancel={(event) => { if (inFlight.current) event.preventDefault(); }}
+        onClose={() => setPanel(null)}>
+        <div className="crush-dialog-top">
+          <h2 id="crush-dialog-title" ref={title} tabIndex={-1}>{panel?.kind === "reveal" ? "It’s mutual." : "Add a Secret Crush"}</h2>
+          <button type="button" className="crush-icon-button" aria-label="Close" disabled={pending} onClick={() => dialog.current?.close()}><X size={20} aria-hidden="true" /></button>
+        </div>
+        {panel?.kind === "add" && (
+          <form className="crush-form" onSubmit={submit} noValidate>
+            <p>Use their exact campus handle. Saving it keeps the entry private and doesn’t confirm an account exists.</p>
+            <label htmlFor="crush-handle">Campus handle</label>
+            <input id="crush-handle" ref={field} value={handle} placeholder="Enter campus handle" maxLength={49}
+              autoComplete="off" autoCapitalize="none" spellCheck={false}
+              aria-invalid={Boolean(inputError)} aria-describedby={inputError ? "crush-handle-error" : undefined}
+              onChange={(event) => { setHandle(event.target.value); setInputError(""); }} />
+            {inputError && <p className="crush-error" id="crush-handle-error" role="alert">{inputError}</p>}
+            <button type="submit" className="crush-button ac-primary" disabled={pending}>
+              {pending ? "Saving…" : "Add Secret Crush"} <Heart size={16} aria-hidden="true" />
+            </button>
+          </form>
+        )}
+        {panel?.kind === "reveal" && panel.entry.matched_user && (
+          <div className="crush-reveal">
+            <div className={`crush-reveal-icon ${panel.celebrate ? "crush-celebrate" : ""}`} aria-hidden="true">
+              {panel.entry.matched_user.photo_url ? <img src={panel.entry.matched_user.photo_url} alt="" /> : <HeartHandshake size={38} />}
+              <Heart className="crush-reveal-heart" size={21} />
+            </div>
+            <p>You and <strong>{panel.entry.matched_user.display_name}</strong> added each other.</p>
+            <button type="button" className="crush-button ac-primary" onClick={() => {
+              dialog.current?.close();
+              navigate(`/chat/${panel.entry.match_id}`);
+            }}>Start a conversation <ArrowRight size={17} aria-hidden="true" /></button>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

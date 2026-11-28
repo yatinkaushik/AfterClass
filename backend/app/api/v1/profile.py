@@ -253,11 +253,14 @@ def get_by_handle(
     profile = db.query(Profile).filter(Profile.handle == clean).first()
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student profile not found.")
-    blocked = get_blocked_user_ids(db, current_user.id)
-    if profile.user_id in blocked or profile.user.is_suspended or not profile.user.is_verified or (not profile.onboarding_completed and profile.user_id != current_user.id):
+    user = profile.user
+    if profile.user_id != current_user.id and (
+        user.campus_id != current_user.campus_id or not user.is_active
+        or not user.is_verified or user.is_suspended or not profile.onboarding_completed
+        or profile.is_incognito or profile.is_paused
+        or profile.user_id in get_blocked_user_ids(db, current_user.id)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student profile not found.")
-    if profile.is_incognito and profile.user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This student is in Incognito mode.")
     return serialize_profile(profile.user, profile)
 
 

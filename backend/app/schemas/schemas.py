@@ -260,12 +260,18 @@ class MatchOut(BaseModel):
 
 
 class SecretCrushCreate(BaseModel):
-    target_handle: str = Field(min_length=2, max_length=48)
+    target_handle: str = Field(min_length=3, max_length=48, pattern=r"^[a-z0-9._]+$")
 
-    @field_validator("target_handle")
+    @field_validator("target_handle", mode="before")
     @classmethod
     def clean_handle(cls, v: str) -> str:
-        return v.strip().lstrip("@").lower()
+        return v.strip().removeprefix("@").lower() if isinstance(v, str) else v
+
+
+class SecretCrushPreview(BaseModel):
+    handle: str
+    display_name: str
+    photo_url: str | None = None
 
 
 class SecretCrushOut(BaseModel):
@@ -274,7 +280,9 @@ class SecretCrushOut(BaseModel):
     is_revealed: bool
     revealed_at: Optional[datetime]
     created_at: datetime
-    matched_user: Optional[MatchUserPreview] = None
+    matched_user: SecretCrushPreview | None = None
+    match_id: Optional[int] = None
+    new_reveal: bool = False
 
 
 class ActivityCreate(BaseModel):

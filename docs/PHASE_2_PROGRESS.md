@@ -19,8 +19,8 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 4: Consumer Landing Page (`LandingAuthPage.tsx`)
 - [x] Phase 5: Multi-step Onboarding (`OnboardingPage.tsx`)
 - [x] Phase 6: Discovery Redesign (intent filters, persistent action bar, photo/prompt likes, filter sheet, swipe/keyboard)
-- [ ] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
-- [ ] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
+- [x] Phase 7: 32+ Fictional Demo Profiles with Illustrated Portraits
+- [x] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
 - [ ] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
 - [ ] Phase 10: Blind Match (backend + frontend + tests)
 - [ ] Phase 11: Weekly Pick Redesign
@@ -67,3 +67,21 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Chromium verified both themes at **360?800, 390?844, 430?932, and 1440?900** and checked reduced motion. Eleven screenshots use fictional data, including the [mobile welcome](screenshots/phase-2/onboarding-390x844-dark.png), [photo step](screenshots/phase-2/onboarding-390x844-photos-dark.png), and [desktop preview](screenshots/phase-2/onboarding-1440x900-preview-light.png).
 
 **Next task for Phase 2E** is to verify the existing 34 fictional demo profiles and original portraits against a fresh isolated seed, confirm that the fixture set represents the intended Discovery modes and campus diversity, and close the demo-profile checklist item.
+
+
+## Phase 2E delivery and verification
+
+- A fresh isolated development seed produced **34 fictional profiles and 34 unique illustrated PNGs**. All 34 portraits loaded over the local HTTP media endpoint and decoded successfully. The fixture covers 14 departments, four graduation years, four relationship intentions, 45 unique interests, and variation on every personality axis. The fresh seed adds a 2029 graduation year to the five-year law and architecture examples. Demo accounts and the quick sign-ins remain development-only.
+- Added a five-slot Secret Crush layout with a private handle form, available and occupied states, clear input feedback, keyboard focus management, both themes, and a reduced-motion-aware reveal. The first mutual reveal opens on the submitting student?s Crush page. The other student receives one generic inbox notification and can open the reveal from their list. Reveal actions link to the exact match conversation.
+- The API checks the owner, age, campus, verification, onboarding, activity, suspension, blocks, opt-in, Incognito, and paused Discovery when resolving mutual interest. Hidden exact-handle lookups now return the same 404 as unknown handles. Pending saves return the same status and fields across valid-looking handles and store no new target account ID. Removed unrestricted Crush suggestions. New mutual match and notification writes share a transaction, with local SQLite serializing slot changes.
+- Verified permissions, confidentiality, duplicate and self prevention, all five slots, rate limiting, cross-campus and opt-out behavior, block and deletion handling, and one notification per matching pair. Browser checks covered refresh, removal and re-add, direct chat navigation, reduced motion, and both themes at **360?800, 390?844, 430?932, and 1440?900**.
+- Production build passed with the existing Vite bundle-size warning. Vitest passed **2/2**, Playwright passed **17/17**, and backend tests passed **14/14**. The tests used isolated SQLite data. The existing local database was preserved, and this phase requires no schema migration.
+- Modified `SecretCrushPage.tsx`, `secret-crush.css`, the WebSocket refresh hook, API types, backend Secret Crush and exact-handle lookup routes, schemas and demo seed, plus regression tests. Captures include the [mobile list](screenshots/phase-2/crush-390x844-dark.png), [mobile reveal](screenshots/phase-2/crush-390x844-reveal-dark.png), and [desktop reveal](screenshots/phase-2/crush-1440x900-reveal-light.png).
+
+### Privacy limitations
+
+- The server stores the submitter?s outgoing handle text in the local database. The pending-save contract avoids deliberate membership signals; it does not guarantee constant-time database execution. Eligible public profiles remain intentionally visible to same-campus students through Discovery and the existing exact-handle profile endpoint.
+- Mutual eligibility is checked on submission. If an attempted pair was ineligible, a fresh submission after removing a slot is needed once both students are eligible. Previously delivered mutual reveals and independently opened chats are historical. Blocking closes chat access, and ineligible or deleted accounts stop appearing as current Crush reveals.
+- **Production security blocker.** WebSocket authentication still places the bearer token in the handshake URL query. Server or reverse-proxy handshake logs can record it. Before any public deployment, move authentication off the logged URL or use a short-lived, single-use WebSocket credential with mandatory log redaction, and verify that handshake logs contain no credentials. See [known limitations](KNOWN_LIMITATIONS.md).
+
+**Next task for Phase 2F** is to redesign Likes into Incoming and Outgoing views using the existing endpoints, preserve notes and photo or prompt context, and verify the block and incognito behavior in both themes.

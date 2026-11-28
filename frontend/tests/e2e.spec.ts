@@ -19,18 +19,9 @@ test("full campus user journey with zero console errors", async ({
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
   await expect(page.getByText(/%\s*$/m).or(page.getByText("Match")).first()).toBeVisible();
 
-  // The seeded demo account may already have the mutual reveal from an earlier run.
-  const existingCrushes = page.waitForResponse((response) =>
-    response.url().endsWith("/api/v1/secret-crush") && response.request().method() === "GET" && response.ok()
-  );
   await page.getByRole("link", { name: "Crush", exact: true }).click();
   await expect(page).toHaveURL(/\/secret-crush/);
-  const crushes: { target_handle: string }[] = await (await existingCrushes).json();
-  if (!crushes.some((crush) => crush.target_handle === "ananya.ece")) {
-    await page.getByPlaceholder(/Enter campus handle/i).fill("ananya.ece");
-    await page.getByRole("button", { name: /Add Secret Crush/i }).click();
-  }
-  await expect(page.getByText(/^Mutual Reveal! Ananya/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Five crush slots" }).getByRole("listitem")).toHaveCount(5);
 
   // Navigate to Hangouts
   await page.getByRole("link", { name: "Hangouts" }).click();

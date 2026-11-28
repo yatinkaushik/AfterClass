@@ -39,11 +39,7 @@ export function useRealtimeSocket() {
         } else if (data.type === "secret_crush_reveal") {
           queryClient.invalidateQueries({ queryKey: ["secret-crushes"] });
           queryClient.invalidateQueries({ queryKey: ["matches"] });
-          pushToast({
-            title: "Secret Crush Mutual Reveal!",
-            body: `You and @${data.payload.handle} both added each other!`,
-            tone: "rose",
-          });
+          queryClient.invalidateQueries({ queryKey: ["notifications"] });
         } else if (data.type === "notification") {
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
         }
