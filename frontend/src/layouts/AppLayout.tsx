@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   CalendarHeart,
@@ -16,6 +16,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { NotificationList } from "@/pages/NotificationsPage";
 import { BrandMark } from "@/components/BrandMark";
 import { useRealtimeSocket } from "@/hooks/useWebSocket";
 import { useAuthStore } from "@/stores/authStore";
@@ -25,7 +26,6 @@ export function AppLayout() {
   const realtime = useRealtimeSocket();
   const inConversation = Boolean(useMatch("/chat/:matchId"));
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const theme = useAuthStore((s) => s.theme);
   const toggleTheme = useAuthStore((s) => s.toggleTheme);
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -37,18 +37,14 @@ export function AppLayout() {
     queryFn: () => apiFetch<Profile>("/api/v1/profile/me"),
   });
 
-  const { data: notifications = [] } = useQuery({
+  const inbox = useQuery({
     queryKey: ["notifications"],
     queryFn: () => apiFetch<NotificationItem[]>("/api/v1/notifications"),
     refetchInterval: 30000,
   });
 
+  const notifications = inbox.data ?? [];
   const unreadNotifs = notifications.filter((n) => !n.is_read).length;
-
-  const markAllRead = async () => {
-    await apiFetch("/api/v1/notifications/read-all", { method: "POST" });
-    queryClient.invalidateQueries({ queryKey: ["notifications"] });
-  };
 
   const navItems = [
     { to: "/discover", label: "Discover", icon: Flame },
@@ -171,42 +167,15 @@ export function AppLayout() {
             </button>
 
             {showNotifs && (
-              <div className="absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] ac-panel rounded-2xl p-3 shadow-2xl">
-                <div className="flex items-center justify-between px-1 pb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
-                    Notifications
-                  </span>
-                  {unreadNotifs > 0 && (
-                    <button
-                      onClick={markAllRead}
-                      className="text-xs font-medium text-[var(--ac-rose-ink)] hover:text-[var(--ac-rose-ink)]"
-                    >
-                      Mark all read
-                    </button>
-                  )}
+              <section aria-label="Notification preview"
+                className="engagement-popup absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] ac-panel rounded-2xl p-3 shadow-2xl">
+                <Link className="interaction-button mb-2" to="/notifications" onClick={() => setShowNotifs(false)}>Open notification centre</Link>
+                <div className="max-h-72 overflow-y-auto">
+                  {inbox.isPending && <p role="status">Loading notifications…</p>}
+                  {inbox.isError && <><p role="alert">Couldn’t load notifications.</p><button onClick={() => void inbox.refetch()}>Try again</button></>}
+                  {inbox.data && <NotificationList rows={notifications} onNavigate={() => setShowNotifs(false)} compact />}
                 </div>
-                <div className="max-h-72 space-y-1.5 overflow-y-auto">
-                  {notifications.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">No notifications yet.</p>
-                  ) : (
-                    notifications.map((n) => (
-                      <button
-                        key={n.id}
-                        onClick={() => {
-                          setShowNotifs(false);
-                          if (n.link) navigate(n.link);
-                        }}
-                        className={`w-full rounded-xl p-2.5 text-left transition ${
-                          n.is_read ? "bg-[var(--ac-surface-2)] text-[var(--ac-muted)]" : "bg-rose-500/10 text-[var(--ac-text)]"
-                        } hover:bg-white/5`}
-                      >
-                        <p className="text-xs font-semibold">{n.title}</p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--ac-muted)]">{n.body}</p>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
+              </section>
             )}
           </div>
         </header>

@@ -506,9 +506,9 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
     db.add(
         Notification(
             user_id=aarav.id,
-            type="match",
-            title="New message from Meera Nair",
-            body="Surviving on cold coffee! Are you heading to Java Green after 4?",
+            type="message",
+            title="New AfterClass message",
+            body="Open Chats to read it.",
             link=f"/chat/{match.id}",
             is_read=False,
         )

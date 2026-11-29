@@ -14,7 +14,7 @@ from app.moderation.guardrails import check_text_safety
 from app.schemas import BlindMessageCreate, ReportDetails
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
-from app.services.notifications import push_notification
+from app.services.notifications import add_notification, push_notification
 from app.utils.profile_helpers import calculate_age, discovery_age_range, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -291,12 +291,13 @@ async def consent_reveal(session_id: int, request: Request,
         notification = Notification(user_id=other_id, type="match", title="Blind Match revealed",
                                     body="You both chose to reveal. Continue your conversation in Chats.",
                                     link=f"/chat/{match.id}")
-        db.add(notification)
+        notification = add_notification(db, notification)
     db.commit()
     result = _session_card(db, s, current_user)
     await notify_blind_change(other_id)
     if notification:
         await push_notification(notification)
+    if s.status == "revealed":
         await ws_manager.send_to_user(other_id, "conversations_changed", {})
     return result
 

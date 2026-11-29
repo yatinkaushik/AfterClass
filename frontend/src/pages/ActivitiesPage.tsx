@@ -1,4 +1,6 @@
-﻿import { useRef, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
+import type { DateIdea } from "@/pages/EngagementPages";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Coffee, Dumbbell, Gamepad2, GraduationCap, MapPin, MessageCircle, Music2, Palette, Plus, Sparkles, Users, Utensils } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
@@ -82,8 +84,8 @@ function HangoutCard({ item, busy, onPanel, onAction }: {
   </article>;
 }
 
-function HangoutForm({ item, locations, pending, onSubmit }: {
-  item?: ActivityItem; locations: string[]; pending: boolean; onSubmit: (form: FormData) => void;
+function HangoutForm({ item, idea, locations, pending, onSubmit }: {
+  item?: ActivityItem; idea?: DateIdea; locations: string[]; pending: boolean; onSubmit: (form: FormData) => void;
 }) {
   const when = item ? new Date(item.scheduled_for) : new Date(Date.now() + 3 * 3_600_000);
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -91,13 +93,13 @@ function HangoutForm({ item, locations, pending, onSubmit }: {
     onSubmit(new FormData(event.currentTarget));
   }
   return <form className="campus-form" onSubmit={submit}>
-    <label>Title<input name="title" required minLength={4} maxLength={120} defaultValue={item?.title} placeholder="Coffee after class" /></label>
-    <label>What’s the plan?<textarea name="description" required minLength={8} maxLength={600} rows={3} defaultValue={item?.description} /></label>
+    <label>Title<input name="title" required minLength={4} maxLength={120} defaultValue={item?.title ?? idea?.title} placeholder="Coffee after class" /></label>
+    <label>What’s the plan?<textarea name="description" required minLength={8} maxLength={600} rows={3} defaultValue={item?.description ?? idea?.description} /></label>
     <div className="campus-fields">
-      <label>Category<select name="category" defaultValue={item?.category ?? "coffee"}>
+      <label>Category<select name="category" defaultValue={item?.category ?? idea?.category ?? "coffee"}>
         {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <label>Public meeting spot<select name="spot" required defaultValue={item && locations.includes(item.spot) ? item.spot : locations[0]}>
+      <label>Public meeting spot<select name="spot" required defaultValue={locations.find((spot) => spot === (item?.spot ?? idea?.spot)) ?? locations[0]}>
         {locations.map((spot) => <option key={spot}>{spot}</option>)}
       </select></label>
     </div>
@@ -113,11 +115,12 @@ function HangoutForm({ item, locations, pending, onSubmit }: {
 }
 
 export function ActivitiesPage() {
+  const idea = (useLocation().state as { idea?: DateIdea } | null)?.idea;
   const client = useQueryClient();
   const lock = useRef(false);
   const [view, setView] = useState<View>("upcoming");
   const [category, setCategory] = useState("");
-  const [panel, setPanel] = useState<Panel>();
+  const [panel, setPanel] = useState<Panel | undefined>(idea ? { kind: "create" } : undefined);
   const [feedback, setFeedback] = useState("");
   const [formError, setFormError] = useState("");
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>("/api/v1/profile/me") });
@@ -203,6 +206,7 @@ export function ActivitiesPage() {
       : panel.kind === "report" ? "Report hangout" : "Cancel this hangout?"}
       onClose={() => setPanel(undefined)} closeable={!mutation.isPending}>
       {panel.kind === "create" || panel.kind === "edit" ? <HangoutForm
+        idea={panel.kind === "create" ? idea : undefined}
         item={panel.kind === "edit" ? panel.item : undefined} locations={me?.campus.spots_json ?? []}
         pending={mutation.isPending} onSubmit={(form) => save(form, panel.kind === "edit" ? panel.item : undefined)} />
         : panel.kind === "report" ? <form className="campus-form" onSubmit={(event) => {

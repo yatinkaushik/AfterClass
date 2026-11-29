@@ -27,7 +27,7 @@ const games = [
 
 type Outgoing = { id: string; content: string; type: "text" | "icebreaker"; error?: string };
 
-export function ChatThread({ match, myId, realtime }: { match: MatchItem; myId: number; realtime: RealtimeChat }) {
+export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match: MatchItem; myId: number; realtime: RealtimeChat; initialDraft?: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -38,7 +38,7 @@ export function ChatThread({ match, myId, realtime }: { match: MatchItem; myId: 
   const marked = useRef(0);
   const latestTyping = useRef(-Infinity);
   const sending = useRef(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [draftType, setDraftType] = useState<Outgoing["type"]>("text");
   const [outbox, setOutbox] = useState<Outgoing[]>([]);
   const [pending, setPending] = useState(false);
@@ -178,7 +178,9 @@ export function ChatThread({ match, myId, realtime }: { match: MatchItem; myId: 
 
   const name = match.other_user.display_name;
   const interest = match.shared_interests?.[0];
-  const suggestions = interest ? [`What's your favourite thing about ${interest.toLowerCase()}?`, ...starters] : starters;
+  const music = match.shared_music?.[0];
+  const interests = interest ? [`What's your favourite thing about ${interest.toLowerCase()}?`, ...starters] : starters;
+  const suggestions = music ? ["What would you recommend to someone who also likes " + music + "?", ...interests] : interests;
   const unavailable = history.error && "status" in history.error && history.error.status === 404;
   const origin = match.origin === "secret_crush" ? "Secret Crush match"
     : match.origin === "blind_match" ? "Blind Match reveal"

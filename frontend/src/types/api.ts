@@ -98,9 +98,11 @@ export interface DiscoveryCard {
   compatibility_score: number;
   compatibility_reasons: string[];
   shared_interests?: string[];
+  shared_music?: string[];
+  daily_answer?: { question: string; answer: string; date: string } | null;
   pronouns?: string | null;
   liked_you_note: string | null;
-  liked_item_type?: "photo" | "prompt" | "profile" | null;
+  liked_item_type?: "photo" | "prompt" | "profile" | "daily_answer" | null;
   liked_item_ref?: string | null;
 }
 
@@ -131,6 +133,7 @@ export interface MatchItem {
   last_message_at: string | null;
   unread_count: number;
   shared_interests: string[];
+  shared_music?: string[];
 }
 
 export interface SecretCrushItem {

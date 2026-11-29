@@ -225,6 +225,7 @@ class DiscoveryCardOut(BaseModel):
     compatibility_score: int
     compatibility_reasons: list[str]
     shared_interests: list[str] = Field(default_factory=list)
+    shared_music: list[str] = Field(default_factory=list)
     liked_you_note: Optional[str] = None
     liked_item_type: Optional[str] = None
     liked_item_ref: Optional[str] = None
@@ -252,7 +253,7 @@ class SwipeRequest(BaseModel):
     weekly_period: date | None = None
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
-    liked_item_type: Optional[Literal["photo", "prompt", "profile"]] = None
+    liked_item_type: Optional[Literal["photo", "prompt", "profile", "daily_answer"]] = None
     liked_item_ref: Optional[str] = Field(default=None, max_length=160)
 
 
@@ -283,6 +284,7 @@ class MatchOut(BaseModel):
     last_message_at: Optional[datetime] = None
     unread_count: int = 0
     shared_interests: list[str] = Field(default_factory=list)
+    shared_music: list[str] = Field(default_factory=list)
 
 
 class SecretCrushCreate(BaseModel):

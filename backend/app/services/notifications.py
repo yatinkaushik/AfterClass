@@ -1,43 +1,25 @@
 from sqlalchemy.orm import Session
 
-from app.models import Notification
+from app.models import Notification, Profile, User
 from app.websocket.manager import ws_manager
 
+CATEGORIES = ("match", "secret_crush", "message", "activity")
+PREFERENCES_KEY = "_notification_preferences"
 
-async def create_and_push_notification(
-    db: Session,
-    user_id: int,
-    notif_type: str,
-    title: str,
-    body: str,
-    link: str | None = None,
-) -> Notification:
-    notif = Notification(
-        user_id=user_id,
-        type=notif_type,
-        title=title,
-        body=body,
-        link=link,
-    )
-    db.add(notif)
-    db.commit()
-    db.refresh(notif)
 
-    await push_notification(notif)
-    return notif
+def preferences(profile: Profile | None) -> dict[str, bool]:
+    stored = (profile.personality_json or {}).get(PREFERENCES_KEY, {}) if profile else {}
+    return {category: stored.get(category, True) for category in CATEGORIES}
+
+
+def add_notification(db: Session, notice: Notification) -> Notification | None:
+    recipient = db.get(User, notice.user_id)
+    if not recipient or not preferences(recipient.profile).get(notice.type, True):
+        return None
+    db.add(notice)
+    return notice
 
 
 async def push_notification(notif: Notification) -> None:
-    await ws_manager.send_to_user(
-        notif.user_id,
-        "notification",
-        {
-            "id": notif.id,
-            "type": notif.type,
-            "title": notif.title,
-            "body": notif.body,
-            "link": notif.link,
-            "is_read": notif.is_read,
-            "created_at": notif.created_at.isoformat(),
-        },
-    )
+    # Authenticated inbox reads provide the payload. The socket only invalidates it.
+    await ws_manager.send_to_user(notif.user_id, "notification", {})

@@ -3,12 +3,13 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Match, Message, Notification, Profile, User
+from app.models import Match, Message, Notification, Profile, Swipe, User
+from app.matching.engine import shared_music_taste
 from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
-from app.services.notifications import push_notification
+from app.services.notifications import add_notification, push_notification
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -69,11 +70,19 @@ def list_matches(
         unread = messages.filter(Message.sender_id != current_user.id, Message.is_read.is_(False)).count()
         mine = {value.strip().casefold() for value in current_user.profile.interests_json or []}
         shared = [value for value in other.interests_json or [] if value.strip().casefold() in mine and value.strip()]
+        music = []
+        if not current_user.profile.is_paused and not other.is_paused and (
+            not other.is_incognito or db.query(Swipe.id).filter(
+                Swipe.from_user_id == other.user_id, Swipe.to_user_id == current_user.id,
+                Swipe.action.in_(("like", "super_note")),
+            ).first()
+        ):
+            music = list(dict.fromkeys(item for _, item in shared_music_taste(current_user.profile, other)))
         result.append(MatchOut(
             id=match.id, origin=match.origin, compatibility_score=match.compatibility_score,
             created_at=match.created_at, other_user=serialize_preview(other),
             last_message=last.content if last else None, last_message_at=last.created_at if last else None,
-            unread_count=unread, shared_interests=shared,
+            unread_count=unread, shared_interests=shared, shared_music=music,
         ))
     return sorted(result, key=lambda row: row.last_message_at or row.created_at, reverse=True)
 
@@ -162,11 +171,13 @@ async def send_message(
                       message_type=payload.message_type, client_id=client_id)
     notification = Notification(user_id=other_id, type="message", title="New AfterClass message",
                                 body="Open Chats to read it.", link=f"/chat/{match.id}")
-    db.add_all([message, notification])
+    db.add(message)
+    notification = add_notification(db, notification)
     db.flush()
     result = _message_out(message, current_user, partner)
     db.commit()
     await ws_manager.send_to_user(other_id, "conversation_updated", {"match_id": match_id})
     await ws_manager.send_to_user(current_user.id, "conversation_updated", {"match_id": match_id})
-    await push_notification(notification)
+    if notification:
+        await push_notification(notification)
     return result

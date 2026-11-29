@@ -3,6 +3,8 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { ToastHost } from "@/components/ToastHost";
 import { AppLayout } from "@/layouts/AppLayout";
+import { DailyQuestionPage, DateIdeasPage } from "@/pages/EngagementPages";
+import { NotificationsPage } from "@/pages/NotificationsPage";
 import { ActivitiesPage } from "@/pages/ActivitiesPage";
 import { AdminPage } from "@/pages/AdminPage";
 import { BlindMatchPage } from "@/pages/BlindMatchPage";
@@ -63,6 +65,9 @@ export function App() {
         <Route element={<AccountRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/daily-question" element={<DailyQuestionPage />} />
+            <Route path="/date-ideas" element={<DateIdeasPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/weekly-pick" element={<WeeklyPickPage />} />
             <Route path="/blind-match" element={<BlindMatchPage />} />
             <Route path="/likes" element={<LikesPage />} />

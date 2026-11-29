@@ -1,3 +1,4 @@
+from app.services.notifications import add_notification
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -136,7 +137,8 @@ async def add_secret_crush(
     db.add(crush)
     db.flush()
 
-    match = target_profile = notification = None
+    match = target_profile = None
+    new_reveal = False
     if eligible(current_user, my_profile):
         blocked = get_blocked_user_ids(db, user_id)
         # Look up reciprocity directly. An unmatched entry never records a target account ID.
@@ -175,21 +177,22 @@ async def add_secret_crush(
                 if match.is_active:
                     target_profile = other_profile
                     now = datetime.now(timezone.utc)
+                    new_reveal = not (crush.is_revealed or reciprocal.is_revealed)
                     crush.is_revealed = reciprocal.is_revealed = True
                     crush.target_user_id = target.id
                     reciprocal.target_user_id = user_id
                     crush.revealed_at = now
                     reciprocal.revealed_at = reciprocal.revealed_at or now
                     link = f"/chat/{match.id}"
-                    if not db.query(Notification.id).filter_by(type="secret_crush", link=link).first():
+                    if new_reveal and not db.query(Notification.id).filter_by(type="secret_crush", link=link).first():
                         notification = Notification(
                             user_id=target.id, type="secret_crush", title="A Secret Crush is mutual",
                             body="You both added each other. Your conversation is ready in Chats.", link=link,
                         )
-                        db.add(notification)
+                        add_notification(db, notification)
 
     db.commit()
-    result = serialize_crush(crush, target_profile, match, new_reveal=notification is not None)
+    result = serialize_crush(crush, target_profile, match, new_reveal=new_reveal)
     if target_profile:
         # Invalidate live data for the other participant, without broadcasting a reveal toast.
         await ws_manager.send_to_user(target_profile.user_id, "secret_crush_reveal", {})

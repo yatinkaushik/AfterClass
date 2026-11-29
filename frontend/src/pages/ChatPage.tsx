@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, MessageCircleHeart, Search } from "lucide-react";
-import { Link, useOutletContext, useParams } from "react-router-dom";
+import { Link, useOutletContext, useParams, useLocation, useNavigate } from "react-router-dom";
 import { ChatAvatar, messageDate } from "@/components/chat/ChatElements";
 import { ChatThread } from "@/components/chat/ChatThread";
 import type { RealtimeChat } from "@/hooks/useWebSocket";
@@ -11,6 +11,10 @@ import "@/styles/chat.css";
 
 export function ChatPage() {
   const { matchId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const draft = location.state?.engagementDraft;
+  const initialDraft = typeof draft === "string" ? draft.slice(0, 2000) : "";
   const realtime = useOutletContext<RealtimeChat>();
   const [search, setSearch] = useState("");
   const matches = useQuery({
@@ -23,6 +27,10 @@ export function ChatPage() {
   const active = matches.data?.find((item) => String(item.id) === matchId);
   const rows = matches.data?.filter(({ other_user }) =>
     other_user.display_name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? [];
+
+  useEffect(() => {
+    if (active && me && initialDraft) navigate(location.pathname, { replace: true, state: null });
+  }, [active, me, initialDraft, location.pathname, navigate]);
 
   useEffect(() => {
     if (!matchId) return;
@@ -81,7 +89,7 @@ export function ChatPage() {
           })}
         </ul>}
     </section>
-    {matchId && active && me ? <ChatThread key={active.id} match={active} myId={me.user_id} realtime={realtime} />
+    {matchId && active && me ? <ChatThread key={active.id} match={active} myId={me.user_id} realtime={realtime} initialDraft={initialDraft} />
       : <section className="chat-placeholder" aria-label="Conversation">
         {matchId && <Link to="/chat" className="interaction-button"><ChevronLeft size={18} aria-hidden="true" /> Back to conversations</Link>}
         <MessageCircleHeart size={34} aria-hidden="true" />

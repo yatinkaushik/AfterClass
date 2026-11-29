@@ -26,7 +26,7 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 11: Weekly Pick Redesign (server-stable campus week, compatibility reasons, like/pass)
 - [x] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
 - [x] Phase 13: Campus Hangouts Refinement (campus-local dates, categories, capacity, host controls)
-- [ ] Phase 14: Daily Question, Music Taste, Date Ideas
+- [x] Phase 14: Daily Question, Music Taste, Date Ideas
 - [ ] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
 - [ ] Phase 18-20: Security Audit, Full Test Suite, Desktop+Mobile Screenshots (`docs/screenshots/phase-2/`)
 - [ ] Phase 21: Final Documentation & Delivery
@@ -179,3 +179,16 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - The Playwright baseline uses one worker against isolated data. Phase 2L should investigate the previous parallel Blind Match timing failure near queue cancellation and the opt-out dialog.
 
 **Next task is Phase 2K** for Daily Question, Music Taste and Date Ideas.
+
+## Phase 2K delivery and verification
+
+- Added Daily Question with an offline question bank, midnight IST rollover, private drafts, optional sharing, answer edits and removal, moderation and report/block actions. The server checks campus, age, onboarding, visibility, Incognito and two-way blocking before showing or liking an answer. The existing swipe flow handles answer likes and matched students can use the question as a chat starter.
+- Expanded compatibility explanations to cover shared favourite artists, genres and a track, as well as shared interests, personality preferences and relationship intentions. Discovery supports a music filter and replaces the displayed percentage with concrete reasons. Academic fields no longer contribute to the ranking. Eligible chats suggest starters based on shared music.
+- Added a configurable SRM KTR Date Ideas catalogue with public meeting spots, category and free idea filters, private bookmarks, and draft handoffs to authorized chats and Hangouts. Project timestamps and budget categories are local; the catalogue carries no live venue prices or availability.
+- Added an inbox with read and unread filters, individual and bulk marking, contextual links and server-enforced in-app preferences. Match and note, Secret Crush, message, and Hangout notifications use the preference gate inside their existing event transactions. WebSocket notifications invalidate the inbox without sending content. Legacy message previews are presented as generic chat notices.
+- Double Dates are deferred because Hangout participation is separate from consent to reveal either pair’s identities or relationship. See [known limitations](KNOWN_LIMITATIONS.md).
+- Backend changes include Discovery, matching, messages, Hangouts, Crush and notification routes, the campus engagement catalogue, schemas, notification service, demo notice and API regressions. Frontend changes include the engagement and notification pages, secondary navigation, Discovery filters, Likes and profile details, Chat and Hangout draft integration, shared styling and the engagement Playwright flow.
+- Answers, bookmarks and preferences reuse existing profile storage. No migration was required. A SQLite comparison confirmed that the normal app restart kept the schema and existing records intact.
+- Backend passed **32/32**, Vitest **2/2**, serial Chromium Playwright **30/30**, and the production build passed with its existing bundle size warning. Verification used isolated SQLite data and included sending a date idea in an authorized chat. Chromium checked both themes at **360x800, 390x844, 430x932 and 1440x900**. Representative captures include [mobile Daily Question](../frontend/playwright-report/phase-2k/daily-390x844-dark.png), [desktop Date Ideas](../frontend/playwright-report/phase-2k/ideas-1440x900-light.png) and [mobile Notifications](../frontend/playwright-report/phase-2k/notifications-390x844-light.png). The normal local app opened all three pages after restart.
+
+**Next task is Phase 2L**, including investigation of the recorded parallel Blind Match timing issue.

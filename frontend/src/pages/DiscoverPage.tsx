@@ -29,6 +29,8 @@ export function DiscoverPage() {
   const actionPending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [draftIntent, setDraftIntent] = useState("");
+  const [music, setMusic] = useState("");
+  const [draftMusic, setDraftMusic] = useState("");
   const [draftDepartment, setDraftDepartment] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("");
   const [deptFilter, setDeptFilter] = useState<string>("");
@@ -41,9 +43,10 @@ export function DiscoverPage() {
   } | null>(null);
 
   const { data: cards = [], isLoading } = useQuery({
-    queryKey: ["discovery", intentFilter, deptFilter],
+    queryKey: ["discovery", intentFilter, deptFilter, music],
     queryFn: () => {
       const params = new URLSearchParams();
+      if (music) params.set("music", music);
       if (intentFilter) params.set("intent", intentFilter);
       if (deptFilter.trim()) params.set("department", deptFilter.trim());
       return apiFetch<DiscoveryCard[]>(`/api/v1/discovery/feed?${params.toString()}`);
@@ -62,7 +65,7 @@ export function DiscoverPage() {
     item?: LikedItem
   ) => {
     if (actionPending.current ||
-      queryClient.getQueryData<DiscoveryCard[]>(["discovery", intentFilter, deptFilter])?.[0]?.user_id !== card.user_id
+      queryClient.getQueryData<DiscoveryCard[]>(["discovery", intentFilter, deptFilter, music])?.[0]?.user_id !== card.user_id
     ) return;
     actionPending.current = true;
     setIsPending(true);
@@ -129,7 +132,7 @@ export function DiscoverPage() {
         method: "POST",
       });
       if (card) {
-        const filtered = Boolean(intentFilter || deptFilter);
+        const filtered = Boolean(intentFilter || deptFilter || music);
         if (!filtered) {
           queryClient.setQueryData<DiscoveryCard[]>(
             ["discovery", "", ""],
@@ -179,12 +182,20 @@ export function DiscoverPage() {
             onClick={() => {
               setDraftIntent(intentFilter);
               setDraftDepartment(deptFilter);
+              setDraftMusic(music);
               filterDialog.current?.showModal();
             }}
             className="ac-control inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold"
           >
-            <SlidersHorizontal className="size-4" /> Filters{(intentFilter || deptFilter) && " (active)"}
+            <SlidersHorizontal className="size-4" /> Filters{(intentFilter || deptFilter || music) && " (active)"}
           </button>
+          <details className="relative">
+            <summary className="interaction-button cursor-pointer">Campus extras</summary>
+            <div className="ac-panel absolute right-0 top-full z-10 grid min-w-40 gap-2 rounded-xl p-2 shadow-xl">
+              <Link className="interaction-button" to="/daily-question">Daily Question</Link>
+              <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -199,6 +210,7 @@ export function DiscoverPage() {
             event.preventDefault();
             setIntentFilter(draftIntent);
             setDeptFilter(draftDepartment.trim());
+            setMusic(draftMusic.trim());
             filterDialog.current?.close();
           }}
         >
@@ -221,10 +233,16 @@ export function DiscoverPage() {
             <span>Department</span>
             <input value={draftDepartment} onChange={(event) => setDraftDepartment(event.target.value)} placeholder="e.g. CSE" className="ac-control block w-full rounded-xl p-3" />
           </label>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Music</span>
+            <input value={draftMusic} maxLength={80} onChange={(event) => setDraftMusic(event.target.value)}
+              placeholder="Artist, genre or track" className="ac-control block w-full rounded-xl p-3" />
+          </label>
           <div className="flex justify-end gap-2">
             <button type="button" className="ac-control rounded-xl px-4 py-2 text-sm" onClick={() => {
               setDraftIntent("");
               setDraftDepartment("");
+              setDraftMusic("");
             }}>Clear filters</button>
             <button type="submit" className="ac-primary rounded-xl px-4 py-2 text-sm font-semibold">Apply filters</button>
           </div>
@@ -285,15 +303,8 @@ export function DiscoverPage() {
                       </h2>
                       <p className="flex items-center gap-1.5 text-xs text-zinc-300">
                         <GraduationCap className="h-3.5 w-3.5 text-rose-400" />
-                        {currentCard.degree_level} · {currentCard.department || "Campus Student"} '
-                        {String(currentCard.graduation_year).slice(-2)}
+                        {[currentCard.degree_level, currentCard.department || "Campus Student", currentCard.graduation_year].filter(Boolean).join(" "+String.fromCharCode(183)+" ")}
                       </p>
-                    </div>
-                    <div className="rounded-2xl border border-rose-400/30 bg-rose-500/20 px-3 py-1.5 text-center backdrop-blur-md">
-                      <span className="block text-sm font-extrabold text-rose-200">
-                        {currentCard.compatibility_score}%
-                      </span>
-                      <span className="text-[10px] text-rose-300">Match</span>
                     </div>
                   </div>
                 </div>

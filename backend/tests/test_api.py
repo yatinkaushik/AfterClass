@@ -1365,3 +1365,126 @@ def test_profile_preferences_and_export_stay_private(client: TestClient):
     assert export.headers["cache-control"] == "no-store"
     assert export.json()["profile"]["min_age"] == 19
     assert export.json()["email"] == "ananya.ece@srmist.edu.in"
+
+
+
+def test_daily_question_ist_visibility_edits_and_likes(client: TestClient, monkeypatch):
+    from app.api.v1 import discovery
+    from app.models import Campus, Profile
+    from app.services.campus_engagement import daily_window
+
+    owner = _login(client, "rohan.ai@srmist.edu.in")
+    peer = _login(client, "vikram.mech@srmist.edu.in")
+    now = [datetime(2026, 11, 29, 18, 29, 59, tzinfo=timezone.utc)]
+    monkeypatch.setattr(discovery, "daily_window", lambda: daily_window(now[0]))
+    path = "/api/v1/discovery/daily-question"
+    before = client.get(path, headers=owner).json()
+    day = before["date"]
+    assert day == "2026-11-29" and before["next_refresh_at"] == "2026-11-30T00:00:00+05:30"
+    assert client.get(path, headers={}).status_code == 401
+    fields = {"answer": "Long walks after class.", "question_date": day, "shared": False}
+    assert client.post(path, headers=owner, json={**fields, "answer": "send nudes"}).status_code == 400
+    assert client.post(path, headers=owner, json=fields).is_success
+    assert client.get(path, headers=peer).json()["answers"] == []
+    assert client.get(path, headers=owner).json()["my_answer"]["answer"] == fields["answer"]
+    assert client.post(path, headers=owner, json={**fields, "shared": True}).is_success
+    edited = {**fields, "answer": "Short walks and filter coffee.", "shared": True}
+    assert client.post(path, headers=owner, json=edited).is_success
+    rows = client.get(path, headers=peer).json()["answers"]
+    assert len(rows) == 1 and rows[0]["answer"] == edited["answer"]
+    owner_id = rows[0]["user_id"]
+    like = {"target_user_id": owner_id, "action": "like", "liked_item_type": "daily_answer", "liked_item_ref": day}
+    endpoint = "/api/v1/discovery/swipe"
+    for key in ("is_incognito", "is_paused"):
+        assert client.put("/api/v1/profile/me", headers=owner, json={key: True}).is_success
+        assert client.get(path, headers=peer).json()["answers"] == []
+        assert client.post(endpoint, headers=peer, json=like).status_code == 404
+        assert client.put("/api/v1/profile/me", headers=owner, json={key: False}).is_success
+
+    def peer_answers():
+        return client.get(path, headers=peer).json()["answers"]
+
+    assert client.post(f"/api/v1/safety/block/{owner_id}", headers=peer).is_success
+    assert peer_answers() == []
+    assert client.delete(f"/api/v1/safety/block/{owner_id}", headers=peer).is_success
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        account = db.query(Profile).filter_by(handle="vikram.mech").one().user
+        campus = account.campus_id
+        account.campus_id = db.query(Campus.id).filter(Campus.id != campus).first()[0]
+        db.commit()
+        assert peer_answers() == []
+        assert client.get("/api/v1/discovery/date-ideas", headers=peer).json() == []
+        assert client.put("/api/v1/discovery/date-ideas/filter-coffee/bookmark", headers=peer, json={"saved": True}).status_code == 404
+        account.campus_id = campus
+        db.commit()
+    finally:
+        dependency.close()
+    assert client.post(endpoint, headers=peer, json=like).is_success
+    assert client.post(endpoint, headers=peer, json=like).is_success
+    assert peer_answers()[0]["liked"]
+    outgoing = client.get("/api/v1/discovery/likes-sent", headers=peer).json()
+    assert sum(row["user_id"] == owner_id for row in outgoing) == 1
+    now[0] += timedelta(seconds=1)
+    after = client.get(path, headers=owner).json()
+    assert after["date"] == "2026-11-30" and after["question"] != before["question"] and after["my_answer"] is None
+    assert client.post(path, headers=owner, json=edited).status_code == 409
+    assert client.post(endpoint, headers=peer, json=like).status_code == 422
+
+
+def test_music_insights_and_private_date_idea_bookmarks(client: TestClient):
+    one = _login(client, "aarav.cse@srmist.edu.in")
+    two = _login(client, "meera.arch@srmist.edu.in")
+    for headers, artist, genre, track in ((one, "Public Radio", "Dream Pop", "A Quiet Night"),
+                                          (two, "public radio ", "dream pop", "a quiet night")):
+        response = client.put("/api/v1/profile/me", headers=headers, json={
+            "music_taste": {"artists": [artist], "genres": [genre], "anthem": track},
+        })
+        assert response.is_success
+    card = client.get("/api/v1/profile/by-handle/meera.arch", headers=one).json()
+    assert set(item.casefold() for item in card["shared_music"]) == {"public radio", "dream pop", "a quiet night"}
+    assert any("Shared favourite genre" in reason for reason in card["compatibility_reasons"])
+    chats = client.get("/api/v1/matches", headers=one).json()
+    assert any(row["shared_music"] for row in chats)
+    assert client.get("/api/v1/discovery/feed", headers=one, params={"music": "missing fixture name"}).json() == []
+    path = "/api/v1/discovery/date-ideas"
+    rows = client.get(path, headers=one).json()
+    assert len(rows) >= 7 and not any(row["saved"] for row in rows)
+    bookmark = path + "/" + rows[0]["id"] + "/bookmark"
+    for _ in range(2):
+        assert client.put(bookmark, headers=one, json={"saved": True}).is_success
+    assert client.get(path, headers=one).json()[0]["saved"]
+    assert not client.get(path, headers=two).json()[0]["saved"]
+    assert client.put(bookmark, headers=one, json={"saved": False}).is_success
+    assert not client.get(path, headers=one).json()[0]["saved"]
+
+
+def test_notification_preferences_and_private_deduplicated_notices(client: TestClient):
+    from uuid import uuid4
+
+    sender = _login(client, "aarav.cse@srmist.edu.in")
+    receiver = _login(client, "meera.arch@srmist.edu.in")
+    match = client.get("/api/v1/matches", headers=sender).json()[0]["id"]
+    endpoint = f"/api/v1/matches/{match}/messages"
+    inbox = "/api/v1/notifications"
+    prefs = inbox + "/preferences"
+    assert client.put(prefs, headers=receiver, json={"push": False}).status_code == 422
+    assert client.put(prefs, headers=receiver, json={"message": False}).is_success
+    assert not client.get(prefs, headers=receiver).json()["message"]
+    assert client.get(prefs, headers=sender).json()["message"]
+    count = len(client.get(inbox, headers=receiver).json())
+    data = {"content": "A private draft made it into chat.", "client_id": str(uuid4())}
+    assert client.post(endpoint, headers=sender, json=data).is_success
+    assert len(client.get(inbox, headers=receiver).json()) == count
+    assert client.put(prefs, headers=receiver, json={"message": True}).is_success
+    data["client_id"] = str(uuid4())
+    first = client.post(endpoint, headers=sender, json=data)
+    retry = client.post(endpoint, headers=sender, json=data)
+    assert first.json()["id"] == retry.json()["id"]
+    rows = client.get(inbox, headers=receiver).json()
+    assert len(rows) == count + 1 and data["content"] not in str(rows)
+    target = f'{inbox}/{rows[0]["id"]}/read'
+    assert client.post(target, headers=sender).status_code == 404
+    assert client.post(target, headers=receiver).is_success
+    assert client.get(inbox, headers=receiver).json()[0]["is_read"]

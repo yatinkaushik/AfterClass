@@ -309,6 +309,10 @@ export function ProfilePage() {
           <button className="interaction-button primary" disabled={busy}>Save Discovery preferences</button>
         </form>
       </Section>
+      <Section title="Notifications">
+        <p>Choose which updates appear in your in-app inbox.</p>
+        <Link className="interaction-button" to="/notifications">Notification preferences</Link>
+      </Section>
       <Section title="Blocked accounts">
         <p>Blocking hides profiles and photos in both directions and closes chat access. You can report concerns from a conversation or a hangout.</p>
         {blocks.isPending && <p role="status">Loading blocked accounts…</p>}

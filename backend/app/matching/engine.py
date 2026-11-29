@@ -10,9 +10,25 @@ TRAIT_LABELS = {
 }
 
 
+def music_categories(profile: Profile) -> dict[str, list[str]]:
+    taste = profile.music_taste_json or {}
+    return {"artists": taste.get("artists") or [], "genres": taste.get("genres") or [],
+            "tracks": [taste.get("anthem") or ""]}
+
+
+def shared_music_taste(me: Profile, other: Profile) -> list[tuple[str, str]]:
+    mine, theirs = music_categories(me), music_categories(other)
+    result = []
+    for kind, entries in theirs.items():
+        owned = {entry.strip().casefold() for entry in mine[kind] if entry.strip()}
+        shared = {entry.strip().casefold(): entry.strip() for entry in entries if entry.strip().casefold() in owned}
+        result.extend((kind, value) for value in list(shared.values())[:3])
+    return result
+
+
 def compute_compatibility(me: Profile, other: Profile) -> tuple[int, list[str]]:
     """
-    Compute personality-based compatibility (0-99) and human-readable reasons.
+    Compute personality-based compatibility (0-99) for internal ranking and human-readable reasons.
     """
     reasons: list[str] = []
 
@@ -35,7 +51,7 @@ def compute_compatibility(me: Profile, other: Profile) -> tuple[int, list[str]]:
     # Pick strongest shared trait for reason
     trait_diffs.sort(key=lambda x: x[1])
     best_trait, best_diff, avg_val = trait_diffs[0]
-    if best_diff <= 1:
+    if best_diff <= 1 and avg_val != 3:
         low_lbl, high_lbl = TRAIT_LABELS[best_trait]
         reasons.append(f"Similar vibe: {high_lbl if avg_val >= 3 else low_lbl}")
 
@@ -58,24 +74,16 @@ def compute_compatibility(me: Profile, other: Profile) -> tuple[int, list[str]]:
             reasons.append(f"Both looking for {me.intent.replace('_', ' ')}")
     elif "open_to_anything" in (me.intent, other.intent):
         intent_pts = 9.0
+        reasons.append("One of you is open to different kinds of connections")
     else:
         intent_pts = 4.0
 
-    # 4. Shared music taste
-    my_music = {a.strip().lower() for a in (me.music_taste_json or {}).get("artists", []) if a.strip()}
-    other_music = {a.strip().lower() for a in (other.music_taste_json or {}).get("artists", []) if a.strip()}
-    shared_music = sorted(my_music & other_music)
-    if shared_music:
-        reasons.append(f"Both listen to {shared_music[0].title()}")
-
-    # 5. Campus year proximity (0..8 pts)
-    year_diff = abs((me.graduation_year or 2027) - (other.graduation_year or 2027))
-    year_pts = max(2.0, 8.0 - year_diff * 2.0)
-
-    raw_score = round(personality_pts + interest_pts + intent_pts + year_pts + (4.0 if shared_music else 0.0))
-    score = max(42, min(99, raw_score))
+    shared_music = shared_music_taste(me, other)
+    music_labels = {"artists": "Shared favourite artist", "genres": "Shared favourite genre", "tracks": "Shared favourite track"}
+    for kind, item in shared_music[:3]:
+        reasons.append(f"{music_labels[kind]}: {item}")
 
     if not reasons:
-        reasons.append("Fresh perspective on campus")
-
-    return score, reasons[:3]
+        reasons.append("You have no listed interests or music in common yet")
+    raw_score = round(personality_pts + interest_pts + intent_pts + (4.0 if shared_music else 0.0))
+    return min(99, max(0, raw_score)), reasons

@@ -4,11 +4,10 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.matching.engine import compute_compatibility
+from app.matching.engine import compute_compatibility, music_categories, shared_music_taste
 from app.models import Match, Notification, Profile, Swipe, User, WeeklyPick
 from app.moderation.guardrails import check_text_safety
 from app.schemas import (
-    DailyAnswerItem,
     DiscoveryCardOut,
     LikeCardOut,
     MusicTaste,
@@ -19,50 +18,13 @@ from app.schemas import (
     WeeklyPickOut,
 )
 from app.security.deps import get_current_verified_user
-from app.services.notifications import push_notification
+from app.services.notifications import add_notification, push_notification
+from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, daily_window, shared_answer
+from app.security.rate_limit import check_rate_limit
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
-
-DAILY_QUESTIONS = [
-    "What is one tiny campus moment that always improves your day?",
-    "If you had a free evening in Chennai with zero deadlines, where would you go?",
-    "What song are you currently replaying after class?",
-    "What's a green flag you notice within five minutes of meeting someone?",
-]
-
-CAMPUS_DATE_IDEAS = [
-    {
-        "title": "Iced Filter Coffee & Sketchbook Walk",
-        "spot": "Java Green -> UB Lawns",
-        "vibe": "Casual First Meet",
-        "budget": "Free – ₹120",
-        "description": "Grab two filter coffees at Java and take a relaxed evening walk past the University Building.",
-    },
-    {
-        "title": "Sunset Badminton Rally",
-        "spot": "Tech Park Courts",
-        "vibe": "Active & Playful",
-        "budget": "Free",
-        "description": "Low-pressure 30-minute doubles or singles rally followed by cold lemon soda.",
-    },
-    {
-        "title": "Midnight Maggi & Acoustic Playlist Swap",
-        "spot": "Estancia Food Court",
-        "vibe": "Late-Night Talk",
-        "budget": "₹100 – ₹250",
-        "description": "Share one earbud each and trade your top 3 underrated songs over hot Maggi.",
-    },
-    {
-        "title": "Weekend Sunrise Ride to Mahabalipuram",
-        "spot": "Potheri Gate -> ECR",
-        "vibe": "Weekend Adventure",
-        "budget": "₹300 – ₹600",
-        "description": "Early morning group or duo ride for coastal coffee and Shore Temple views.",
-    },
-]
-
 
 def _to_card(
     me: Profile,
@@ -88,11 +50,7 @@ def _to_card(
         prompts=[PromptItem(**p) for p in (target_profile.prompts_json or [])],
         interests=target_profile.interests_json or [],
         music_taste=MusicTaste(**(target_profile.music_taste_json or {})),
-        daily_answer=(
-            DailyAnswerItem(**target_profile.daily_answer_json)
-            if target_profile.daily_answer_json
-            else None
-        ),
+        daily_answer=shared_answer(target_profile),
         photos=[PhotoItem(**ph) for ph in (target_profile.photos_json or [])],
         campus_name=target_user.campus.short_name,
         photo_verified=target_profile.photo_verified,
@@ -100,6 +58,7 @@ def _to_card(
         compatibility_reasons=reasons,
         shared_interests=sorted({i.strip().casefold() for i in me.interests_json or [] if i.strip()}
                                 & {i.strip().casefold() for i in target_profile.interests_json or [] if i.strip()}),
+        shared_music=list(dict.fromkeys(item for _, item in shared_music_taste(me, target_profile))),
         liked_you_note=liked_note,
         liked_item_type=liked_item_type,
         liked_item_ref=liked_item_ref,
@@ -113,6 +72,7 @@ def _compute_feed(
     department: str | None = None,
     graduation_year: int | None = None,
     interest: str | None = None,
+    music: str | None = None,
     gender: str | None = None,
     min_age: int | None = None,
     max_age: int | None = None,
@@ -216,6 +176,10 @@ def _compute_feed(
             if interest.lower() not in p_interests:
                 continue
 
+        if music and not any(music.strip().casefold() in value.casefold()
+                             for entries in music_categories(p).values() for value in entries):
+            continue
+
         card = _to_card(
             my_profile,
             u,
@@ -237,6 +201,7 @@ def get_discovery_feed(
     graduation_year: int | None = Query(default=None),
     interest: str | None = Query(default=None),
     gender: str | None = Query(default=None),
+    music: str | None = Query(default=None, min_length=1, max_length=80),
     min_age: int | None = Query(default=None, ge=18, le=99),
     max_age: int | None = Query(default=None, ge=18, le=99),
     limit: int = Query(default=30, ge=1, le=50),
@@ -250,6 +215,7 @@ def get_discovery_feed(
         department=department,
         graduation_year=graduation_year,
         interest=interest,
+        music=music,
         gender=gender,
         min_age=min_age,
         max_age=max_age,
@@ -401,9 +367,11 @@ async def withdraw_like(
 
 def _validate_swipe(payload: SwipeRequest, profile: Profile) -> None:
     item_type, ref = payload.liked_item_type, payload.liked_item_ref
+    daily = shared_answer(profile, daily_window()[0]) if item_type == "daily_answer" else None
     valid = (
         (item_type in (None, "profile") and ref is None)
         or (item_type == "photo" and bool(ref) and any(photo["id"] == ref for photo in profile.photos_json or []))
+        or (item_type == "daily_answer" and payload.action == "like" and daily and ref == daily["date"])
         or (item_type == "prompt" and bool(ref) and any(prompt["question"] == ref for prompt in profile.prompts_json or []))
     )
     if not valid or (payload.action == "pass" and (payload.note or item_type)):
@@ -437,6 +405,9 @@ async def swipe_user(
         raise HTTPException(status_code=404, detail="Student not found.")
     if current_user.profile.is_paused and payload.action != "pass":
         raise HTTPException(status_code=403, detail="Resume Discovery before sending a like.")
+    if payload.liked_item_type == "daily_answer":
+        _engagement_profile(current_user)
+        _engagement_profile(target)
     _validate_swipe(payload, target.profile)
     weekly = None
     if payload.weekly_period is not None:
@@ -469,6 +440,10 @@ async def swipe_user(
         if weekly:
             db.commit()
         return SwipeResultOut(matched=False)
+    if payload.liked_item_type == "daily_answer":
+        if swipe and swipe.action in POSITIVE_ACTIONS:
+            raise HTTPException(status_code=409, detail="You already have an interaction with this student.")
+        check_rate_limit(db, f"daily-like:{current_user.id}", max_requests=30, commit=False)
     notify_note = payload.action == "super_note" and (not swipe or swipe.action != "super_note")
     if not swipe:
         swipe = Swipe(from_user_id=current_user.id, to_user_id=target.id)
@@ -491,7 +466,7 @@ async def swipe_user(
         notification = Notification(user_id=target.id, type="match", title="New campus note",
                                     body="Open Likes to see your latest interactions.", link="/likes")
     if notification:
-        db.add(notification)
+        notification = add_notification(db, notification)
     result = SwipeResultOut(matched=True, new_match=True, match_id=match.id, compatibility_score=score) if match else (
         SwipeResultOut(matched=False)
     )
@@ -526,9 +501,6 @@ def undo_last_pass(
                               bool(_positive_swipe(db, last_pass.to_user_id, current_user.id))):
         return None
     return _to_card(my_profile, target_user, target_user.profile)
-
-
-CAMPUS_TIME = timezone(timedelta(hours=5, minutes=30))
 
 
 def _week_window(now: datetime | None = None) -> tuple[date, datetime]:
@@ -584,45 +556,118 @@ def get_weekly_pick(
     return result
 
 
+def _engagement_profile(user: User) -> Profile:
+    if not (user.profile and user.profile.onboarding_completed and user.campus.is_active
+            and user.age_verified_18_plus and calculate_age(user.birth_date) >= 18):
+        raise HTTPException(status_code=403, detail="Complete your verified campus profile first.")
+    return user.profile
+
+
 @router.get("/daily-question")
 def get_daily_question(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    today_str = date.today().isoformat()
-    q_idx = date.today().toordinal() % len(DAILY_QUESTIONS)
-    profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    return {
-        "date": today_str,
-        "question": DAILY_QUESTIONS[q_idx],
-        "my_answer": profile.daily_answer_json if profile else None,
-    }
+    profile = _engagement_profile(current_user)
+    day, question, refresh = daily_window()
+    answers = []
+    if not profile.is_paused:
+        blocked = get_blocked_user_ids(db, current_user.id)
+        positive = set(db.scalars(db.query(Swipe.from_user_id).filter(
+            Swipe.to_user_id == current_user.id, Swipe.action.in_(POSITIVE_ACTIONS),
+        ).statement))
+        sent = {swipe.to_user_id: swipe for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id)}
+        matches = db.query(Match).filter(or_(Match.user1_id == current_user.id, Match.user2_id == current_user.id))
+        pairs = {match.user2_id if match.user1_id == current_user.id else match.user1_id: match for match in matches}
+        candidates = db.query(User).join(Profile).filter(
+            User.campus_id == current_user.campus_id, User.age_verified_18_plus.is_(True),
+            Profile.daily_answer_json["date"].as_string() == day,
+        ).order_by(User.id)
+        for student in candidates:
+            if not _available_profile(current_user, student, blocked, student.id in positive):
+                continue
+            answer = shared_answer(student.profile, day)
+            if not answer:
+                continue
+            match = pairs.get(student.id)
+            swipe = sent.get(student.id)
+            answers.append({
+                "user_id": student.id, "display_name": student.profile.display_name, "answer": answer["answer"],
+                "match_id": match.id if match and match.is_active else None,
+                "can_like": match is None and (swipe is None or swipe.action == "pass"),
+                "liked": bool(swipe and swipe.liked_item_type == "daily_answer" and swipe.liked_item_ref == day),
+            })
+            if len(answers) == 30:
+                break
+    own = profile.daily_answer_json
+    return {"date": day, "question": question, "next_refresh_at": refresh,
+            "my_answer": own if own and own.get("date") == day else None, "answers": answers}
 
 
 @router.post("/daily-question")
 def answer_daily_question(
-    answer: str = Body(..., embed=True, min_length=2, max_length=240),
+    answer: str = Body(..., min_length=2, max_length=240),
+    shared: bool = Body(False),
+    question_date: date | None = Body(None),
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    _start_interaction_write(db)
+    profile = _engagement_profile(current_user)
+    day, question, _ = daily_window()
+    if question_date is not None and question_date.isoformat() != day:
+        raise HTTPException(status_code=409, detail="The question has refreshed. Load today's question to answer it.")
+    answer = answer.strip()
     ok, err = check_text_safety(answer)
-    if not ok:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
-
-    today_str = date.today().isoformat()
-    q_idx = date.today().toordinal() % len(DAILY_QUESTIONS)
-    profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    profile.daily_answer_json = {
-        "question": DAILY_QUESTIONS[q_idx],
-        "answer": answer.strip(),
-        "date": today_str,
-    }
+    if not ok or len(answer) < 2:
+        raise HTTPException(status_code=400, detail=err or "Write at least two characters.")
+    if shared and profile.is_paused:
+        raise HTTPException(status_code=403, detail="Resume Discovery before sharing an answer.")
+    check_rate_limit(db, f"daily-answer:{current_user.id}", max_requests=12, commit=False)
+    profile.daily_answer_json = {"question": question, "answer": answer, "date": day, "shared": shared}
     db.commit()
     return profile.daily_answer_json
 
 
+@router.delete("/daily-question", status_code=204)
+def remove_daily_answer(
+    question_date: date,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> None:
+    _start_interaction_write(db)
+    profile = _engagement_profile(current_user)
+    if profile.daily_answer_json and profile.daily_answer_json.get("date") == question_date.isoformat():
+        profile.daily_answer_json = None
+        db.commit()
+
+
 @router.get("/date-ideas")
-def get_date_ideas(
-    _current_user: User = Depends(get_current_verified_user),
-) -> list[dict]:
-    return CAMPUS_DATE_IDEAS
+def get_date_ideas(current_user: User = Depends(get_current_verified_user)) -> list[dict]:
+    profile = _engagement_profile(current_user)
+    saved = (profile.personality_json or {}).get("_saved_date_ideas", [])
+    return [{**idea, "saved": idea["id"] in saved} for idea in campus_ideas(current_user.campus.slug)]
+
+
+@router.put("/date-ideas/{idea_id}/bookmark")
+def bookmark_date_idea(
+    idea_id: str,
+    saved: bool = Body(..., embed=True),
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _start_interaction_write(db)
+    profile = _engagement_profile(current_user)
+    if not any(idea["id"] == idea_id for idea in campus_ideas(current_user.campus.slug)):
+        raise HTTPException(status_code=404, detail="Campus idea unavailable.")
+    check_rate_limit(db, f"date-idea-bookmark:{current_user.id}", max_requests=30, commit=False)
+    metadata = dict(profile.personality_json or {})
+    bookmarks = set(metadata.get("_saved_date_ideas", []))
+    if saved:
+        bookmarks.add(idea_id)
+    else:
+        bookmarks.discard(idea_id)
+    metadata["_saved_date_ideas"] = sorted(bookmarks)
+    profile.personality_json = metadata
+    db.commit()
+    return {"saved": saved}

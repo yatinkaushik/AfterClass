@@ -24,7 +24,17 @@ Authorization controls future requests. Bytes already downloaded, old browser ca
 
 The private profile export covers account and profile fields. It does not include a full archive of messages, verification evidence or campus moderation records. Removing an account invalidates sessions and removes active dependent records and media access. File cleanup follows the database commit, so an OS error can leave bytes on disk without a live authorization record. Local database backups, email outbox entries, older notification text and information another student saved have separate retention. Verification records keep their decision and reason while the account exists, and evidence files are removed after review.
 
-Photo verification is a visual check of the submitted pose and current cover photo by a campus moderator. Delivery preferences for notifications are not available in the current backend. The inbox still supports marking notifications read.
+Photo verification is a visual check of the submitted pose and current cover photo by a campus moderator.
+
+## Campus engagement
+
+Daily Question uses a local bank and a midnight Asia/Kolkata rollover for the configured Indian campuses. Each account stores its latest answer. Today’s answer can be edited or removed, and earlier answers have no public archive. Shared answers are eligible for the usual profile interaction; a like stays in Likes after the answer itself expires. Local text checks and student reports support moderation.
+
+Date Ideas has a configurable SRM KTR catalogue. Other campuses show an empty catalogue until ideas are supplied. Budgets are broad suggestions. Chat sharing fills a draft for an authorized conversation and Hangout sharing prefills its existing form.
+
+In-app preferences govern new inbox entries for matches and notes, Secret Crush, messages, and Hangouts. Older entries stay in the inbox. The inbox displays its 40 most recent entries. Email and push delivery are outside this feature.
+
+Double Dates are deferred. The existing pair match and Hangout membership records cannot represent distinct, revocable consent from four participants or control when the pairs can see one another. A future implementation needs a dedicated consent and invitation lifecycle, participant-safe reporting and eligibility rechecks.
 
 
 ## Blind Match anonymity

@@ -1,0 +1,29 @@
+.engagement { display: grid; gap: 1rem; overflow-wrap: anywhere; }
+.engagement-feature, .engagement-card, .engagement-notices > li {
+  display: grid;
+  align-content: start;
+  gap: .65rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  border-radius: 1.35rem;
+}
+.engagement-feature h2 { font-size: clamp(1.3rem, 4vw, 2rem); font-weight: 800; letter-spacing: -.035em; margin-bottom: .3rem; }
+.engagement-card h2, .engagement-card h3, .engagement-section-title { font-size: 1.25rem; font-weight: 750; }
+.engagement-card p, .engagement-feature > p, .engagement-notices small { color: var(--ac-muted); }
+.engagement p.engagement-answer { color: var(--ac-text); white-space: pre-wrap; }
+.engagement-kicker, .engagement-place { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
+.engagement-kicker svg, .engagement-place svg { flex-shrink: 0; color: var(--ac-rose-ink); }
+.engagement-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.engagement-actions, .engagement-tools, .engagement-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.engagement-tools label { display: grid; gap: .2rem; }
+.engagement-tools select { min-height: 44px; border: 1px solid var(--ac-border); border-radius: .8rem; color: var(--ac-text); background: var(--ac-surface); padding: .4rem; }
+.engagement-check { display: flex !important; gap: .65rem; align-items: center; justify-content: flex-start; min-height: 44px; }
+.engagement-check input { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent-color: var(--ac-rose-ink); }
+.engagement-share, .engagement-inbox, .engagement-notices { display: grid; gap: .55rem; }
+.engagement-inbox > button { justify-self: start; }
+.engagement-notices .engagement-unread { border-color: var(--ac-rose-ink); }
+.engagement-popup .engagement-notices > li { padding: .65rem; border-radius: .8rem; }
+.engagement-popup .engagement-notices { font-size: .83rem; }
+.engagement-secondary a { min-height: 44px; display: inline-flex; align-items: center; color: var(--ac-rose-ink); font-weight: 650; }
+@media (min-width: 680px) { .engagement-grid, .engagement-preferences { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); } }

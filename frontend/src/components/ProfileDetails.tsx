@@ -25,7 +25,7 @@ export function ProfileDetails({ card, children, showCompatibility = true }: {
       <p className="like-meta">{[card.pronouns, card.campus_name, card.department, card.degree_level, card.graduation_year].filter(Boolean).join(" · ")}</p>
       <p className="like-meta">Looking for <strong>{intentLabels[card.intent]?.toLowerCase() ?? "connections"}</strong></p>
       {card.bio && <section><h3>About</h3><p>{card.bio}</p></section>}
-      {showCompatibility && <section><h3>What you have in common</h3>
+      {showCompatibility && card.compatibility_reasons.length > 0 && <section><h3>What you have in common</h3>
         <ul className="like-reasons">{card.compatibility_reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         {!!card.shared_interests?.length && <div className="like-tags" aria-label="Shared interests">
           {card.shared_interests.map((interest) => <span key={interest}>{interest}</span>)}
@@ -39,6 +39,7 @@ export function ProfileDetails({ card, children, showCompatibility = true }: {
       </section>)}
       {card.music_taste && (card.music_taste.anthem || card.music_taste.artists.length > 0 || card.music_taste.genres.length > 0) &&
         <section><h3>Music</h3><p>{[card.music_taste.anthem, ...card.music_taste.artists, ...card.music_taste.genres].filter(Boolean).join(" · ")}</p></section>}
+      {card.daily_answer && <section className="like-prompt"><h3>{card.daily_answer.question}</h3><p>{card.daily_answer.answer}</p></section>}
       {children}
     </>
   );

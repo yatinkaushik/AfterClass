@@ -12,7 +12,7 @@ from app.moderation.guardrails import check_text_safety
 from app.schemas import ActivityCreate, ActivityOut, ActivityParticipantOut, JoinActivityRequest, ReportDetails
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
-from app.services.notifications import push_notification
+from app.services.notifications import add_notification, push_notification
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids
 
 router = APIRouter(prefix="/activities", tags=["activities"])
@@ -201,7 +201,7 @@ async def join_activity(activity_id: int, payload: JoinActivityRequest, current_
     if first_join:
         notification = Notification(user_id=activity.creator_id, type="activity", title="Someone joined your hangout",
                                     body="Open Hangouts to see your group.", link="/activities")
-        db.add(notification)
+        notification = add_notification(db, notification)
     db.commit()
     if notification:
         await push_notification(notification)
