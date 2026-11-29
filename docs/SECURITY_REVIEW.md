@@ -19,10 +19,12 @@
 ## 2. Dependency Vulnerability Check
 
 - **Frontend (`npm audit --omit=dev`)**:
-  - **1 high-severity advisory**: `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5` — memory exhaustion on oversized constrained collections).
-  - *Assessment*: AfterClass uses `zod@3.24.2` for client-side form schemas only (server-side validation uses Pydantic). Upgrading to `zod@4.6.7` is a breaking major version change (`--force`).
-  - *Recommendation*: Plan `zod` v4 migration with `@hookform/resolvers` in Phase 4, or keep arrays/collections bounded on all client forms (already bounded).
+  - Upgraded `zod` from `3.25.76` to `zod@4.x` (`GHSA-mrhx-c7xc-m3w5` resolved) and updated `LandingAuthDialog.tsx` `useForm` generic types (`z.input` / `z.output`).
+  - `npm audit --omit=dev` now reports **0 vulnerabilities**.
 - **Backend**: `pip-audit` / `bandit` are not installed in the offline `.venv`; core security packages (`fastapi 0.165.0`, `PyJWT 2.15.1`, `argon2-cffi 25.1.0`, `pillow 13.0.0`, `SQLAlchemy 2.1.9`) are pinned in `backend/requirements.txt` and should be scanned in CI with internet access before public launch.
+- **Phase 4A Security Closures**:
+  - Added `BetaInvite` table (`f1b2c3d4e5f6`) with SQLite `BEGIN IMMEDIATE` serialization so concurrent registrations cannot reuse single-use/capped invite codes or exceed `BETA_MAX_USERS`.
+  - Verified cross-origin `POST/PUT/PATCH/DELETE` cookie-only requests fail (`401`/`403`), cross-origin `/logout` fails (`403`), and untrusted `X-Forwarded-Proto: https` cannot bypass `HTTPS_ONLY` when `ALLOW_PROXY_HEADERS=False`.
 
 ## 3. Verification Evidence
 

@@ -79,7 +79,7 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
   const loginForm = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" },
   });
-  const registration = useForm<z.infer<typeof registerSchema>>({
+  const registration = useForm<z.input<typeof registerSchema>, unknown, z.output<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
     defaultValues: { campus_slug: "srm-ktr", age_confirmed_18_plus: false, gender: "prefer_not_to_say" },
   });

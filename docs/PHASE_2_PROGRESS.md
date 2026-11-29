@@ -212,3 +212,10 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Added closed-beta controls (`REGISTRATION_ENABLED`, `MAINTENANCE_MODE`, `BETA_INVITE_ONLY`, `BETA_MAX_USERS`, `ALLOWED_CAMPUS_DOMAINS`), campus-isolated moderator actions, expanded report categories, SQLite `PRAGMA busy_timeout=5000`, single-worker beta enforcement (`WEB_CONCURRENCY=1`), and configurable retention cleanup (`POST /api/v1/admin/retention/cleanup`).
 - Prepared `.env.production.example`, `backend/Dockerfile`, `frontend/Dockerfile`, `deploy/nginx.conf`, `deploy/docker-compose.prod.yml`, draft policy documents, and Phase 3 operational/security runbooks.
 - Verified with **41/41** backend pytest tests (including 8 new Phase 3 security tests), **2/2** Vitest tests, **32/32** parallel Playwright tests, TypeScript/production build, fresh Alembic upgrade (`e8cc2a81be92`), and an 8-thread isolated beta load benchmark (0 errors).
+
+## Phase 4A security closure and zero-cost deployment preparation
+
+- Upgraded `zod` to `4.x` (`npm audit --omit=dev`: **0 vulnerabilities**) and updated `LandingAuthDialog.tsx` form resolver types (`z.input` / `z.output`).
+- Added `BetaInvite` table (`f1b2c3d4e5f6`) with SQLite `BEGIN IMMEDIATE` serialization for atomic single/multi-use invite redemption and concurrent `BETA_MAX_USERS` enforcement, plus admin invite endpoints (`GET/POST /api/v1/admin/beta-invites`).
+- Added clean production initialization (`backend/app/scripts/init_prod.py`), consistent backup/restore scripts (`scripts/backup.ps1`, `scripts/restore.ps1`, `deploy/backup.sh`, `deploy/deploy.sh`), and `docs/ZERO_COST_HOSTING.md` (OCI Always Free + Brevo SMTP + Let's Encrypt).
+- Verified cross-origin CSRF/proxy spoofing protections, atomic concurrent invite redemption, clean production staging flow with mocked SMTP, backup/restore into isolated storage, and full backend/frontend/Playwright test suites.

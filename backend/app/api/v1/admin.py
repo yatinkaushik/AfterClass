@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import secrets
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -6,6 +7,7 @@ from app.core.database import get_db
 from app.models import (
     Activity,
     AdminAuditLog,
+    BetaInvite,
     Campus,
     Match,
     PhotoVerificationRequest,
@@ -289,6 +291,40 @@ def admin_retention_cleanup(
     db.add(AdminAuditLog(admin_id=admin.id, action="retention_cleanup", target_type="system", target_id=admin.campus_id, details=str(counts)))
     db.commit()
     return counts
+
+
+@router.get("/beta-invites")
+def list_beta_invites(
+    _admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    invites = db.query(BetaInvite).order_by(BetaInvite.id.desc()).limit(100).all()
+    return [
+        {
+            "id": inv.id,
+            "code": inv.code,
+            "max_uses": inv.max_uses,
+            "used_count": inv.used_count,
+            "is_active": inv.is_active,
+            "created_at": inv.created_at.isoformat(),
+        }
+        for inv in invites
+    ]
+
+
+@router.post("/beta-invites", status_code=status.HTTP_201_CREATED)
+def create_beta_invite(
+    max_uses: int = Body(1, embed=True, ge=1, le=500),
+    admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    code = f"AC-{secrets.token_urlsafe(9).upper()}"
+    invite = BetaInvite(code=code, max_uses=max_uses, used_count=0, is_active=True)
+    db.add(invite)
+    db.flush()
+    db.add(AdminAuditLog(admin_id=admin.id, action="create_beta_invite", target_type="beta_invite", target_id=invite.id, details=f"max_uses={max_uses}"))
+    db.commit()
+    return {"id": invite.id, "code": invite.code, "max_uses": invite.max_uses, "used_count": 0}
 
 
 @router.get("/audit-logs")

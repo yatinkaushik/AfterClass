@@ -81,8 +81,25 @@ class Settings(BaseSettings):
         return [h.strip() for h in self.TRUSTED_HOSTS.split(",") if h.strip()]
 
     @property
+    def beta_invite_codes_map(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for item in self.BETA_INVITE_CODES.split(","):
+            raw = item.strip()
+            if not raw:
+                continue
+            if ":" in raw:
+                code_part, _, limit_part = raw.rpartition(":")
+                try:
+                    out[code_part.strip()] = max(1, int(limit_part.strip()))
+                    continue
+                except ValueError:
+                    pass
+            out[raw] = 1
+        return out
+
+    @property
     def beta_invite_codes_set(self) -> set[str]:
-        return {c.strip() for c in self.BETA_INVITE_CODES.split(",") if c.strip()}
+        return set(self.beta_invite_codes_map.keys())
 
     @property
     def allowed_campus_domains_set(self) -> set[str]:

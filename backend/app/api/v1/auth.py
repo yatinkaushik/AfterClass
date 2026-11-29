@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.matches import _get_user_match
 from app.core.config import settings
 from app.core.database import get_db
-from app.models import Campus, Profile, RevokedSession, User, VerificationToken
+from app.models import BetaInvite, Campus, Profile, RevokedSession, User, VerificationToken
 from app.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -153,24 +153,6 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
             detail="Registration is currently closed.",
         )
 
-    if settings.BETA_INVITE_ONLY:
-        submitted = (payload.invite_code or "").strip()
-        if not submitted or not any(
-            secrets.compare_digest(submitted, allowed) for allowed in settings.beta_invite_codes_set
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="A valid closed-beta invitation code is required.",
-            )
-
-    if settings.BETA_MAX_USERS > 0:
-        current_count = db.query(User).filter(User.is_active.is_(True), User.is_admin.is_(False)).count()
-        if current_count >= settings.BETA_MAX_USERS:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Closed beta capacity has been reached.",
-            )
-
     if not payload.age_confirmed_18_plus:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -202,10 +184,64 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
             detail="This institutional email domain is not enabled for the current beta.",
         )
 
+    # Serialize closed-beta capacity & invite redemption atomically
+    if (settings.BETA_INVITE_ONLY or settings.BETA_MAX_USERS > 0) and db.get_bind().dialect.name == "sqlite":
+        db.commit()
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+    if settings.BETA_MAX_USERS > 0:
+        current_count = db.query(User).filter(User.is_active.is_(True), User.is_admin.is_(False)).count()
+        if current_count >= settings.BETA_MAX_USERS:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Closed beta capacity has been reached.",
+            )
+
+    if settings.BETA_INVITE_ONLY:
+        submitted = (payload.invite_code or "").strip()
+        if not submitted:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="A valid closed-beta invitation code is required.",
+            )
+        invite = db.query(BetaInvite).filter(BetaInvite.code == submitted).first()
+        if invite is None:
+            env_map = settings.beta_invite_codes_map
+            matched_code = next(
+                (allowed for allowed in env_map if secrets.compare_digest(submitted, allowed)),
+                None,
+            )
+            if matched_code is not None:
+                invite = BetaInvite(code=matched_code, max_uses=env_map[matched_code], used_count=0, is_active=True)
+                db.add(invite)
+                db.flush()
+        now_utc = datetime.now(timezone.utc)
+        exp = (
+            invite.expires_at.replace(tzinfo=timezone.utc)
+            if invite and invite.expires_at and invite.expires_at.tzinfo is None
+            else (invite.expires_at if invite else None)
+        )
+        if (
+            not invite
+            or not invite.is_active
+            or (exp is not None and exp < now_utc)
+            or invite.used_count >= invite.max_uses
+        ):
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid, expired, or exhausted beta invitation code.",
+            )
+        invite.used_count += 1
+
     if db.query(User).filter(User.email == payload.email).first():
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
     if db.query(Profile).filter(Profile.handle == payload.handle).first():
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This campus handle is already taken.")
 
     user = User(

@@ -26,20 +26,23 @@ docker compose -f deploy/docker-compose.prod.yml up -d --build
 # 2. Run Alembic migrations against the persistent database
 docker compose -f deploy/docker-compose.prod.yml exec backend alembic upgrade head
 
-# 3. Verify health and database readiness
+# 3. Initialize clean campus & initial administrator (no demo users)
+docker compose -f deploy/docker-compose.prod.yml exec backend \
+  python -m app.scripts.init_prod --campus-slug srm-ktr --admin-email admin@srmist.edu.in
+
+# 4. Verify health and database readiness
 curl -fsS https://your-domain/health
 curl -fsS https://your-domain/ready
 ```
 
+Alternatively, use `bash deploy/deploy.sh deploy` on the Linux host.
+
 ## 4. Backup & Restore (SQLite)
 
-- **Backup** (safe while running in WAL mode using SQLite `.backup` API):
-  ```bash
-  docker compose -f deploy/docker-compose.prod.yml exec backend \
-    python -c "import sqlite3; src=sqlite3.connect('/app/storage/afterclass.db'); dst=sqlite3.connect('/app/storage/backup.db'); src.backup(dst); dst.close(); src.close()"
-  ```
-  Also back up `/app/storage/uploads/` alongside the database snapshot.
-- **Restore**: Stop `backend`, replace `/app/storage/afterclass.db` (and remove stale `-wal`/`-shm` files from the old DB), restore `/app/storage/uploads/`, and restart `backend`.
+- **Windows Local**: `.\scripts\backup.ps1` and `.\scripts\restore.ps1 -BackupDir <dir> [-TargetStorageDir <dir>] [-Force]`
+- **Linux / Container Host**: `bash deploy/backup.sh /app/storage /var/backups/afterclass`
+- **Backup Frequency & Retention**: Recommended daily automated backups before any migration/deploy, retaining 14 days on encrypted host storage (never committed to Git).
+- **Restore**: Stop `backend`, replace `/app/storage/afterclass.db` (removing stale `-wal`/`-shm` files), restore `/app/storage/uploads/`, verify `PRAGMA integrity_check`, and restart `backend`.
 
 ## 5. Emergency Controls & Rollback
 
