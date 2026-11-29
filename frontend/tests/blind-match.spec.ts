@@ -1,4 +1,4 @@
-﻿import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/afterclass";
 
 const shots = "playwright-report/phase-2h";
 
@@ -18,9 +18,28 @@ test("Blind Match queues independently, stays anonymous, and preserves chat afte
   await page.getByRole("button", { name: "Opt in", exact: true }).click();
   await page.getByRole("button", { name: "Find a Blind Match" }).click();
   await expect(page.getByRole("heading", { name: "Looking for a partner" })).toBeVisible();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/blind-match/queue", async (route) => {
+    try {
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  }, { times: 1 });
   await page.getByRole("button", { name: "Stop looking" }).click();
-  await page.getByRole("button", { name: "Opt out" }).click();
-  await page.getByRole("button", { name: "Turn off Blind Match", exact: true }).click();
+  const confirmation = page.getByRole("button", { name: "Turn off Blind Match", exact: true });
+  try {
+    await page.getByRole("button", { name: "Opt out" }).click();
+    await expect(confirmation).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByText("Find someone new", { exact: true })).toBeVisible();
+  await expect(confirmation).toBeEnabled();
+  await confirmation.click();
   await page.getByRole("button", { name: "Opt in", exact: true }).click();
   await page.getByRole("button", { name: "Find a Blind Match" }).click();
   await expect(page.getByRole("heading", { name: "Looking for a partner" })).toBeVisible();

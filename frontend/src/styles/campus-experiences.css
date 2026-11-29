@@ -9,7 +9,7 @@
 .hangout-views button { background: transparent; border-color: transparent; color: var(--ac-muted); }
 .hangout-views button[aria-pressed="true"] { background: var(--ac-surface); border-color: var(--ac-border); color: var(--ac-text); }
 .campus-category, .campus-form label { display: grid; gap: .3rem; font-size: .85rem; font-weight: 700; min-width: 0; }
-.campus-category select, .campus-form :is(input, textarea, select) {
+.campus-category select, .campus-form :is(input:not([type="checkbox"], [type="radio"]), textarea, select) {
   min-height: 44px; width: 100%; min-width: 0; font-size: 1rem; padding: .45rem .65rem; border-radius: .85rem;
   border: 1px solid var(--ac-border); background: var(--ac-surface-2); color: var(--ac-text);
 }

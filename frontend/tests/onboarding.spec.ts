@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 const titles = [
   "Welcome, Casey Student.",
@@ -130,7 +130,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     const secondPhoto = await images.last().getAttribute("src");
     await page.getByRole("button", { name: "Move photo 2 earlier" }).click();
     await expect(images.first()).toHaveAttribute("src", secondPhoto!);
-    await page.screenshot({ path: "../docs/screenshots/phase-2/onboarding-390x844-photos-dark.png", fullPage: true, animations: "disabled" });
+    await page.screenshot({ path: "playwright-report/phase-2l/onboarding-390x844-photos-dark.png", fullPage: true, animations: "disabled" });
     await page.reload();
     await expectStep(page, 4);
     await expect(images.first()).toHaveAttribute("src", secondPhoto!);
@@ -147,10 +147,10 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await expect(preview.getByRole("heading")).toHaveText(/^Casey A\., \d+/);
     await expect(preview).not.toContainText(/Design|2027/);
     await expect(page.getByRole("progressbar", { name: "Profile completeness" })).toHaveAttribute("value", "50");
-    await page.screenshot({ path: "../docs/screenshots/phase-2/onboarding-390x844-preview-dark.png", fullPage: true, animations: "disabled" });
+    await page.screenshot({ path: "playwright-report/phase-2l/onboarding-390x844-preview-dark.png", fullPage: true, animations: "disabled" });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Switch to light theme" }).click();
-    await page.screenshot({ path: "../docs/screenshots/phase-2/onboarding-1440x900-preview-light.png", fullPage: true, animations: "disabled" });
+    await page.screenshot({ path: "playwright-report/phase-2l/onboarding-1440x900-preview-light.png", fullPage: true, animations: "disabled" });
     await page.getByRole("button", { name: "Edit privacy" }).click();
     await expectStep(page, 6);
     await advance(page, 7);
@@ -177,6 +177,16 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await login.getByLabel("Password", { exact: true }).fill(account.password);
     await login.getByRole("button", { name: "Sign in to AfterClass" }).click();
     await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+
+    await page.goto("/profile?section=privacy");
+    const exported = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download profile data" }).click();
+    expect((await exported).suggestedFilename()).toBe("afterclass-profile-export.json");
+    await page.getByRole("button", { name: "Delete account", exact: true }).click();
+    await page.getByRole("dialog", { name: "Delete your account?" })
+      .getByRole("button", { name: "Permanently delete account" }).click();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    expect(await observerFeed()).not.toEqual(expect.arrayContaining([expect.objectContaining({ handle: account.handle })]));
   } finally {
     await observer.close();
   }
@@ -188,7 +198,7 @@ test("welcome uses both themes at every target viewport and respects reduced mot
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await registerStudent(page);
-  for (const [width, height] of [[360, 800], [390, 844], [430, 932], [1440, 900]]) {
+  for (const [width, height] of [[360, 800], [390, 844], [430, 932], [768, 1024], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     for (const theme of ["dark", "light"]) {
       if (theme === "light") await page.getByRole("button", { name: "Switch to light theme" }).click();
@@ -196,7 +206,7 @@ test("welcome uses both themes at every target viewport and respects reduced mot
       await expect(page.locator(".onboarding-step")).toHaveCSS("animation-name", "none");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeInViewport({ ratio: 1 });
-      await page.screenshot({ path: `../docs/screenshots/phase-2/onboarding-${width}x${height}-${theme}.png`, animations: "disabled" });
+      await page.screenshot({ path: `playwright-report/phase-2l/onboarding-${width}x${height}-${theme}.png`, animations: "disabled" });
     }
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
   }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 test.use({ actionTimeout: 8000 });
 const sizes = [[360, 800], [390, 844], [430, 932], [1440, 900]];

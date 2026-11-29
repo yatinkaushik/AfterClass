@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,7 +16,8 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { NotificationList } from "@/pages/NotificationsPage";
+import { NotificationList } from "@/components/NotificationList";
+import "@/styles/likes.css";
 import { BrandMark } from "@/components/BrandMark";
 import { useRealtimeSocket } from "@/hooks/useWebSocket";
 import { useAuthStore } from "@/stores/authStore";
@@ -31,6 +32,7 @@ export function AppLayout() {
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const logout = useAuthStore((s) => s.logout);
   const [showNotifs, setShowNotifs] = useState(false);
+  const notificationTrigger = useRef<HTMLButtonElement>(null);
 
   const { data: profile } = useQuery({
     queryKey: ["me"],
@@ -138,12 +140,18 @@ export function AppLayout() {
             )}
           </div>
 
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex items-center gap-2" onKeyDown={(event) => {
+            if (event.key === "Escape" && showNotifs) {
+              event.preventDefault();
+              setShowNotifs(false);
+              notificationTrigger.current?.focus();
+            }
+          }}>
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-              className="ac-control grid size-9 place-items-center rounded-xl"
+              className="ac-control grid size-11 place-items-center rounded-xl"
             >
               <ThemeIcon className="size-4" />
             </button>
@@ -153,8 +161,9 @@ export function AppLayout() {
               </NavLink>
             )}
             <button
+              ref={notificationTrigger}
               onClick={() => setShowNotifs((v) => !v)}
-              className="ac-control relative grid size-9 place-items-center rounded-xl"
+              className="ac-control relative grid size-11 place-items-center rounded-xl"
               aria-label="Notifications"
               aria-expanded={showNotifs}
             >

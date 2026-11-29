@@ -133,11 +133,11 @@ export function BlindMatchPage() {
     if (session?.status !== "active") setPanel((current) => current === "disable" ? current : undefined);
   }, [session?.status, session?.id]);
   const mutation = useMutation({
-    mutationFn: ({ path, method, body }: { path: string; method: string; body?: object }) =>
+    mutationFn: ({ path, method, body }: { path: string; method: string; body?: object; originPanel: typeof panel }) =>
       apiFetch(`${api}${path}`, { method, body: body ? JSON.stringify(body) : undefined }),
     onMutate: () => setFeedback(""),
-    onSuccess: async (_response, { path }) => {
-      setPanel(undefined);
+    onSuccess: async (_response, { path, originPanel }) => {
+      if (originPanel) setPanel((current) => current === originPanel ? undefined : current);
       if (path.endsWith("/report")) setFeedback("Report sent to campus moderation.");
       if (path.endsWith("/leave") || path.endsWith("/block")) setFeedback("Your anonymous conversation has ended.");
       for (const key of ["blind-match", "matches", "likes", "discovery", "me"]) {
@@ -145,9 +145,9 @@ export function BlindMatchPage() {
       }
     },
   });
-  const act = (path: string, method = "POST", body?: object) => mutation.mutate({ path, method, body });
+  const act = (path: string, method = "POST", body?: object) => mutation.mutate({ path, method, body, originPanel: panel });
   function open(next: typeof panel) {
-    mutation.reset();
+    if (!mutation.isPending) mutation.reset();
     setFeedback("");
     setPanel(next);
   }

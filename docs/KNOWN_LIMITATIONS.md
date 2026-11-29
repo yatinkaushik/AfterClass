@@ -3,7 +3,7 @@
 1. **Local Email Outbox**: Verification emails are written to `storage/email_outbox/*.json` instead of being sent over external SMTP, enabling 100% offline localhost usage.
 2. **Single-Process WebSocket Registry**: `ConnectionManager` stores active WebSocket connections in-memory. Scaling to multiple backend workers later would use Redis Pub/Sub.
 3. **Local Filesystem Media**: Uploaded photos are stored in `storage/uploads/`. Multi-node deployment would swap `LocalImageService` for S3/R2.
-4. **PostgreSQL**: SQLite (WAL mode) is used by default because PostgreSQL is not installed locally; SQLAlchemy 2.x + Alembic are configured for seamless PostgreSQL migration.
+4. **Database coverage**. The release candidate was verified on SQLite in WAL mode. PostgreSQL uses the same SQLAlchemy and Alembic setup, but needs its own verification. Protected media currently relies on SQLite JSON functions for ownership lookup.
 
 
 ## WebSocket sessions
@@ -43,4 +43,10 @@ Blind Match withholds partner identities, account IDs, profile links and media U
 
 ## Browser test isolation
 
-The full Playwright baseline runs with one worker against an isolated SQLite database. Parallel execution has produced an intermittent Blind Match timing failure around leaving the queue and opening the opt-out confirmation. Phase 2L should reproduce and isolate the timing dependency.
+Phase 2L reproduced the Blind Match opt-out dialog race on an isolated database with one browser. A previous queue request’s completion closed a dialog opened afterward. The app now closes only the dialog associated with the completed action, and a regression holds the earlier response until the opt-out prompt is open. Serial and parallel Playwright runs give each worker its own SQLite database, upload and outbox paths, signing key and origin. Tests with network mocks block service workers. A separate PWA test verifies the worker with private media and API traffic.
+
+## Release coverage
+
+The browser checks use installed Chromium with simulated viewport sizes. Real phone keyboards and safe areas, native installation UI, Firefox, WebKit and broader screen reader testing remain release follow-ups. The service worker precaches only the public offline page, manifest and icon. Private routes and their assets require the network. Layout checks and accessibility spot checks are recorded in the [local release candidate handover](LOCAL_RELEASE_CANDIDATE.md).
+
+Database performance checks use local fixtures. Discovery and Weekly Pick still evaluate campus candidates in application code, Likes and Hangouts lists may grow with account activity, and protected photo lookups inspect stored JSON references. Validate real workloads before selecting new indexes, pagination or storage changes.

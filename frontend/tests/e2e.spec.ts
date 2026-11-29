@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures/afterclass";
 
 test("full campus user journey with zero console errors", async ({
   page,

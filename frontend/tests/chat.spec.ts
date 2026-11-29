@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 const photos = "test-results/phase-2g";
 const peer = "Meera Nair";

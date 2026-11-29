@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -81,7 +81,12 @@ def get_current_user(
     if credentials is None or not credentials.credentials:
         raise HTTPException(status_code=401, detail="Authentication required")
     user = authenticate_access_token(credentials.credentials, db)
-    user.last_active_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    last_active = user.last_active_at
+    if last_active.tzinfo is None:
+        last_active = last_active.replace(tzinfo=timezone.utc)
+    if now - last_active >= timedelta(minutes=5):
+        user.last_active_at = now
     db.commit()
     return user
 

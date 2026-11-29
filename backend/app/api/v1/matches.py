@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, func, or_
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.models import Match, Message, Notification, Profile, Swipe, User
@@ -30,11 +30,15 @@ def _get_user_match(db: Session, match_id: int, user_id: int) -> Match:
 
 
 def _conversation_profile(db: Session, viewer: User, other_id: int, blocked: set[int]) -> Profile | None:
-    if other_id in blocked or not viewer.profile or not viewer.profile.onboarding_completed:
+    if other_id in blocked:
         return None
-    other = db.get(User, other_id)
+    return _eligible_chat_profile(viewer, db.get(User, other_id))
+
+
+def _eligible_chat_profile(viewer: User, other: User | None) -> Profile | None:
     if (
-        other and other.campus_id == viewer.campus_id and other.is_active and other.is_verified
+        viewer.profile and viewer.profile.onboarding_completed
+        and other and other.campus_id == viewer.campus_id and other.is_active and other.is_verified
         and not other.is_suspended and calculate_age(other.birth_date) >= 18
         and other.profile and other.profile.onboarding_completed
     ):
@@ -59,23 +63,40 @@ def list_matches(
     blocked = get_blocked_user_ids(db, current_user.id)
     matches = db.query(Match).filter(
         Match.is_active.is_(True), or_(Match.user1_id == current_user.id, Match.user2_id == current_user.id),
-    ).order_by(Match.created_at.desc(), Match.id.desc())
+    ).order_by(Match.created_at.desc(), Match.id.desc()).all()
+    partner_ids = {_partner(match, current_user.id) for match in matches} - blocked
+    if not partner_ids:
+        return []
+    partners = db.query(User).options(selectinload(User.profile)).filter(User.id.in_(partner_ids)).all()
+    eligible = {partner.id: profile for partner in partners if (profile := _eligible_chat_profile(current_user, partner))}
+    available = [(match, eligible[_partner(match, current_user.id)]) for match in matches
+                 if _partner(match, current_user.id) in eligible]
+    if not available:
+        return []
+
+    activity = db.query(
+        Message.match_id.label("match_id"), func.max(Message.id).label("last_id"),
+        func.sum(case((and_(Message.sender_id != current_user.id, Message.is_read.is_(False)), 1), else_=0)).label("unread"),
+    ).filter(Message.match_id.in_([match.id for match, _ in available])).group_by(Message.match_id).subquery()
+    summaries = {
+        match_id: (message, unread) for match_id, message, unread in
+        db.query(activity.c.match_id, Message, activity.c.unread).join(Message, Message.id == activity.c.last_id)
+    }
+    incognito = {profile.user_id for _, profile in available if profile.is_incognito and not profile.is_paused}
+    visible_incognito = set()
+    if incognito and not current_user.profile.is_paused:
+        visible_incognito = {sender for (sender,) in db.query(Swipe.from_user_id).filter(
+            Swipe.from_user_id.in_(incognito), Swipe.to_user_id == current_user.id,
+            Swipe.action.in_(("like", "super_note")),
+        )}
     result = []
-    for match in matches:
-        other = _conversation_profile(db, current_user, _partner(match, current_user.id), blocked)
-        if not other:
-            continue
-        messages = db.query(Message).filter(Message.match_id == match.id)
-        last = messages.order_by(Message.id.desc()).first()
-        unread = messages.filter(Message.sender_id != current_user.id, Message.is_read.is_(False)).count()
-        mine = {value.strip().casefold() for value in current_user.profile.interests_json or []}
+    mine = {value.strip().casefold() for value in current_user.profile.interests_json or []}
+    for match, other in available:
+        last, unread = summaries.get(match.id, (None, 0))
         shared = [value for value in other.interests_json or [] if value.strip().casefold() in mine and value.strip()]
         music = []
         if not current_user.profile.is_paused and not other.is_paused and (
-            not other.is_incognito or db.query(Swipe.id).filter(
-                Swipe.from_user_id == other.user_id, Swipe.to_user_id == current_user.id,
-                Swipe.action.in_(("like", "super_note")),
-            ).first()
+            not other.is_incognito or other.user_id in visible_incognito
         ):
             music = list(dict.fromkeys(item for _, item in shared_music_taste(current_user.profile, other)))
         result.append(MatchOut(

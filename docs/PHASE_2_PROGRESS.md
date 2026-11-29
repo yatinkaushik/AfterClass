@@ -27,9 +27,9 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
 - [x] Phase 13: Campus Hangouts Refinement (campus-local dates, categories, capacity, host controls)
 - [x] Phase 14: Daily Question, Music Taste, Date Ideas
-- [ ] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
-- [ ] Phase 18-20: Security Audit, Full Test Suite, Desktop+Mobile Screenshots (`docs/screenshots/phase-2/`)
-- [ ] Phase 21: Final Documentation & Delivery
+- [x] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
+- [x] Phase 18-20: Security Audit, Full Test Suite, Desktop+Mobile Screenshots (`docs/screenshots/phase-2/`)
+- [x] Phase 21: Final Documentation & Delivery
 
 
 ## Phase 2B delivery and verification
@@ -192,3 +192,15 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Backend passed **32/32**, Vitest **2/2**, serial Chromium Playwright **30/30**, and the production build passed with its existing bundle size warning. Verification used isolated SQLite data and included sending a date idea in an authorized chat. Chromium checked both themes at **360x800, 390x844, 430x932 and 1440x900**. Representative captures include [mobile Daily Question](../frontend/playwright-report/phase-2k/daily-390x844-dark.png), [desktop Date Ideas](../frontend/playwright-report/phase-2k/ideas-1440x900-light.png) and [mobile Notifications](../frontend/playwright-report/phase-2k/notifications-390x844-light.png). The normal local app opened all three pages after restart.
 
 **Next task is Phase 2L**, including investigation of the recorded parallel Blind Match timing issue.
+
+## Phase 2L local release candidate
+
+- Audited signup through the local outbox, recovery, onboarding, signed-in product screens and account closure. Browser verification includes exporting and deleting a newly registered fictional account. Profile privacy tabs now keep their state in the URL, and back navigation restored the same scroll position in the mobile check. Notification preview closes with Escape and returns focus. Header controls and toast dismissal use 44 px targets. The Daily Question checkbox keeps its own width after route styles load.
+- Reproduced the Phase 2K Blind Match race using one browser and isolated data. Completion of the queue cancellation dismissed the newer opt-out dialog. The handler now dismisses only its initiating dialog. A controlled Playwright response proves the opt-out remains open. Browser workers use separate loopback servers, databases, media, outboxes and signing keys. The dedicated PWA spec enables its service worker while network-mocked tests run without one.
+- Split frontend routes and loaded signed-in Discovery modules in parallel with the profile check. Replaced the global toast animation dependency with CSS that respects reduced motion. The landing’s JavaScript fell from **696.9 to 425.6 kB** and gzip from **211.3 to 131.9 kB**. The build passes Vite’s unchanged chunk limit. Local Chromium timings and major chunks are in the [release handover](LOCAL_RELEASE_CANDIDATE.md).
+- Batched match list summaries and throttled repeated activity timestamp writes. Auth, chat history and protected media keep their existing access checks. No schema changes were required. The isolated database reached Alembic head and passed integrity and foreign key checks. The existing schema and records matched across the normal localhost restart.
+- The service worker clears the previous shell cache. It precaches only the public offline page, manifest and icon. Chromium verified installability checks, offline feedback, reconnection and private media exclusion. Real devices and additional browser engines remain follow-ups.
+- Final checks passed on isolated data. Backend **33/33**, Vitest **2/2**, serial Chromium **32/32**, four-worker Chromium **32/32**, TypeScript and production build. Both themes passed the five viewport sizes. [Mobile QA captures](../frontend/playwright-report/phase-2l/qa-mobile.png) · [Desktop QA captures](../frontend/playwright-report/phase-2l/qa-desktop.png).
+- Relevant files include the app route shell, Blind Match, Profile and notification controls, shared form and toast styles, PWA files, match and auth backend paths, Playwright fixtures and release specs, the test runner and documentation.
+
+**Next task is Phase 3**, starting with the production security and readiness review described in the [local release candidate handover](LOCAL_RELEASE_CANDIDATE.md).

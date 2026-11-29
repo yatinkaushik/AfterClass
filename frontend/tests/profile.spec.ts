@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 const shots = "playwright-report/phase-2j";
 const sizes = [[360, 800], [390, 844], [430, 932], [1440, 900]];

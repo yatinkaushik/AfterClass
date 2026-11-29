@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 async function openLikes(page: Page) {
   await page.goto("/");

@@ -1,27 +1,79 @@
-import { useEffect, useMemo } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Component, lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactNode } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { ToastHost } from "@/components/ToastHost";
-import { AppLayout } from "@/layouts/AppLayout";
-import { DailyQuestionPage, DateIdeasPage } from "@/pages/EngagementPages";
-import { NotificationsPage } from "@/pages/NotificationsPage";
-import { ActivitiesPage } from "@/pages/ActivitiesPage";
-import { AdminPage } from "@/pages/AdminPage";
-import { BlindMatchPage } from "@/pages/BlindMatchPage";
-import { ChatPage } from "@/pages/ChatPage";
-import { DiscoverPage } from "@/pages/DiscoverPage";
 import { LandingAuthPage } from "@/pages/LandingAuthPage";
-import { LikesPage } from "@/pages/LikesPage";
-import { OnboardingPage } from "@/pages/OnboardingPage";
-import { ProfilePage } from "@/pages/ProfilePage";
-import { WeeklyPickPage } from "@/pages/WeeklyPickPage";
-import { SecretCrushPage } from "@/pages/SecretCrushPage";
 import { useAuthStore } from "@/stores/authStore";
 import { apiFetch } from "@/lib/api";
 import type { Profile } from "@/types/api";
 
+function warmRoute(importRoute: () => Promise<{ default: ComponentType }>) {
+  let resolved: ComponentType | undefined;
+  let loading: ReturnType<typeof importRoute> | undefined;
+  function preload() {
+    return loading ??= importRoute().then((module) => {
+      resolved = module.default;
+      return module;
+    });
+  }
+  const Pending = lazy(preload);
+  function View() {
+    const Page = resolved ?? Pending;
+    return <Page />;
+  }
+  return { View, preload, ready: () => Boolean(resolved) };
+}
+
+const layoutRoute = warmRoute(() => import("@/layouts/AppLayout").then((module) => ({ default: module.AppLayout })));
+const AppLayout = layoutRoute.View;
+const DailyQuestionPage = lazy(() => import("@/pages/EngagementPages").then((module) => ({ default: module.DailyQuestionPage })));
+const DateIdeasPage = lazy(() => import("@/pages/EngagementPages").then((module) => ({ default: module.DateIdeasPage })));
+const NotificationsPage = lazy(() => import("@/pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
+const ActivitiesPage = lazy(() => import("@/pages/ActivitiesPage").then((module) => ({ default: module.ActivitiesPage })));
+const AdminPage = lazy(() => import("@/pages/AdminPage").then((module) => ({ default: module.AdminPage })));
+const BlindMatchPage = lazy(() => import("@/pages/BlindMatchPage").then((module) => ({ default: module.BlindMatchPage })));
+const ChatPage = lazy(() => import("@/pages/ChatPage").then((module) => ({ default: module.ChatPage })));
+const discoveryRoute = warmRoute(() => import("@/pages/DiscoverPage").then((module) => ({ default: module.DiscoverPage })));
+const DiscoverPage = discoveryRoute.View;
+const LikesPage = lazy(() => import("@/pages/LikesPage").then((module) => ({ default: module.LikesPage })));
+const OnboardingPage = lazy(() => import("@/pages/OnboardingPage").then((module) => ({ default: module.OnboardingPage })));
+const ProfilePage = lazy(() => import("@/pages/ProfilePage").then((module) => ({ default: module.ProfilePage })));
+const WeeklyPickPage = lazy(() => import("@/pages/WeeklyPickPage").then((module) => ({ default: module.WeeklyPickPage })));
+const SecretCrushPage = lazy(() => import("@/pages/SecretCrushPage").then((module) => ({ default: module.SecretCrushPage })));
+
+class RouteError extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return <section className="p-6">
+      <p role="alert">This page could not open. Reload to try again.</p>
+      <button className="ac-control min-h-11 rounded-xl px-4" onClick={() => window.location.reload()}>Reload page</button>
+    </section>;
+    return this.props.children;
+  }
+}
+
+function RouteView({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <RouteError key={pathname}>
+    <Suspense fallback={<p className="p-6" role="status">Opening page…</p>}>{children}</Suspense>
+  </RouteError>;
+}
+
 function AccountRoute({ onboarding = false }: { onboarding?: boolean }) {
+  const { pathname } = useLocation();
   const token = useAuthStore((state) => state.accessToken);
+  const prepareDiscovery = Boolean(token) && pathname === "/discover" && (!layoutRoute.ready() || !discoveryRoute.ready());
+  const code = useQuery({
+    queryKey: ["discovery-route-code"],
+    enabled: prepareDiscovery,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async () => {
+      await Promise.all([layoutRoute.preload(), discoveryRoute.preload()]);
+      return true;
+    },
+  });
   const profile = useQuery({
     queryKey: ["me"],
     queryFn: () => apiFetch<Profile>("/api/v1/profile/me"),
@@ -38,7 +90,8 @@ function AccountRoute({ onboarding = false }: { onboarding?: boolean }) {
     </div>
   );
   const completed = profile.data.onboarding_completed;
-  if (onboarding) return completed ? <Navigate to="/discover" replace /> : <OnboardingPage />;
+  if (onboarding) return completed ? <Navigate to="/discover" replace /> : <RouteView><OnboardingPage /></RouteView>;
+  if (completed && prepareDiscovery && code.isPending) return <p className="p-6" role="status">Opening Discovery…</p>;
   return completed ? <Outlet /> : <Navigate to="/onboarding" replace />;
 }
 
@@ -63,20 +116,22 @@ export function App() {
         />
         <Route path="/onboarding" element={<AccountRoute onboarding />} />
         <Route element={<AccountRoute />}>
-          <Route element={<AppLayout />}>
-            <Route path="/discover" element={<DiscoverPage />} />
-            <Route path="/daily-question" element={<DailyQuestionPage />} />
-            <Route path="/date-ideas" element={<DateIdeasPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/weekly-pick" element={<WeeklyPickPage />} />
-            <Route path="/blind-match" element={<BlindMatchPage />} />
-            <Route path="/likes" element={<LikesPage />} />
-            <Route path="/secret-crush" element={<SecretCrushPage />} />
-            <Route path="/activities" element={<ActivitiesPage />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/chat/:matchId" element={<ChatPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/admin" element={<AdminPage />} />
+          <Route element={<RouteError><Suspense fallback={<p className="p-6" role="status">Opening campus…</p>}>
+            <AppLayout />
+          </Suspense></RouteError>}>
+            <Route path="/discover" element={<RouteView><DiscoverPage /></RouteView>} />
+            <Route path="/daily-question" element={<RouteView><DailyQuestionPage /></RouteView>} />
+            <Route path="/date-ideas" element={<RouteView><DateIdeasPage /></RouteView>} />
+            <Route path="/notifications" element={<RouteView><NotificationsPage /></RouteView>} />
+            <Route path="/weekly-pick" element={<RouteView><WeeklyPickPage /></RouteView>} />
+            <Route path="/blind-match" element={<RouteView><BlindMatchPage /></RouteView>} />
+            <Route path="/likes" element={<RouteView><LikesPage /></RouteView>} />
+            <Route path="/secret-crush" element={<RouteView><SecretCrushPage /></RouteView>} />
+            <Route path="/activities" element={<RouteView><ActivitiesPage /></RouteView>} />
+            <Route path="/chat" element={<RouteView><ChatPage /></RouteView>} />
+            <Route path="/chat/:matchId" element={<RouteView><ChatPage /></RouteView>} />
+            <Route path="/profile" element={<RouteView><ProfilePage /></RouteView>} />
+            <Route path="/admin" element={<RouteView><AdminPage /></RouteView>} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,0 +1,91 @@
+import { expect, test } from "./fixtures/afterclass";
+
+const sizes = [[360, 800], [390, 844], [430, 932], [768, 1024], [1440, 900]];
+const shots = "playwright-report/phase-2l/matrix";
+const routes = [
+  ["/discover", "Discover"], ["/likes", "Likes"], ["/secret-crush", "Secret Crush"],
+  ["/blind-match", "Blind Match"], ["/chat", "Chats"], ["/activities", "Campus Hangouts"],
+  ["/weekly-pick", "Weekly Pick"], ["/daily-question", "Daily Question"], ["/date-ideas", "Campus Date Ideas"],
+  ["/notifications", "Notifications"], ["/profile", "Your profile"],
+  ["/profile?section=privacy", "Your profile"], ["/admin", "Campus Moderation & Admin"],
+];
+
+test("release screens fit phones, tablet and desktop in both themes", async ({ page }) => {
+  test.setTimeout(110_000);
+
+  await page.goto("/");
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  await expect(signIn).toBeVisible();
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ["dark", "light"]) {
+      if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
+        await page.getByRole("button", { name: "Switch to " + theme + " theme" }).click();
+      }
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  }
+  await page.keyboard.press("Tab");
+  await signIn.focus();
+  await page.keyboard.press("Enter");
+  const auth = page.getByRole("dialog", { name: "Welcome back." });
+  await expect(auth).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(signIn).toBeFocused();
+
+  expect((await page.request.post("/api/v1/auth/dev-demo/aarav.cse")).status()).toBe(200);
+  for (const [route, heading] of routes) {
+    await test.step(heading, async () => {
+      await page.goto(route);
+      await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        for (const theme of ["dark", "light"]) {
+          if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
+            await page.getByRole("button", { name: "Switch to " + theme + " theme" }).click();
+          }
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth), heading + " at " + width).toBe(width);
+          if (route === "/daily-question") {
+            const sharing = page.getByRole("checkbox", { name: /Share with eligible students/ });
+            expect((await sharing.boundingBox())!.width).toBeLessThan(32);
+          }
+          if ((width === 390 && theme === "dark") || (width === 1440 && theme === "light")) {
+            await page.evaluate(() => window.scrollTo(0, 0));
+            const filename = route.includes("section=privacy") ? "/privacy" : route;
+            await page.screenshot({ path: shots + filename + "-" + width + "-" + theme + ".png", animations: "disabled" });
+          }
+        }
+      }
+    });
+  }
+
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Privacy & safety", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Discovery visibility" })).toBeVisible();
+  await page.getByRole("link", { name: "Notification preferences" }).click();
+  await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Discovery visibility" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
+  const bell = page.getByRole("button", { name: "Notifications", exact: true });
+  await bell.click();
+  await page.getByRole("link", { name: "Open notification centre" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(bell).toBeFocused();
+  await expect(page.getByRole("region", { name: "Notification preview" })).toBeHidden();
+
+  await page.goto("/chat");
+  await page.getByRole("link", { name: /Meera Nair/ }).click();
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  for (const [width,height] of sizes) {
+    await page.setViewportSize({ width, height });
+    await expect(input).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.setViewportSize({ width: 390, height: 530 });
+  await input.focus();
+  await expect(input).toBeInViewport();
+});

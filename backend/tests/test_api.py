@@ -1488,3 +1488,41 @@ def test_notification_preferences_and_private_deduplicated_notices(client: TestC
     assert client.post(target, headers=sender).status_code == 404
     assert client.post(target, headers=receiver).is_success
     assert client.get(inbox, headers=receiver).json()[0]["is_read"]
+
+
+def test_match_list_batches_message_summaries(client: TestClient):
+    from app.models import Match, Message, Profile
+
+    headers = _login(client, "aarav.cse@srmist.edu.in")
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    queries = []
+
+    def observe(_connection, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT") and "FROM messages" in statement:
+            queries.append(statement)
+
+    bind = db.get_bind()
+    try:
+        viewer = db.query(Profile).filter_by(handle="aarav.cse").one().user_id
+        for handle in ("vikram.mech", "kabir.biotech"):
+            student = db.query(Profile).filter_by(handle=handle).one().user_id
+            first, second = sorted((viewer, student))
+            match = Match(user1_id=first, user2_id=second, is_active=True)
+            db.add(match)
+            db.flush()
+            db.add_all([
+                Message(match_id=match.id, sender_id=student, content="Older unread message.", is_read=False),
+                Message(match_id=match.id, sender_id=viewer, content="Latest message.", is_read=False),
+            ])
+        db.commit()
+        event.listen(bind, "before_cursor_execute", observe)
+        response = client.get("/api/v1/matches", headers=headers)
+    finally:
+        if event.contains(bind, "before_cursor_execute", observe):
+            event.remove(bind, "before_cursor_execute", observe)
+        dependency.close()
+    assert response.status_code == 200
+    assert len(queries) == 1
+    fresh = [row for row in response.json() if row["last_message"] == "Latest message."]
+    assert len(fresh) == 2 and all(row["unread_count"] == 1 for row in fresh)

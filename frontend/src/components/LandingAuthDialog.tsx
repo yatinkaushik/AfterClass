@@ -33,7 +33,7 @@ const registerSchema = z.object({
 export type AuthMode = "login" | "register" | "verify" | "requestReset" | "reset";
 type Tokens = { access_token: string; refresh_token: string };
 type OutboxMessage = { id: string; subject: string; code: string };
-const development = import.meta.env.DEV;
+const development = import.meta.env.DEV || import.meta.env.MODE === "playwright";
 const headings = {
   login: "Welcome back.",
   register: "Join AfterClass.",

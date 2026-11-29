@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 test.describe.configure({ mode: "serial" });
 
@@ -32,7 +32,7 @@ test("five crush slots in both themes at all four requested sizes", async ({ pag
       await expect(page.getByRole("banner")).toHaveCSS("background-color", theme === "light" ? "rgb(250, 246, 242)" : "rgb(16, 14, 23)");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.screenshot({ path: `../docs/screenshots/phase-2/crush-${width}x${height}-${theme}.png`, animations: "disabled" });
+      await page.screenshot({ path: `playwright-report/phase-2l/crush-${width}x${height}-${theme}.png`, animations: "disabled" });
       const add = page.getByRole("button", { name: "Add a crush to slot 2" });
       await add.focus();
       await page.keyboard.press("Enter");
@@ -85,7 +85,7 @@ test("private additions, mutual reveal, refresh and conversation from independen
     await expect(reveal.locator(".crush-celebrate")).toHaveCSS("animation-name", "crush-arrive");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(reveal.locator(".crush-celebrate")).toHaveCSS("animation-name", "none");
-    await page.screenshot({ path: "../docs/screenshots/phase-2/crush-390x844-reveal-dark.png" });
+    await page.screenshot({ path: "playwright-report/phase-2l/crush-390x844-reveal-dark.png" });
     await expect(recipient.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
     await expect(recipient.getByText(/Secret Crush Mutual Reveal!/)).toHaveCount(0);
     await recipient.getByRole("button", { name: "Notifications" }).click();
@@ -112,7 +112,7 @@ test("private additions, mutual reveal, refresh and conversation from independen
     await page.getByRole("button", { name: "Switch to light theme" }).click();
     await page.getByRole("button", { name: "View reveal" }).click();
     await expect(reveal).toBeVisible();
-    await page.screenshot({ path: "../docs/screenshots/phase-2/crush-1440x900-reveal-light.png" });
+    await page.screenshot({ path: "playwright-report/phase-2l/crush-1440x900-reveal-light.png" });
     await reveal.getByRole("button", { name: "Start a conversation" }).click();
     await expect(page).toHaveURL(/\/chat\/\d+$/);
   } finally {

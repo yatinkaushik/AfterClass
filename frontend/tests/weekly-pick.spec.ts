@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/afterclass";
 
 const shots = "playwright-report/phase-2i";
 

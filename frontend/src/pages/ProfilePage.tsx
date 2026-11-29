@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, ChevronLeft, ChevronRight, Eye, ShieldCheck } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { BrandMark } from "@/components/BrandMark";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { intentLabels, ProfileDetails } from "@/components/ProfileDetails";
@@ -121,7 +121,17 @@ export function ProfilePage() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>(root + "/me") });
   const profile = query.data;
-  const [mode, setMode] = useState<"profile" | "privacy">("profile");
+  const [params, setParams] = useSearchParams();
+  const mode = params.get("section") === "privacy" ? "privacy" : "profile";
+  function setMode(next: typeof mode) {
+    if (next === mode) return;
+    setParams((previous) => {
+      const updated = new URLSearchParams(previous);
+      if (next === "privacy") updated.set("section", "privacy");
+      else updated.delete("section");
+      return updated;
+    });
+  }
   const [index, setIndex] = useState(0);
   const [panel, setPanel] = useState<"edit" | "preview" | "remove" | "delete">();
   const [busy, setBusy] = useState(false);

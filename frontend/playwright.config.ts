@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch: /.*\.spec\.ts/,
   timeout: 30000,
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:5173",
     headless: true,
+    serviceWorkers: "block",
   },
 });

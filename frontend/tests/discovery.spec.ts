@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 const viewportSizes = [
   { width: 360, height: 800 },
@@ -49,14 +49,14 @@ for (const viewport of viewportSizes) {
 
     const image = page.getByTestId("discovery-photo").locator("img");
     await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
-    await page.screenshot({ path: `../docs/screenshots/phase-2/discovery-${size}-dark.png`, animations: "disabled" });
+    await page.screenshot({ path: `playwright-report/phase-2l/discovery-${size}-dark.png`, animations: "disabled" });
 
     await page.getByRole("button", { name: "Switch to light theme" }).click();
     await expect(html).toHaveAttribute("data-theme", "light");
     await expect(html).toHaveCSS("background-color", "rgb(250, 246, 242)");
     await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(250, 246, 242)");
     await verifyActions();
-    await page.screenshot({ path: `../docs/screenshots/phase-2/discovery-${size}-light.png`, animations: "disabled" });
+    await page.screenshot({ path: `playwright-report/phase-2l/discovery-${size}-light.png`, animations: "disabled" });
     await page.reload();
     await expect(html).toHaveAttribute("data-theme", "light");
 
@@ -72,7 +72,7 @@ for (const viewport of viewportSizes) {
       expect(filterBox.y + filterBox.height / 2).toBeCloseTo(viewport.height / 2, 0);
     }
     if (viewport.width === 390) {
-      await page.screenshot({ path: `../docs/screenshots/phase-2/discovery-${size}-filters-light.png`, animations: "disabled" });
+      await page.screenshot({ path: `playwright-report/phase-2l/discovery-${size}-filters-light.png`, animations: "disabled" });
     }
     await page.keyboard.press("Escape");
     await expect(filters).toBeHidden();

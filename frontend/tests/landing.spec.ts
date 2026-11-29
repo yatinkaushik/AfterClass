@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/afterclass";
 
 const layouts = [
   { width: 360, height: 800 },
@@ -34,10 +34,10 @@ for (const viewport of layouts) {
       if (light) await page.getByRole("button", { name: "Switch to light theme" }).click();
       await expect(page.locator(".landing")).toHaveCSS("background-color", light ? "rgb(250, 246, 242)" : "rgb(16, 14, 23)");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
-      await page.screenshot({ path: `../docs/screenshots/phase-2/landing-${size}-${theme}.png`, animations: "disabled" });
+      await page.screenshot({ path: `playwright-report/phase-2l/landing-${size}-${theme}.png`, animations: "disabled" });
 
       if (size === "1440x900" && !light) {
-        await page.screenshot({ path: "../docs/screenshots/phase-2/landing-desktop-full-dark.png", fullPage: true, animations: "disabled" });
+        await page.screenshot({ path: "playwright-report/phase-2l/landing-desktop-full-dark.png", fullPage: true, animations: "disabled" });
       }
       await cta.focus();
       await page.keyboard.press("Enter");
@@ -53,7 +53,7 @@ for (const viewport of layouts) {
       await expect(dialog.getByRole("button", { name: "Continue to verification" })).toBeInViewport();
       if (size === "390x844" && light) {
         await dialog.evaluate((element) => { element.scrollTop = 0; });
-        await page.screenshot({ path: "../docs/screenshots/phase-2/landing-390x844-registration-light.png" });
+        await page.screenshot({ path: "playwright-report/phase-2l/landing-390x844-registration-light.png" });
       }
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
