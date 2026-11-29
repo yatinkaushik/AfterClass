@@ -20,10 +20,12 @@ logger = logging.getLogger("afterclass.app")
 async def lifespan(_app: FastAPI):
     configure_logging(settings.DEBUG)
     validate_production_settings(settings)
-    Base.metadata.create_all(bind=engine)
+    if not settings.is_production:
+        Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_database(db, include_demo=settings.APP_ENV == "development")
+        if not settings.is_production:
+            seed_database(db, include_demo=settings.APP_ENV == "development")
     finally:
         db.close()
     yield
@@ -60,7 +62,7 @@ def create_app() -> FastAPI:
         if settings.HTTPS_ONLY:
             forwarded_proto = request.headers.get("x-forwarded-proto") if settings.ALLOW_PROXY_HEADERS else None
             effective_scheme = forwarded_proto or request.url.scheme
-            if effective_scheme != "https" and request.url.path != "/health":
+            if effective_scheme != "https" and request.url.path not in {"/health", "/ready"}:
                 https_url = request.url.replace(scheme="https")
                 return RedirectResponse(url=str(https_url), status_code=307)
 

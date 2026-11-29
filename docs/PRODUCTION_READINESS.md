@@ -39,7 +39,7 @@ Measured on the local Windows development host (`TestClient`, 8 concurrent threa
 ## 4. Remaining External Launch Blockers
 
 1. Provision real transactional SMTP credentials (e.g., Brevo free tier, 300/day) and verify SPF/DKIM/DMARC deliverability to `@srmist.edu.in` (see [Zero-Cost Hosting Guide](ZERO_COST_HOSTING.md)).
-2. Provision an OCI Always Free ARM64 (or alternative) host with persistent storage, TLS certificates (`deploy/nginx.conf`), and DNS pointing to the beta domain; validate `docker compose -f deploy/docker-compose.prod.yml build` on a running Docker engine.
+2. Provision an OCI Always Free ARM64 (or alternative) host with persistent storage, TLS certificates (`deploy/nginx.conf`), and DNS pointing to the beta domain. *(Local Docker Compose staging with Nginx TLS, mocked SMTP, WebSockets, protected media, restart persistence, and container backup/restore was verified on Docker Desktop 29.5.3.)*
 3. Generate and store production `SECRET_KEY` and `BETA_INVITE_CODES` outside source control, and initialize the clean production database with `python -m app.scripts.init_prod`.
 4. Assign trained campus human moderators and complete legal/operational review of the draft Privacy Policy, Terms of Use, and Community Guidelines.
 5. Verify PostgreSQL driver (`psycopg`) and migrations on staging before switching away from SQLite.

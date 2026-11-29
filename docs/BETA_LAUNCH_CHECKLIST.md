@@ -6,11 +6,11 @@
 - [x] Closed-beta server controls implemented (`REGISTRATION_ENABLED`, `MAINTENANCE_MODE`, `BETA_INVITE_ONLY`, `BETA_MAX_USERS`, `ALLOWED_CAMPUS_DOMAINS`).
 - [x] Campus isolation enforced for moderators across reports, user suspension, and photo verification review.
 - [x] Retention cleanup service and admin endpoint (`POST /api/v1/admin/retention/cleanup`) implemented.
-- [x] Dockerfiles, Nginx TLS reverse proxy config, `docker-compose.prod.yml`, and `.env.production.example` prepared.
-- [x] Frontend `zod` upgraded to v4 (`0` `npm audit --omit=dev` vulnerabilities).
+- [x] Dockerfiles, Nginx TLS reverse proxy config, `docker-compose.prod.yml`, `.dockerignore`, and `.env.production.example` prepared and validated (`docker compose config`).
+- [x] Frontend `zod` upgraded to v4 (`0` `npm audit --omit=dev` vulnerabilities); Python `pip-audit` (**0 vulns**) and `bandit -ll` (**0 medium/high issues**) passed.
 - [x] Atomic `BetaInvite` redemption (`f1b2c3d4e5f6`), clean `init_prod.py`, and backup/restore scripts verified.
-- [x] Security, backend, Vitest, Playwright parallel, and production-like staging tests passed.
-- [ ] **Blocked locally**: Docker daemon was not running on Windows; validate `docker compose -f deploy/docker-compose.prod.yml build` on a running Docker / ARM64 host.
+- [x] Containerized HTTPS staging stack verified: non-root `afterclass`, `alembic upgrade head`, `init_prod`, invite-only registration, mocked SMTP, `HttpOnly`/`Secure` cookies, protected media, TLS WebSocket, restart persistence, and container SQLite/uploads backup/restore.
+- [x] Security, backend, Vitest, and Playwright parallel suites passed.
 - [ ] **External**: Provision OCI Always Free (or alternative) host, persistent storage, and TLS certificates (see `docs/ZERO_COST_HOSTING.md`).
 - [ ] **External**: Provision transactional SMTP credentials and test real delivery to `@srmist.edu.in`.
 - [ ] **External**: Generate production `SECRET_KEY` and `BETA_INVITE_CODES` in `.env`.

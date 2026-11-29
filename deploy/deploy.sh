@@ -12,8 +12,7 @@ case "${ACTION}" in
       exit 1
     fi
     docker compose -f "${COMPOSE_FILE}" build
-    docker compose -f "${COMPOSE_FILE}" up -d backend
-    docker compose -f "${COMPOSE_FILE}" exec -T backend alembic upgrade head
+    docker compose -f "${COMPOSE_FILE}" run --rm --no-deps backend alembic upgrade head
     docker compose -f "${COMPOSE_FILE}" up -d
     curl -fsS http://127.0.0.1/health || curl -fsS -k https://127.0.0.1/health
     curl -fsS http://127.0.0.1/ready || curl -fsS -k https://127.0.0.1/ready

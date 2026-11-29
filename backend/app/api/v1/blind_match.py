@@ -1,4 +1,4 @@
-import random
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -195,7 +195,7 @@ async def join_blind_match(current_user: User = Depends(get_current_verified_use
 
     other = max(candidates, key=lambda pair: pair[0])[1]
     other_id = other.id
-    aliases = random.sample(ALIASES, 2)
+    aliases = secrets.SystemRandom().sample(ALIASES, 2)
     s = BlindMatchSession(user1_id=user_id, user2_id=other_id, alias1=aliases[0], alias2=aliases[1],
                           status="active", mutual_queue=True,
                           compatibility_json=_compatibility(current_user.profile, other.profile))

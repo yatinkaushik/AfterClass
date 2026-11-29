@@ -21,10 +21,13 @@
 - **Frontend (`npm audit --omit=dev`)**:
   - Upgraded `zod` from `3.25.76` to `zod@4.x` (`GHSA-mrhx-c7xc-m3w5` resolved) and updated `LandingAuthDialog.tsx` `useForm` generic types (`z.input` / `z.output`).
   - `npm audit --omit=dev` now reports **0 vulnerabilities**.
-- **Backend**: `pip-audit` / `bandit` are not installed in the offline `.venv`; core security packages (`fastapi 0.165.0`, `PyJWT 2.15.1`, `argon2-cffi 25.1.0`, `pillow 13.0.0`, `SQLAlchemy 2.1.9`) are pinned in `backend/requirements.txt` and should be scanned in CI with internet access before public launch.
-- **Phase 4A Security Closures**:
+- **Backend (`pip-audit` & `bandit`)**:
+  - `pip-audit -r backend/requirements.txt` and full `.venv` `pip-audit`: **No known vulnerabilities found**.
+  - `bandit -r app -ll -q`: **0 medium/high findings** (replaced `random.sample` in `blind_match.py` with `secrets.SystemRandom().sample`).
+- **Phase 4A Security & Container Closures**:
   - Added `BetaInvite` table (`f1b2c3d4e5f6`) with SQLite `BEGIN IMMEDIATE` serialization so concurrent registrations cannot reuse single-use/capped invite codes or exceed `BETA_MAX_USERS`.
   - Verified cross-origin `POST/PUT/PATCH/DELETE` cookie-only requests fail (`401`/`403`), cross-origin `/logout` fails (`403`), and untrusted `X-Forwarded-Proto: https` cannot bypass `HTTPS_ONLY` when `ALLOW_PROXY_HEADERS=False`.
+  - Verified containerized HTTPS Nginx + FastAPI staging stack: HTTP `301` redirect to HTTPS, `/ready` exempted from `HTTPS_ONLY` redirects, `proxy_hide_header` avoids duplicate security headers, `/docs`/`/redoc`/`/openapi.json`/`/dev-outbox`/`/dev-demo/*` return `404`, backend executes as non-root `afterclass`, protected `/uploads/*` returns `401` unauthenticated and `200` with `private, no-store` when authenticated, and `wss://.../api/v1/auth/ws` authenticates via `HttpOnly` cookie.
 
 ## 3. Verification Evidence
 

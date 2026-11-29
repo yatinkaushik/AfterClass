@@ -117,7 +117,8 @@ def main() -> None:
     if not args.skip_prod_check and settings.is_production:
         validate_production_settings(settings)
 
-    Base.metadata.create_all(bind=engine)
+    if not settings.is_production:
+        Base.metadata.create_all(bind=engine)
     password = None
     if args.admin_email:
         password = os.environ.get("AFTERCLASS_INIT_ADMIN_PASSWORD") or getpass("Initial admin password (min 12 chars): ")

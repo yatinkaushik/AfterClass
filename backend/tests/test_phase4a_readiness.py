@@ -83,6 +83,8 @@ def test_csrf_and_proxy_header_spoofing_protection(tmp_path, monkeypatch, isolat
     monkeypatch.setattr(settings, "ALLOW_PROXY_HEADERS", False)
     spoofed = client.get("/api/v1/campuses", headers={"X-Forwarded-Proto": "https"}, follow_redirects=False)
     assert spoofed.status_code == 307
+    assert client.get("/health", follow_redirects=False).status_code == 200
+    assert client.get("/ready", follow_redirects=False).status_code == 200
 
 
 def test_atomic_invite_redemption_and_concurrent_beta_cap(isolated_env, monkeypatch):
