@@ -50,3 +50,11 @@ Phase 2L reproduced the Blind Match opt-out dialog race on an isolated database 
 The browser checks use installed Chromium with simulated viewport sizes. Real phone keyboards and safe areas, native installation UI, Firefox, WebKit and broader screen reader testing remain release follow-ups. The service worker precaches only the public offline page, manifest and icon. Private routes and their assets require the network. Layout checks and accessibility spot checks are recorded in the [local release candidate handover](LOCAL_RELEASE_CANDIDATE.md).
 
 Database performance checks use local fixtures. Discovery and Weekly Pick still evaluate campus candidates in application code, Likes and Hangouts lists may grow with account activity, and protected photo lookups inspect stored JSON references. Validate real workloads before selecting new indexes, pagination or storage changes.
+
+## Phase 3 beta readiness constraints
+
+- **Single-worker WebSocket state**: `ws_manager` stores active WebSocket connections in process memory, so `WEB_CONCURRENCY=1` is enforced for the initial beta. Horizontal scaling requires adding Redis or another pub/sub broker.
+- **PostgreSQL unverified on live instance**: SQLAlchemy models and Alembic migrations target PostgreSQL compatibility, but automated verification ran against SQLite WAL; run migrations and smoke tests against a live PostgreSQL staging instance before switching.
+- **Identity & age assurance**: Self-declared birth dates, institutional email verification, and manual pose review do not independently prove legal adulthood or government-issued identity.
+- **Frontend dependency advisory**: `npm audit --omit=dev` reports 1 high-severity advisory in `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`); upgrading requires a breaking major jump to `zod@4.x` and is deferred to Phase 4.
+- **External prerequisites**: Real SMTP relay credentials, TLS certificates, hosted persistent storage, and legal review of the draft policy documents remain external prerequisites before any closed-beta launch.

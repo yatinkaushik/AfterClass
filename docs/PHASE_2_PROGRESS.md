@@ -204,3 +204,11 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Relevant files include the app route shell, Blind Match, Profile and notification controls, shared form and toast styles, PWA files, match and auth backend paths, Playwright fixtures and release specs, the test runner and documentation.
 
 **Next task is Phase 3**, starting with the production security and readiness review described in the [local release candidate handover](LOCAL_RELEASE_CANDIDATE.md).
+
+## Phase 3 production security and operational readiness
+
+- Enforced strict production startup validation (`APP_ENV=production`), disabled API docs and dev-only endpoints/seeding, added `TrustedHostMiddleware`, security headers, HTTPS proxy redirect, and generic 500 error handling.
+- Added `SMTPEmailService` (STARTTLS/SSL, mocked in automated tests, no fallback to local outbox in production), anti-enumeration responses and rate limits on `/verify`, `/resend`, and `/reset-password`, single-use link verification, and CSRF `Sec-Fetch-Site`/`Origin` checks on cookie-authenticated auth endpoints.
+- Added closed-beta controls (`REGISTRATION_ENABLED`, `MAINTENANCE_MODE`, `BETA_INVITE_ONLY`, `BETA_MAX_USERS`, `ALLOWED_CAMPUS_DOMAINS`), campus-isolated moderator actions, expanded report categories, SQLite `PRAGMA busy_timeout=5000`, single-worker beta enforcement (`WEB_CONCURRENCY=1`), and configurable retention cleanup (`POST /api/v1/admin/retention/cleanup`).
+- Prepared `.env.production.example`, `backend/Dockerfile`, `frontend/Dockerfile`, `deploy/nginx.conf`, `deploy/docker-compose.prod.yml`, draft policy documents, and Phase 3 operational/security runbooks.
+- Verified with **41/41** backend pytest tests (including 8 new Phase 3 security tests), **2/2** Vitest tests, **32/32** parallel Playwright tests, TypeScript/production build, fresh Alembic upgrade (`e8cc2a81be92`), and an 8-thread isolated beta load benchmark (0 errors).

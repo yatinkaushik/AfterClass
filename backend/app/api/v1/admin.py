@@ -16,8 +16,10 @@ from app.models import (
 )
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
+from app.services.retention import run_retention_cleanup
 from app.api.v1.matches import _chat_write
 from app.api.v1.profile import remove_photo
+from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -41,10 +43,16 @@ def get_admin_stats(
 
 @router.get("/reports", response_model=list[ReportOut])
 def list_reports(
-    _admin: User = Depends(get_current_admin_user),
+    admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> list[ReportOut]:
-    reports = db.query(Report).order_by(Report.created_at.desc()).all()
+    reports = (
+        db.query(Report)
+        .join(User, User.id == Report.reported_user_id)
+        .filter(User.campus_id == admin.campus_id)
+        .order_by(Report.created_at.desc())
+        .all()
+    )
     out: list[ReportOut] = []
     for r in reports:
         prof = db.query(Profile).filter(Profile.user_id == r.reported_user_id).first()
@@ -66,13 +74,18 @@ def list_reports(
 
 
 @router.post("/reports/{report_id}/resolve", response_model=ReportOut)
-def resolve_report(
+async def resolve_report(
     report_id: int,
     payload: ReportResolveRequest,
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> ReportOut:
-    report = db.query(Report).filter(Report.id == report_id).first()
+    report = (
+        db.query(Report)
+        .join(User, User.id == Report.reported_user_id)
+        .filter(Report.id == report_id, User.campus_id == admin.campus_id)
+        .first()
+    )
     if not report:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
 
@@ -81,13 +94,19 @@ def resolve_report(
     report.resolved_by_id = admin.id
     report.resolved_at = datetime.now(timezone.utc)
 
+    suspended_user_id: int | None = None
     if payload.suspend_user:
-        target = db.query(User).filter(User.id == report.reported_user_id).first()
+        target = db.query(User).filter(User.id == report.reported_user_id, User.campus_id == admin.campus_id).first()
         if target and not target.is_admin:
             target.is_suspended = True
+            target.session_version += 1
             target.suspension_reason = payload.admin_notes or f"Suspended following {report.category} report."
+            suspended_user_id = target.id
 
+    db.add(AdminAuditLog(admin_id=admin.id, action=f"report_{payload.status}", target_type="report", target_id=report.id, details=f"suspend={payload.suspend_user}"))
     db.commit()
+    if suspended_user_id is not None:
+        await ws_manager.close_invalid(suspended_user_id)
     db.refresh(report)
     prof = db.query(Profile).filter(Profile.user_id == report.reported_user_id).first()
     return ReportOut(
@@ -216,10 +235,17 @@ def review_photo_verification(
 
 @router.get("/users")
 def admin_list_users(
-    _admin: User = Depends(get_current_admin_user),
+    admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    rows = db.query(User, Profile).outerjoin(Profile, Profile.user_id == User.id).order_by(User.id.asc()).limit(100).all()
+    rows = (
+        db.query(User, Profile)
+        .outerjoin(Profile, Profile.user_id == User.id)
+        .filter(User.campus_id == admin.campus_id)
+        .order_by(User.id.asc())
+        .limit(100)
+        .all()
+    )
     return [
         {
             "id": u.id,
@@ -236,19 +262,33 @@ def admin_list_users(
 
 
 @router.post("/users/{user_id}/toggle-suspend")
-def admin_toggle_suspend(
+async def admin_toggle_suspend(
     user_id: int,
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    target = db.query(User).filter(User.id == user_id).first()
+    target = db.query(User).filter(User.id == user_id, User.campus_id == admin.campus_id).first()
     if not target or target.is_admin:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
     target.is_suspended = not target.is_suspended
+    target.session_version += 1
     target.suspension_reason = "Suspended by campus moderation." if target.is_suspended else None
     db.add(AdminAuditLog(admin_id=admin.id, action="toggle_suspend", target_type="user", target_id=target.id, details=f"suspended={target.is_suspended}"))
     db.commit()
+    if target.is_suspended:
+        await ws_manager.close_invalid(target.id)
     return {"id": target.id, "is_suspended": target.is_suspended}
+
+
+@router.post("/retention/cleanup")
+def admin_retention_cleanup(
+    admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    counts = run_retention_cleanup(db)
+    db.add(AdminAuditLog(admin_id=admin.id, action="retention_cleanup", target_type="system", target_id=admin.campus_id, details=str(counts)))
+    db.commit()
+    return counts
 
 
 @router.get("/audit-logs")

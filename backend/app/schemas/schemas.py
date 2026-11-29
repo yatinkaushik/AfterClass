@@ -40,6 +40,7 @@ class RegisterRequest(BaseModel):
     degree_level: str = Field(default="B.Tech", max_length=48)
     graduation_year: int = Field(default=2027, ge=2024, le=2035)
     gender: Literal["woman", "man", "non_binary", "prefer_not_to_say"] = "prefer_not_to_say"
+    invite_code: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("email")
     @classmethod
@@ -59,7 +60,8 @@ class LoginRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     email: str
-    code: str = Field(min_length=4, max_length=12)
+    code: Optional[str] = Field(default=None, min_length=4, max_length=12)
+    token: Optional[str] = Field(default=None, min_length=12, max_length=128)
 
 
 class ResendVerificationRequest(BaseModel):
@@ -72,7 +74,8 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     email: str
-    code: str = Field(min_length=4, max_length=12)
+    code: Optional[str] = Field(default=None, min_length=4, max_length=12)
+    token: Optional[str] = Field(default=None, min_length=12, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
 
 
@@ -382,7 +385,17 @@ class NotificationOut(BaseModel):
 
 
 class ReportDetails(BaseModel):
-    category: Literal["harassment", "fake_profile", "underage", "spam", "inappropriate_content", "other"]
+    category: Literal[
+        "harassment",
+        "impersonation",
+        "threats",
+        "unwanted_sexual_content",
+        "fake_profile",
+        "underage",
+        "spam",
+        "inappropriate_content",
+        "other",
+    ]
     details: str = Field(min_length=5, max_length=1000)
 
 

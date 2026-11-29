@@ -1,17 +1,25 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from sqlalchemy import text
+
 from app.api.v1.router import api_router
 from app.api.v1.media import router as media_router
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
 from app.scripts.seed import seed_database
+
+logger = logging.getLogger("afterclass.app")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging(settings.DEBUG)
+    validate_production_settings(settings)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -21,25 +29,82 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(
-    title="AfterClass API",
-    description="Something more than attendance. Privacy-first college dating & social discovery platform.",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+def create_app() -> FastAPI:
+    is_prod = settings.is_production
+    application = FastAPI(
+        title="AfterClass API",
+        description="Something more than attendance. Privacy-first college dating & social discovery platform.",
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    if is_prod:
+        application.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=settings.trusted_hosts_list,
+        )
 
-app.include_router(media_router)
-app.include_router(api_router)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @application.middleware("http")
+    async def security_and_operational_middleware(request: Request, call_next):
+        if settings.HTTPS_ONLY:
+            forwarded_proto = request.headers.get("x-forwarded-proto") if settings.ALLOW_PROXY_HEADERS else None
+            effective_scheme = forwarded_proto or request.url.scheme
+            if effective_scheme != "https" and request.url.path != "/health":
+                https_url = request.url.replace(scheme="https")
+                return RedirectResponse(url=str(https_url), status_code=307)
+
+        if settings.MAINTENANCE_MODE and request.url.path not in {"/health", "/ready"}:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "AfterClass is temporarily in maintenance mode. Please try again shortly."},
+            )
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(), microphone=()")
+        if settings.HTTPS_ONLY:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception):
+        logger.exception("Unhandled application error", extra={"extra_data": {"error_type": type(exc).__name__}})
+        if settings.DEBUG:
+            return JSONResponse(status_code=500, content={"detail": str(exc)})
+        return JSONResponse(status_code=500, content={"detail": "An unexpected internal error occurred."})
+
+    application.include_router(media_router)
+    application.include_router(api_router)
+
+    @application.get("/health")
+    def health() -> dict:
+        return {"status": "ok", "app": settings.APP_NAME, "env": settings.APP_ENV}
+
+    @application.get("/ready")
+    def ready() -> JSONResponse:
+        db = SessionLocal()
+        try:
+            db.execute(text("SELECT 1"))
+            return JSONResponse(status_code=200, content={"status": "ready", "database": "ok"})
+        except Exception:
+            return JSONResponse(status_code=503, content={"status": "unavailable", "database": "error"})
+        finally:
+            db.close()
+
+    return application
 
 
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok", "app": settings.APP_NAME, "env": settings.APP_ENV}
+app = create_app()

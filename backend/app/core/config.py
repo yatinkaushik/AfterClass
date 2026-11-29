@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List
+from typing import List, Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,13 +7,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
 DEFAULT_STORAGE_DIR = PROJECT_ROOT / "storage"
+DEV_DEFAULT_SECRET = "afterclass-local-dev-secret-change-in-production-32chars"
 
 
 class Settings(BaseSettings):
     APP_NAME: str = "AfterClass"
-    APP_ENV: str = "development"
+    APP_ENV: Literal["development", "testing", "production"] = "development"
     DEBUG: bool = True
-    SECRET_KEY: str = "afterclass-local-dev-secret-change-in-production-32chars"
+    SECRET_KEY: str = DEV_DEFAULT_SECRET
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
 
@@ -23,9 +24,37 @@ class Settings(BaseSettings):
     BACKEND_PORT: int = 8000
     FRONTEND_URL: str = "http://localhost:5173"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    TRUSTED_HOSTS: str = "localhost,127.0.0.1,testserver"
+    HTTPS_ONLY: bool = False
+    ALLOW_PROXY_HEADERS: bool = False
+    WEB_CONCURRENCY: int = 1
 
     UPLOAD_DIR: str = str(DEFAULT_STORAGE_DIR / "uploads")
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")
+
+    # Email delivery
+    EMAIL_PROVIDER: Literal["outbox", "smtp"] = "outbox"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+    SMTP_TIMEOUT_SECONDS: int = 10
+
+    # Closed-beta operational controls
+    REGISTRATION_ENABLED: bool = True
+    MAINTENANCE_MODE: bool = False
+    BETA_INVITE_ONLY: bool = False
+    BETA_INVITE_CODES: str = ""
+    BETA_MAX_USERS: int = 0
+    ALLOWED_CAMPUS_DOMAINS: str = ""
+
+    # Configurable retention (days)
+    RETENTION_VERIFICATION_DAYS: int = 7
+    RETENTION_REVOKED_SESSION_DAYS: int = 30
+    RETENTION_RATE_LIMIT_DAYS: int = 2
+    RETENTION_READ_NOTIFICATION_DAYS: int = 90
 
     DEFAULT_CAMPUS_SLUG: str = "srm-ktr"
 
@@ -36,8 +65,28 @@ class Settings(BaseSettings):
     )
 
     @property
+    def is_production(self) -> bool:
+        return self.APP_ENV == "production"
+
+    @property
+    def is_development(self) -> bool:
+        return self.APP_ENV == "development"
+
+    @property
     def cors_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def trusted_hosts_list(self) -> List[str]:
+        return [h.strip() for h in self.TRUSTED_HOSTS.split(",") if h.strip()]
+
+    @property
+    def beta_invite_codes_set(self) -> set[str]:
+        return {c.strip() for c in self.BETA_INVITE_CODES.split(",") if c.strip()}
+
+    @property
+    def allowed_campus_domains_set(self) -> set[str]:
+        return {d.strip().lower().lstrip("@") for d in self.ALLOWED_CAMPUS_DOMAINS.split(",") if d.strip()}
 
     @property
     def upload_path(self) -> Path:
@@ -54,6 +103,36 @@ class Settings(BaseSettings):
             p = (BACKEND_DIR / p).resolve()
         p.mkdir(parents=True, exist_ok=True)
         return p
+
+
+def validate_production_settings(cfg: Settings | None = None) -> None:
+    """Fail fast if production configuration contains unsafe defaults."""
+    target = cfg or settings
+    if target.APP_ENV != "production":
+        return
+
+    errors: list[str] = []
+    if target.DEBUG:
+        errors.append("DEBUG must be false in production.")
+    if not target.SECRET_KEY or target.SECRET_KEY == DEV_DEFAULT_SECRET or len(target.SECRET_KEY) < 32:
+        errors.append("SECRET_KEY must be a non-default secret of at least 32 characters in production.")
+    if not target.cors_origins_list or "*" in target.cors_origins_list:
+        errors.append("CORS_ORIGINS must specify explicit origins without '*' in production.")
+    if not target.trusted_hosts_list or "*" in target.trusted_hosts_list:
+        errors.append("TRUSTED_HOSTS must specify explicit hostnames without '*' in production.")
+    if target.HTTPS_ONLY and not target.FRONTEND_URL.startswith("https://"):
+        errors.append("FRONTEND_URL must use https:// when HTTPS_ONLY is enabled.")
+    if target.EMAIL_PROVIDER != "smtp":
+        errors.append("EMAIL_PROVIDER must be 'smtp' in production; simulated local outbox is disallowed.")
+    if not target.SMTP_HOST.strip() or not target.SMTP_FROM.strip():
+        errors.append("SMTP_HOST and SMTP_FROM must be configured when EMAIL_PROVIDER is 'smtp'.")
+    if target.WEB_CONCURRENCY != 1:
+        errors.append("WEB_CONCURRENCY must be 1 for the initial beta because WebSocket state is in-process.")
+    if target.BETA_INVITE_ONLY and not target.beta_invite_codes_set:
+        errors.append("BETA_INVITE_CODES must be configured when BETA_INVITE_ONLY is enabled.")
+
+    if errors:
+        raise RuntimeError("Unsafe production configuration: " + " ".join(errors))
 
 
 settings = Settings()

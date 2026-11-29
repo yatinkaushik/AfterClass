@@ -26,6 +26,7 @@ if _is_sqlite(settings.DATABASE_URL):
         cursor.execute("PRAGMA journal_mode=WAL;")
         cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.execute("PRAGMA synchronous=NORMAL;")
+        cursor.execute("PRAGMA busy_timeout=5000;")
         cursor.close()
 
 

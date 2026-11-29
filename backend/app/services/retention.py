@@ -1,0 +1,44 @@
+from datetime import datetime, timedelta, timezone
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models import Notification, RateLimitEntry, RevokedSession, VerificationToken
+
+
+def run_retention_cleanup(db: Session, *, now: datetime | None = None) -> dict[str, int]:
+    """Purge expired ephemeral security/session/notification records per configured retention."""
+    ref = now or datetime.now(timezone.utc)
+
+    vt_cutoff = ref - timedelta(days=max(1, settings.RETENTION_VERIFICATION_DAYS))
+    revoked_cutoff = ref - timedelta(days=max(1, settings.RETENTION_REVOKED_SESSION_DAYS))
+    rate_cutoff = ref - timedelta(days=max(1, settings.RETENTION_RATE_LIMIT_DAYS))
+    notif_cutoff = ref - timedelta(days=max(1, settings.RETENTION_READ_NOTIFICATION_DAYS))
+
+    deleted_tokens = (
+        db.query(VerificationToken)
+        .filter(VerificationToken.expires_at < vt_cutoff)
+        .delete(synchronize_session=False)
+    )
+    deleted_sessions = (
+        db.query(RevokedSession)
+        .filter(RevokedSession.revoked_at < revoked_cutoff)
+        .delete(synchronize_session=False)
+    )
+    deleted_rate_limits = (
+        db.query(RateLimitEntry)
+        .filter(RateLimitEntry.window_start < rate_cutoff)
+        .delete(synchronize_session=False)
+    )
+    deleted_notifications = (
+        db.query(Notification)
+        .filter(Notification.is_read.is_(True), Notification.created_at < notif_cutoff)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+
+    return {
+        "verification_tokens": int(deleted_tokens or 0),
+        "revoked_sessions": int(deleted_sessions or 0),
+        "rate_limit_entries": int(deleted_rate_limits or 0),
+        "read_notifications": int(deleted_notifications or 0),
+    }

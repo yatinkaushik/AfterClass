@@ -30,7 +30,7 @@ from app.security.deps import (
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.passwords import hash_password, verify_password
 from app.security.rate_limit import check_rate_limit
-from app.services.email_outbox import email_service
+from app.services.email_outbox import EmailDeliveryError, email_service, get_email_service
 from app.utils.profile_helpers import calculate_age
 from app.websocket.manager import ws_manager
 
@@ -53,10 +53,25 @@ MEDIA_COOKIE = "afterclass_media"
 MEDIA_PATH = "/uploads"
 
 
+def _validate_cookie_csrf(request: Request) -> None:
+    """Defense-in-depth CSRF check for cookie-authenticated endpoints."""
+    sec_fetch = request.headers.get("sec-fetch-site")
+    if sec_fetch == "cross-site":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request rejected.")
+    origin = request.headers.get("origin")
+    if origin:
+        allowed_origins = {*settings.cors_origins_list, settings.FRONTEND_URL.rstrip("/")}
+        if origin.rstrip("/") not in allowed_origins:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin not allowed.")
+
+
 def _set_media_cookie(request: Request, response: Response, token: str) -> None:
+    is_https = request.url.scheme == "https" or (
+        settings.ALLOW_PROXY_HEADERS and request.headers.get("x-forwarded-proto") == "https"
+    )
     response.set_cookie(
         MEDIA_COOKIE, token, httponly=True, samesite="strict",
-        secure=request.url.scheme == "https" or settings.APP_ENV != "development",
+        secure=is_https or settings.APP_ENV == "production",
         path=MEDIA_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
 
@@ -64,9 +79,12 @@ def _set_media_cookie(request: Request, response: Response, token: str) -> None:
 def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
     session_id = uuid4().hex
     tokens = _session_tokens(user, session_id)
+    is_https = request.url.scheme == "https" or (
+        settings.ALLOW_PROXY_HEADERS and request.headers.get("x-forwarded-proto") == "https"
+    )
     response.set_cookie(
         SESSION_COOKIE, tokens.access_token, httponly=True, samesite="strict",
-        secure=request.url.scheme == "https" or settings.APP_ENV != "development",
+        secure=is_https or settings.APP_ENV == "production",
         path=SESSION_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
     response.headers["Cache-Control"] = "no-store"
@@ -88,6 +106,7 @@ def _session_tokens(user: User, session_id: str) -> TokenResponse:
 @router.get("/session")
 def browser_session(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     response.headers["Cache-Control"] = "no-store"
+    _validate_cookie_csrf(request)
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         try:
@@ -103,24 +122,54 @@ def browser_session(request: Request, response: Response, db: Session = Depends(
 
 
 def _issue_verification(db: Session, user: User, campus: Campus) -> dict:
+    now = datetime.now(timezone.utc)
+    db.query(VerificationToken).filter(
+        VerificationToken.user_id == user.id,
+        VerificationToken.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
+
     code = f"{secrets.randbelow(900000) + 100000}"
     token = secrets.token_urlsafe(24)
     vt = VerificationToken(
         user_id=user.id,
         code=code,
         token=token,
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        expires_at=now + timedelta(minutes=30),
     )
     db.add(vt)
     db.commit()
-    verify_url = f"{settings.FRONTEND_URL}/verify?email={user.email}&code={code}"
-    return email_service.send_verification_email(user.email, code, verify_url, campus.short_name)
+    verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify?email={user.email}&token={token}"
+    return get_email_service().send_verification_email(user.email, code, verify_url, campus.short_name)
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     client_ip = request.client.host if request.client else "local"
     check_rate_limit(db, f"register:{client_ip}", max_requests=15, window_seconds=60)
+
+    if not settings.REGISTRATION_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Registration is currently closed.",
+        )
+
+    if settings.BETA_INVITE_ONLY:
+        submitted = (payload.invite_code or "").strip()
+        if not submitted or not any(
+            secrets.compare_digest(submitted, allowed) for allowed in settings.beta_invite_codes_set
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="A valid closed-beta invitation code is required.",
+            )
+
+    if settings.BETA_MAX_USERS > 0:
+        current_count = db.query(User).filter(User.is_active.is_(True), User.is_admin.is_(False)).count()
+        if current_count >= settings.BETA_MAX_USERS:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Closed beta capacity has been reached.",
+            )
 
     if not payload.age_confirmed_18_plus:
         raise HTTPException(
@@ -145,6 +194,12 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Please use your institutional {campus.short_name} email (@{campus.email_domain}).",
+        )
+    allowed_domains = settings.allowed_campus_domains_set
+    if allowed_domains and email_domain not in allowed_domains:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This institutional email domain is not enabled for the current beta.",
         )
 
     if db.query(User).filter(User.email == payload.email).first():
@@ -184,9 +239,19 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     db.commit()
     db.refresh(user)
 
-    outbox_record = _issue_verification(db, user, campus)
+    try:
+        outbox_record = _issue_verification(db, user, campus)
+    except EmailDeliveryError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Account created, but verification email delivery is temporarily unavailable.",
+        )
     return {
-        "message": "Account created. Your verification code was written to the local outbox.",
+        "message": (
+            "Account created. Your verification code was written to the local outbox."
+            if settings.is_development
+            else "Account created. Please check your institutional email for your verification code."
+        ),
         "email": user.email,
         "campus": campus.short_name,
         "dev_outbox_id": outbox_record["id"] if settings.DEBUG else None,
@@ -196,27 +261,33 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 @router.post("/verify", response_model=TokenResponse)
 def verify_email(payload: VerifyEmailRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
     email = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"verify:{client_ip}:{email}", max_requests=10, window_seconds=300)
+
+    if not payload.code and not payload.token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code or token is required.")
+
     user = db.query(User).filter(User.email == email).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
     now = datetime.now(timezone.utc)
-    vt = (
-        db.query(VerificationToken)
-        .filter(
-            VerificationToken.user_id == user.id,
-            VerificationToken.code == payload.code.strip(),
-            VerificationToken.used_at.is_(None),
-        )
-        .order_by(VerificationToken.id.desc())
-        .first()
+    query = db.query(VerificationToken).filter(
+        VerificationToken.user_id == user.id,
+        VerificationToken.used_at.is_(None),
     )
+    if payload.token:
+        query = query.filter(VerificationToken.token == payload.token.strip())
+    else:
+        query = query.filter(VerificationToken.code == (payload.code or "").strip())
+
+    vt = query.order_by(VerificationToken.id.desc()).first()
     if not vt:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
     exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
     if exp < now:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code has expired.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
     vt.used_at = now
     user.is_verified = True
@@ -226,18 +297,28 @@ def verify_email(payload: VerifyEmailRequest, request: Request, response: Respon
 
 
 @router.post("/resend")
-def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)) -> dict:
+def resend_verification(payload: ResendVerificationRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
-    check_rate_limit(db, f"resend:{email}", max_requests=5, window_seconds=120)
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"resend:{client_ip}:{email}", max_requests=5, window_seconds=120)
 
     user = db.query(User).filter(User.email == email).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-    if user.is_verified:
-        return {"message": "Account is already verified."}
+    if user and not user.is_verified and user.is_active:
+        try:
+            _issue_verification(db, user, user.campus)
+        except EmailDeliveryError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Verification email delivery is temporarily unavailable.",
+            )
 
-    _issue_verification(db, user, user.campus)
-    return {"message": "A new verification code has been sent to your local outbox."}
+    return {
+        "message": (
+            "If an unverified account exists for that email, a new verification code has been sent to the local outbox."
+            if settings.is_development
+            else "If an unverified account exists for that email, a new verification code has been sent."
+        )
+    }
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -299,6 +380,7 @@ async def logout(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> dict:
+    _validate_cookie_csrf(request)
     response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
     response.delete_cookie(MEDIA_COOKIE, path=MEDIA_PATH)
     tokens = {credentials.credentials if credentials else None, request.cookies.get(SESSION_COOKIE)}
@@ -319,50 +401,76 @@ async def logout(
 
 
 @router.post("/forgot-password")
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
-    check_rate_limit(db, f"forgot:{email}", max_requests=5, window_seconds=120)
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"forgot:{client_ip}:{email}", max_requests=5, window_seconds=120)
 
     user = db.query(User).filter(User.email == email).first()
     if user and user.is_active:
+        now = datetime.now(timezone.utc)
+        db.query(VerificationToken).filter(
+            VerificationToken.user_id == user.id,
+            VerificationToken.used_at.is_(None),
+        ).update({"used_at": now}, synchronize_session=False)
         code = f"{secrets.randbelow(900000) + 100000}"
+        token = secrets.token_urlsafe(24)
         vt = VerificationToken(
             user_id=user.id,
             code=code,
-            token=secrets.token_urlsafe(24),
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            token=token,
+            expires_at=now + timedelta(minutes=30),
         )
         db.add(vt)
         db.commit()
-        email_service.send_password_reset_email(user.email, code)
+        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?email={user.email}&token={token}"
+        try:
+            get_email_service().send_password_reset_email(user.email, code, reset_url)
+        except EmailDeliveryError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Password reset email delivery is temporarily unavailable.",
+            )
 
-    return {"message": "If an account exists for that email, a reset code has been sent to the local outbox."}
+    return {
+        "message": (
+            "If an account exists for that email, a reset code has been sent to the local outbox."
+            if settings.is_development
+            else "If an account exists for that email, a reset code has been sent."
+        )
+    }
 
 
 @router.post("/reset-password")
-async def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+async def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "local"
+    check_rate_limit(db, f"reset:{client_ip}:{email}", max_requests=10, window_seconds=300)
+
+    if not payload.code and not payload.token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code or token is required.")
+
     user = db.query(User).filter(User.email == email).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset request.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
 
     now = datetime.now(timezone.utc)
-    vt = (
-        db.query(VerificationToken)
-        .filter(
-            VerificationToken.user_id == user.id,
-            VerificationToken.code == payload.code.strip(),
-            VerificationToken.used_at.is_(None),
-        )
-        .order_by(VerificationToken.id.desc())
-        .first()
+    query = db.query(VerificationToken).filter(
+        VerificationToken.user_id == user.id,
+        VerificationToken.used_at.is_(None),
     )
+    if payload.token:
+        query = query.filter(VerificationToken.token == payload.token.strip())
+    else:
+        query = query.filter(VerificationToken.code == (payload.code or "").strip())
+
+    vt = query.order_by(VerificationToken.id.desc()).first()
     if not vt:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset code.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
 
     exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
     if exp < now:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code has expired.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
 
     vt.used_at = now
     user.password_hash = hash_password(payload.new_password)
