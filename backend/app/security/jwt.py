@@ -25,7 +25,8 @@ def create_access_token(user_id: int, extra: Optional[dict[str, Any]] = None, *,
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_refresh_token(user_id: int, *, version: int = 0, session_id: str | None = None) -> str:
+def create_refresh_token(user_id: int, *, version: int = 0, session_id: str | None = None,
+                         account_created: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "sub": str(user_id),
@@ -35,6 +36,8 @@ def create_refresh_token(user_id: int, *, version: int = 0, session_id: str | No
         "iat": now,
         "exp": now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     }
+    if account_created:
+        payload["account_created"] = account_created
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 

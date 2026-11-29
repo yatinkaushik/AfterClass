@@ -5,7 +5,9 @@ import type { DiscoveryCard } from "@/types/api";
 export const intentLabels: Record<string, string> = {
   dating: "Dating", friends: "Friendship", activity_partner: "Activity partners", open_to_anything: "Open to anything",
 };
-export function ProfileDetails({ card, children }: { card: DiscoveryCard; children?: ReactNode }) {
+export function ProfileDetails({ card, children, showCompatibility = true }: {
+  card: DiscoveryCard; children?: ReactNode; showCompatibility?: boolean;
+}) {
   const [index, setIndex] = useState(0);
   const photo = card.photos[index];
   return (
@@ -23,18 +25,20 @@ export function ProfileDetails({ card, children }: { card: DiscoveryCard; childr
       <p className="like-meta">{[card.pronouns, card.campus_name, card.department, card.degree_level, card.graduation_year].filter(Boolean).join(" · ")}</p>
       <p className="like-meta">Looking for <strong>{intentLabels[card.intent]?.toLowerCase() ?? "connections"}</strong></p>
       {card.bio && <section><h3>About</h3><p>{card.bio}</p></section>}
-      <section><h3>What you have in common</h3>
+      {showCompatibility && <section><h3>What you have in common</h3>
         <ul className="like-reasons">{card.compatibility_reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         {!!card.shared_interests?.length && <div className="like-tags" aria-label="Shared interests">
           {card.shared_interests.map((interest) => <span key={interest}>{interest}</span>)}
         </div>}
-      </section>
+      </section>}
       {!!card.interests.length && <section><h3>Interests</h3><div className="like-tags">
         {card.interests.map((interest, index) => <span key={index}>{interest}</span>)}
       </div></section>}
       {card.prompts.map((prompt, index) => <section key={index} className="like-prompt">
         <h3>{prompt.question}</h3><p>{prompt.answer}</p>
       </section>)}
+      {card.music_taste && (card.music_taste.anthem || card.music_taste.artists.length > 0 || card.music_taste.genres.length > 0) &&
+        <section><h3>Music</h3><p>{[card.music_taste.anthem, ...card.music_taste.artists, ...card.music_taste.genres].filter(Boolean).join(" · ")}</p></section>}
       {children}
     </>
   );

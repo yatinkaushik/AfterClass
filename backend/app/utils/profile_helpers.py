@@ -48,6 +48,7 @@ def discovery_age_range(profile: Profile) -> tuple[int, int]:
 
 
 def serialize_profile(user: User, profile: Profile) -> ProfileOut:
+    min_age, max_age = discovery_age_range(profile)
     return ProfileOut(
         user_id=user.id,
         handle=profile.handle,
@@ -76,6 +77,8 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
         show_read_receipts=profile.show_read_receipts,
         secret_crush_opt_in=profile.secret_crush_opt_in,
         blind_match_opt_in=profile.blind_match_opt_in,
+        min_age=min_age,
+        max_age=max_age,
         onboarding_completed=profile.onboarding_completed,
         photo_verified=profile.photo_verified,
         campus=CampusOut.model_validate(user.campus),

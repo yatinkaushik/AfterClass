@@ -145,6 +145,8 @@ class ProfileOut(BaseModel):
     show_read_receipts: bool = True
     secret_crush_opt_in: bool = True
     blind_match_opt_in: bool = False
+    min_age: int = 18
+    max_age: int = 99
     onboarding_completed: bool = True
     photo_verified: bool = False
     campus: CampusOut
@@ -158,6 +160,8 @@ class ProfileUpdate(BaseModel):
     pronouns: Optional[str] = Field(default=None, max_length=32)
     gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
     interested_in: Optional[list[str]] = None
+    min_age: Optional[int] = Field(default=None, ge=18, le=99)
+    max_age: Optional[int] = Field(default=None, ge=18, le=99)
     department: Optional[str] = Field(default=None, max_length=80)
     degree_level: Optional[str] = Field(default=None, max_length=48)
     graduation_year: Optional[int] = Field(default=None, ge=2024, le=2035)

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+import logging
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.blind_match import end_blind_activity, notify_blind_change
@@ -9,13 +12,34 @@ from app.models import PhotoVerificationRequest, Profile, User
 from app.moderation.guardrails import check_text_safety
 from app.schemas import DiscoveryCardOut, OnboardingOut, OnboardingUpdate, PhotoOrder, ProfileOut, ProfileUpdate
 from app.security.deps import get_current_verified_user
+from app.security.rate_limit import check_rate_limit
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
     DISCOVERY_MAX_AGE, DISCOVERY_MIN_AGE, ONBOARDING_STEP,
     calculate_age, discovery_age_range, get_blocked_user_ids, serialize_profile,
 )
+from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/profile", tags=["profile"])
+VERIFICATION_POSE = "Hold up two fingers beside your chin in a clear, well-lit photo."
+logger = logging.getLogger(__name__)
+
+
+def remove_photo(photo_id: str, *, evidence: bool = False) -> None:
+    try:
+        media_service.delete_photo(photo_id, evidence=evidence)
+    except OSError:
+        logger.warning("Could not remove a photo file after updating its access record.")
+
+
+def _cover_changed(db: Session, profile: Profile) -> list[str]:
+    profile.photo_verified = False
+    pending = db.query(PhotoVerificationRequest).filter_by(user_id=profile.user_id, status="pending").all()
+    for request in pending:
+        request.status = "rejected"
+        request.reviewer_notes = "Your cover photo changed. Submit a new photo when you are ready."
+        request.reviewed_at = datetime.now(timezone.utc)
+    return [request.image_id for request in pending]
 
 
 def own_profile(db: Session, user: User) -> Profile:
@@ -41,12 +65,16 @@ def apply_profile_update(profile: Profile, payload: ProfileUpdate) -> None:
         profile.bio = payload.bio.strip()
 
     if payload.display_name is not None:
+        if len(payload.display_name.strip()) < 2:
+            raise HTTPException(status_code=400, detail="Enter a display name with at least two characters.")
         profile.display_name = payload.display_name.strip()
     if payload.pronouns is not None:
         profile.pronouns = payload.pronouns.strip() or None
     if payload.gender is not None:
         profile.gender = payload.gender
     if payload.interested_in is not None:
+        if not payload.interested_in or not set(payload.interested_in) <= {"all", "woman", "man", "non_binary"}:
+            raise HTTPException(status_code=400, detail="Choose who you want to meet.")
         profile.interested_in_json = payload.interested_in
     if payload.department is not None:
         profile.department = payload.department.strip()
@@ -97,12 +125,20 @@ async def update_my_profile(
     db: Session = Depends(get_db),
 ) -> ProfileOut:
     leave_blind = payload.blind_match_opt_in is False or payload.is_paused is True or payload.is_incognito is True
-    if leave_blind:
-        _chat_write(db)
+    _chat_write(db)
     profile = own_profile(db, current_user)
     if payload.onboarding_completed is not None and payload.onboarding_completed != profile.onboarding_completed:
         raise HTTPException(status_code=400, detail="Complete your profile through onboarding.")
     apply_profile_update(profile, payload)
+    if payload.min_age is not None or payload.max_age is not None:
+        previous_min, previous_max = discovery_age_range(profile)
+        minimum = payload.min_age if payload.min_age is not None else previous_min
+        maximum = payload.max_age if payload.max_age is not None else previous_max
+        if minimum > maximum:
+            raise HTTPException(status_code=400, detail="Maximum age must be at least the minimum age.")
+        profile.personality_json = {
+            **(profile.personality_json or {}), DISCOVERY_MIN_AGE: minimum, DISCOVERY_MAX_AGE: maximum,
+        }
     affected = end_blind_activity(db, current_user.id) if leave_blind else []
     db.commit()
     await notify_blind_change(*affected)
@@ -110,13 +146,10 @@ async def update_my_profile(
 
 
 def serialize_onboarding(user: User, profile: Profile) -> OnboardingOut:
-    min_age, max_age = discovery_age_range(profile)
     return OnboardingOut(
         **serialize_profile(user, profile).model_dump(),
         birth_date=user.birth_date,
         step=(profile.personality_json or {}).get(ONBOARDING_STEP, 1),
-        min_age=min_age,
-        max_age=max_age,
     )
 
 
@@ -197,12 +230,17 @@ def reorder_photos(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> ProfileOut:
+    _chat_write(db)
     profile = own_profile(db, current_user)
     photos = {photo["id"]: photo for photo in (profile.photos_json or [])}
     if len(payload.photo_ids) != len(photos) or set(payload.photo_ids) != set(photos):
         raise HTTPException(status_code=409, detail="Photo list changed. Refresh and try again.")
+    cover_changed = bool(photos and payload.photo_ids[0] != next(iter(photos)))
     profile.photos_json = [photos[photo_id] for photo_id in payload.photo_ids]
+    obsolete = _cover_changed(db, profile) if cover_changed else []
     db.commit()
+    for image_id in obsolete:
+        remove_photo(image_id, evidence=True)
     return serialize_profile(current_user, profile)
 
 
@@ -212,21 +250,55 @@ async def upload_photo(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> ProfileOut:
-    profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
+    return await _save_photo(file, current_user, db)
 
+
+@router.put("/photos/{photo_id}", response_model=ProfileOut)
+async def replace_photo(
+    photo_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> ProfileOut:
+    return await _save_photo(file, current_user, db, replacing=photo_id)
+
+
+def _limit_upload(db: Session, user_id: int, *, evidence: bool = False) -> None:
+    _chat_write(db)
+    check_rate_limit(db, f"{'verification' if evidence else 'photo'}-upload:{user_id}",
+                     max_requests=5 if evidence else 20, window_seconds=3600)
+
+
+async def _save_photo(file: UploadFile, user: User, db: Session, replacing: str | None = None) -> ProfileOut:
+    _limit_upload(db, user.id)
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    _chat_write(db)
+    profile = own_profile(db, user)
     photos = list(profile.photos_json or [])
-    if len(photos) >= 6:
+    position = next((i for i, photo in enumerate(photos) if photo["id"] == replacing), None)
+    if replacing and position is None:
+        raise HTTPException(status_code=404, detail="Photo not found.")
+    if not replacing and len(photos) >= 6:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Maximum 6 profile photos allowed.")
 
-    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
-    photo_meta = media_service.save_profile_photo(current_user.id, raw_bytes)
-    photos.append(photo_meta)
+    photo_meta = media_service.save_profile_photo(user.id, raw_bytes)
+    if position is None:
+        photos.append(photo_meta)
+    else:
+        photos[position] = photo_meta
     profile.photos_json = photos
-    db.commit()
-    db.refresh(profile)
-    return serialize_profile(current_user, profile)
+    obsolete = _cover_changed(db, profile) if position == 0 or len(photos) == 1 else []
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        remove_photo(photo_meta["id"])
+        raise
+    if replacing:
+        remove_photo(replacing)
+    for image_id in obsolete:
+        remove_photo(image_id, evidence=True)
+    return serialize_profile(user, profile)
 
 
 @router.delete("/photos/{photo_id}", response_model=ProfileOut)
@@ -235,19 +307,20 @@ def delete_photo(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> ProfileOut:
-    profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
+    _chat_write(db)
+    profile = own_profile(db, current_user)
 
     photos = list(profile.photos_json or [])
     new_photos = [p for p in photos if p.get("id") != photo_id]
     if len(new_photos) == len(photos):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found.")
 
-    media_service.delete_photo(photo_id)
     profile.photos_json = new_photos
+    obsolete = _cover_changed(db, profile) if photos[0]["id"] == photo_id else []
     db.commit()
-    db.refresh(profile)
+    remove_photo(photo_id)
+    for image_id in obsolete:
+        remove_photo(image_id, evidence=True)
     return serialize_profile(current_user, profile)
 
 
@@ -268,25 +341,34 @@ def get_by_handle(
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def delete_my_account(
+async def delete_my_account(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> None:
-    profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if profile:
-        for ph in (profile.photos_json or []):
-            if ph.get("id"):
-                media_service.delete_photo(ph["id"])
+    _chat_write(db)
+    user_id = current_user.id
+    profile = current_user.profile
+    photo_ids = [photo["id"] for photo in profile.photos_json or []] if profile else []
+    evidence_ids = db.scalars(db.query(PhotoVerificationRequest.image_id).filter_by(user_id=user_id).statement).all()
+    affected = end_blind_activity(db, user_id)
     db.delete(current_user)
     db.commit()
+    for photo_id in photo_ids:
+        remove_photo(photo_id)
+    for image_id in evidence_ids:
+        remove_photo(image_id, evidence=True)
+    await ws_manager.close_invalid(user_id)
+    await notify_blind_change(*affected)
 
 
 @router.get("/export")
 def export_my_data(
+    response: Response,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Export personal profile data as JSON for user transparency."""
+    response.headers["Cache-Control"] = "no-store"
     profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
     return {
         "email": current_user.email,
@@ -296,24 +378,63 @@ def export_my_data(
     }
 
 
+def _latest_verification(db: Session, user_id: int) -> PhotoVerificationRequest | None:
+    return db.query(PhotoVerificationRequest).filter_by(user_id=user_id).order_by(
+        PhotoVerificationRequest.id.desc(),
+    ).first()
+
+
+@router.get("/photo-verification")
+def photo_verification_status(
+    response: Response,
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    profile = own_profile(db, current_user)
+    latest = _latest_verification(db, current_user.id)
+    if latest and latest.status == "approved" and not profile.photo_verified:
+        latest = None
+    return {
+        "status": latest.status if latest else ("approved" if profile.photo_verified else "not_submitted"),
+        "pose_prompt": VERIFICATION_POSE,
+        "reviewer_notes": latest.reviewer_notes if latest else None,
+        "image_url": latest.image_url if latest and latest.status == "pending" else None,
+    }
+
+
 @router.post("/photo-verification", status_code=status.HTTP_201_CREATED)
 async def submit_photo_verification(
-    pose_prompt: str = Form("Hold up two fingers near your chin"),
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Submit a local manual photo verification pose for moderator review."""
+    _limit_upload(db, current_user.id, evidence=True)
     raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
-    saved = media_service.save_profile_photo(current_user.id, raw_bytes)
+    _chat_write(db)
+    profile = own_profile(db, current_user)
+    if not (profile.onboarding_completed and profile.photos_json and current_user.campus.is_active
+            and current_user.age_verified_18_plus and calculate_age(current_user.birth_date) >= 18):
+        raise HTTPException(status_code=403, detail="Complete your profile and add a profile photo first.")
+    if profile.photo_verified or db.query(PhotoVerificationRequest.id).filter_by(
+        user_id=current_user.id, status="pending",
+    ).first():
+        raise HTTPException(status_code=409, detail="Your photo check is already pending or approved.")
+    saved = media_service.save_profile_photo(current_user.id, raw_bytes, evidence=True)
     req = PhotoVerificationRequest(
         user_id=current_user.id,
-        pose_prompt=pose_prompt,
+        pose_prompt=VERIFICATION_POSE,
         image_id=saved["id"],
         image_url=saved["url"],
         status="pending",
     )
     db.add(req)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        remove_photo(saved["id"], evidence=True)
+        raise
     db.refresh(req)
     return {"id": req.id, "status": req.status, "message": "Submitted for local moderator review."}

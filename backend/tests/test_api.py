@@ -348,6 +348,7 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     bm_data = bm.json()
     assert bm_data["status"] == "active"
     assert bm_data["revealed_user"] is None
+    assert "/uploads/" not in bm.text
     assert bm_data["my_alias"] != bm_data["other_alias"]
     sess_id = bm_data["id"]
 
@@ -385,8 +386,7 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     buf.seek(0)
     pv = client.post(
         "/api/v1/profile/photo-verification",
-        headers=diya_hdr,
-        data={"pose_prompt": "Two fingers near chin"},
+        headers=_login(client, "rohan.ai@srmist.edu.in"),
         files={"file": ("pose.jpg", buf, "image/jpeg")},
     )
     assert pv.status_code == 201
@@ -1197,3 +1197,171 @@ def test_weekly_pick_uses_existing_mutual_match_path(client: TestClient):
     assert [row["origin"] for row in matches if row["id"] == first["match_id"]] == ["weekly_pick"]
     link = f"/chat/{first['match_id']}"
     assert len([n for n in client.get("/api/v1/notifications", headers=partner).json() if n["link"] == link]) == 1
+
+
+def _private_image() -> bytes:
+    image = Image.new("RGB", (48, 48), "pink")
+    metadata = Image.Exif()
+    metadata[0x010F] = "private camera"
+    metadata[0x8825] = {1: "N", 2: (12.0, 30.0, 0.0)}
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", exif=metadata)
+    return buffer.getvalue()
+
+
+def test_protected_media_rechecks_session_and_visibility(client: TestClient):
+    from app.models import Campus, Profile, User
+
+    viewer = _login(client, "ananya.ece@srmist.edu.in")
+    owner = _login(client, "aarav.cse@srmist.edu.in")
+    protected = "/api/v1/profile"
+    files = {"file": ("photo.jpg", _private_image(), "image/jpeg")}
+    response = client.post(protected + "/photos", headers=owner, files=files)
+    assert response.status_code == 200, response.text
+    profile = response.json()
+    old_photo, new_photo = profile["photos"][0], profile["photos"][-1]
+    url = new_photo["url"]
+    assert client.get(url).status_code == 200  # Browser cookie, with no bearer header.
+    with TestClient(app) as anonymous:
+        assert anonymous.get(url).status_code == 401
+        assert anonymous.get(old_photo["url"]).status_code == 401
+        assert anonymous.get("/uploads/..%2Fafterclass.db").status_code == 404
+    assert client.get(url, headers={**viewer, "sec-fetch-site": "cross-site"}).status_code == 404
+    for variant in (url, new_photo["thumb_url"], old_photo["url"]):
+        image = client.get(variant, headers=viewer)
+        assert image.status_code == 200, image.text[:100] if image.status_code != 200 else ""
+        assert image.headers["cache-control"] == "private, no-store"
+        assert image.headers["cross-origin-resource-policy"] == "same-origin"
+    assert not Image.open(io.BytesIO(client.get(url, headers=viewer).content)).getexif()
+    assert client.head(url, headers=viewer).status_code == 200
+    assert client.get("/uploads/unknown.webp", headers=viewer).status_code == 404
+
+    owner_id = profile["user_id"]
+    viewer_id = client.get(protected + "/me", headers=viewer).json()["user_id"]
+    for blocker, target_id in ((owner, viewer_id), (viewer, owner_id)):
+        block = f"/api/v1/safety/block/{target_id}"
+        assert client.post(block, headers=blocker).status_code == 201
+        assert client.get(url, headers=viewer).status_code == 404
+        assert client.delete(block, headers=blocker).status_code == 204
+    for setting in ("is_paused", "is_incognito"):
+        assert client.put(protected + "/me", headers=owner, json={setting: True}).is_success
+        assert client.get(url, headers=viewer).status_code == 404
+        assert client.get(url, headers=owner).status_code == 200
+        assert client.put(protected + "/me", headers=owner, json={setting: False}).is_success
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        user = db.query(Profile).filter_by(handle="ananya.ece").one().user
+        home = user.campus_id
+        user.campus_id = db.query(Campus.id).filter(Campus.id != home).first()[0]
+        db.commit()
+        assert client.get(url, headers=viewer).status_code == 404
+        user.campus_id = home
+        db.commit()
+    finally:
+        dependency.close()
+    assert client.put(protected + "/photos/" + new_photo["id"], headers=viewer, files=files).status_code == 404
+    first = client.put(protected + "/photos/order", headers=owner, json={"photo_ids": [new_photo["id"], old_photo["id"]]})
+    assert first.status_code == 200 and first.json()["photos"][0] == new_photo
+    replacement = client.put(protected + "/photos/" + new_photo["id"], headers=owner, files=files)
+    assert replacement.status_code == 200 and replacement.json()["photos"][0]["id"] != new_photo["id"]
+    assert client.get(url, headers=owner).status_code == 404
+    current_url = replacement.json()["photos"][0]["url"]
+    stale_cookie = client.cookies.get("afterclass_media")
+    assert client.post("/api/v1/auth/logout", headers=owner).is_success
+    assert client.get(current_url).status_code == 401
+    assert client.get(current_url, headers={"Cookie": f"afterclass_media={stale_cookie}"}).status_code == 401
+    assert client.get(current_url, headers=owner).status_code == 401
+    owner = _login(client, "aarav.cse@srmist.edu.in")
+    assert client.get(current_url, headers=viewer).status_code == 200
+    assert client.delete(protected + "/me", headers=owner).status_code == 204
+    assert client.get(current_url, headers=viewer).status_code == 404
+    assert client.get(old_photo["url"], headers=viewer).status_code == 404
+    assert client.get(current_url, headers=owner).status_code == 401
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        viewer_user = db.get(User, viewer_id)
+        db.add(User(id=owner_id, email="replacement@srmist.edu.in", password_hash=viewer_user.password_hash,
+                    campus_id=viewer_user.campus_id, birth_date=viewer_user.birth_date, age_verified_18_plus=True,
+                    is_verified=True))
+        db.commit()
+        assert client.get(protected + "/me", headers=owner).status_code == 401
+    finally:
+        dependency.close()
+
+
+def test_image_validation_and_manual_verification(client: TestClient):
+    admin = _login(client, "aarav.cse@srmist.edu.in")
+    owner = _login(client, "rohan.ai@srmist.edu.in")
+    peer = _login(client, "diya.mba@srmist.edu.in")
+    profile_api = "/api/v1/profile"
+    verify = profile_api + "/photo-verification"
+    admin_api = "/api/v1/admin/verifications"
+    oversized = io.BytesIO()
+    Image.new("RGB", (6001, 4)).save(oversized, "PNG")
+    animated = io.BytesIO()
+    Image.new("RGB", (12, 12), "red").save(animated, "WEBP", save_all=True,
+                                                        append_images=[Image.new("RGB", (12, 12), "pink")])
+    for raw in (b"<!doctype html><script>alert(1)</script>", _private_image()[:20], oversized.getvalue(),
+                animated.getvalue(), b"x" * (8 * 1024 * 1024 + 1)):
+        assert client.post(profile_api + "/photos", headers=owner, files={"file": ("bad.jpg", raw, "image/jpeg")}).status_code == 400
+    invalid_file = {"file": ("bad.jpg", b"invalid", "image/jpeg")}
+    for _ in range(15):
+        assert client.post(profile_api + "/photos", headers=owner, files=invalid_file).status_code == 400
+    assert client.post(profile_api + "/photos", headers=owner, files=invalid_file).status_code == 429
+    files = {"file": ("pose.jpg", _private_image(), "image/jpeg")}
+    sent = client.post(verify, headers=owner, files=files)
+    assert sent.status_code == 201, sent.text
+    assert client.post(verify, headers=owner, files=files).status_code == 409
+    status = client.get(verify, headers=owner).json()
+    assert status["status"] == "pending"
+    url = status["image_url"]
+    assert client.get(url, headers=owner).status_code == 200
+    assert client.get(url, headers=admin).status_code == 200
+    assert client.get(url, headers=peer).status_code == 404
+    assert client.get(url.replace(".webp", "_thumb.webp"), headers=admin).status_code == 404
+    assert url not in client.get(profile_api + "/me", headers=owner).text
+    assert url not in client.get("/api/v1/discovery/feed", headers=peer).text
+    listing = client.get(admin_api, headers=admin).json()
+    reference = listing[0]["reference_url"]
+    assert client.get(reference, headers=admin).status_code == 200
+    assert client.get(reference, headers=peer).status_code == 404
+    path = f"{admin_api}/{sent.json()['id']}/review"
+    assert client.get(admin_api, headers=peer).status_code == 403
+    assert client.post(path, headers=owner, json={"decision": "approved"}).status_code == 403
+    assert client.post(path, headers=admin, json={"decision": "rejected"}).status_code == 422
+    assert client.post(path, headers=admin, json={"decision": "rejected", "notes": "Use better lighting."}).status_code == 200
+    assert client.get(url, headers=admin).status_code == 404
+    assert client.get(reference, headers=admin).status_code == 404
+    assert client.get(verify, headers=owner).json()["reviewer_notes"] == "Use better lighting."
+    assert client.post(path, headers=admin, json={"decision": "approved"}).status_code == 409
+    renewed = client.post(verify, headers=owner, files=files)
+    assert renewed.status_code == 201
+    approval = f"{admin_api}/{renewed.json()['id']}/review"
+    assert client.post(approval, headers=admin, json={"decision": "approved"}).status_code == 200
+    assert client.get(verify, headers=owner).json()["status"] == "approved"
+    assert client.get(profile_api + "/me", headers=owner).json()["photo_verified"]
+    assert any(item["action"] == "photo_verification_approved" for item in client.get("/api/v1/admin/audit-logs", headers=admin).json())
+
+
+def test_profile_preferences_and_export_stay_private(client: TestClient):
+    owner = _login(client, "ananya.ece@srmist.edu.in")
+    peer = _login(client, "diya.mba@srmist.edu.in")
+    endpoint = "/api/v1/profile"
+    updated = client.put(endpoint + "/me", headers=owner, json={
+        "bio": "I make playlists for the campus shuttle.", "show_department": False, "hide_graduation_year": True,
+        "min_age": 19, "max_age": 24, "blind_match_opt_in": True, "secret_crush_opt_in": False,
+    })
+    assert updated.is_success, updated.text
+    saved = client.get(endpoint + "/me", headers=owner).json()
+    assert saved["bio"] == "I make playlists for the campus shuttle."
+    assert (saved["min_age"], saved["max_age"]) == (19, 24)
+    assert saved["blind_match_opt_in"] and not saved["secret_crush_opt_in"]
+    public = client.get(endpoint + "/by-handle/ananya.ece", headers=peer).json()
+    assert public["department"] is None and public["graduation_year"] is None
+    assert {"email", "birth_date", "min_age", "is_incognito"}.isdisjoint(public)
+    export = client.get(endpoint + "/export", headers=owner)
+    assert export.headers["cache-control"] == "no-store"
+    assert export.json()["profile"]["min_age"] == 19
+    assert export.json()["email"] == "ananya.ece@srmist.edu.in"

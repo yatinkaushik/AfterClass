@@ -1,4 +1,6 @@
 import io
+import re
+import struct
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -10,17 +12,20 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from app.core.config import settings
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB
+MAX_IMAGE_SIDE = 6000
+MAX_IMAGE_PIXELS = 22_000_000
+IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 
 class MediaStorageService(ABC):
     """Abstract media storage interface (local filesystem now, S3/R2 later)."""
 
     @abstractmethod
-    def save_profile_photo(self, user_id: int, raw_bytes: bytes) -> dict[str, Any]:
+    def save_profile_photo(self, user_id: int, raw_bytes: bytes, *, evidence: bool = False) -> dict[str, Any]:
         raise NotImplementedError
 
     @abstractmethod
-    def delete_photo(self, photo_id: str) -> None:
+    def delete_photo(self, photo_id: str, *, evidence: bool = False) -> None:
         raise NotImplementedError
 
 
@@ -31,23 +36,30 @@ class LocalImageService(MediaStorageService):
         self.upload_dir = upload_dir or settings.upload_path
         self.upload_dir.mkdir(parents=True, exist_ok=True)
 
-    def save_profile_photo(self, user_id: int, raw_bytes: bytes) -> dict[str, Any]:
+    def save_profile_photo(self, user_id: int, raw_bytes: bytes, *, evidence: bool = False) -> dict[str, Any]:
         if len(raw_bytes) > MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Image exceeds 8 MB limit",
             )
         try:
-            img = Image.open(io.BytesIO(raw_bytes))
-            img = ImageOps.exif_transpose(img)
-            img = img.convert("RGB")
-        except Exception:
+            with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
+                width, height = source.size
+                if max(width, height) > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
+                    raise ValueError("Image dimensions exceed the limit")
+                if getattr(source, "is_animated", False):
+                    raise ValueError("Animated images are unsupported")
+                source.verify()
+            with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
+                img = ImageOps.exif_transpose(source).convert("RGB")
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, OverflowError,
+                IndexError, TypeError, struct.error):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or unsupported image file",
+                detail="Choose a valid still JPEG, PNG, or WebP image up to 6000 pixels per side and 22 megapixels.",
             )
 
-        photo_id = f"u{user_id}_{uuid4().hex[:12]}"
+        photo_id = uuid4().hex
         full_name = f"{photo_id}.webp"
         thumb_name = f"{photo_id}_thumb.webp"
 
@@ -55,8 +67,17 @@ class LocalImageService(MediaStorageService):
         full_img = ImageOps.fit(img, (900, 1125), method=Image.Resampling.LANCZOS)
         thumb_img = ImageOps.fit(img, (320, 400), method=Image.Resampling.LANCZOS)
 
-        full_img.save(self.upload_dir / full_name, format="WEBP", quality=86, method=4)
-        thumb_img.save(self.upload_dir / thumb_name, format="WEBP", quality=80, method=4)
+        directory = self.upload_dir / "verification" if evidence else self.upload_dir
+        directory.mkdir(exist_ok=True)
+        full_img.info.clear()
+        thumb_img.info.clear()
+        try:
+            full_img.save(directory / full_name, format="WEBP", quality=86, method=4)
+            if not evidence:
+                thumb_img.save(directory / thumb_name, format="WEBP", quality=80, method=4)
+        except OSError:
+            self.delete_photo(photo_id, evidence=evidence)
+            raise
 
         return {
             "id": photo_id,
@@ -64,11 +85,13 @@ class LocalImageService(MediaStorageService):
             "thumb_url": f"/uploads/{thumb_name}",
         }
 
-    def delete_photo(self, photo_id: str) -> None:
-        for suffix in (".webp", "_thumb.webp", ".png"):
-            p = self.upload_dir / f"{photo_id}{suffix}"
-            if p.exists():
-                p.unlink(missing_ok=True)
+    def delete_photo(self, photo_id: str, *, evidence: bool = False) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", photo_id):
+            return
+        directories = (self.upload_dir / "verification", self.upload_dir) if evidence else (self.upload_dir,)
+        for directory in directories:
+            for suffix in (".webp", "_thumb.webp", ".png"):
+                (directory / f"{photo_id}{suffix}").unlink(missing_ok=True)
 
     def generate_demo_avatar(
         self,

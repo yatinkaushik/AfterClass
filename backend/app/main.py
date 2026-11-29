@@ -1,9 +1,8 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-
 from app.api.v1.router import api_router
+from app.api.v1.media import router as media_router
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
@@ -37,7 +36,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/uploads", StaticFiles(directory=str(settings.upload_path)), name="uploads")
+app.include_router(media_router)
 app.include_router(api_router)
 
 

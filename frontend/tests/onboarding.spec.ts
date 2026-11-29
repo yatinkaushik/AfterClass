@@ -121,7 +121,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     const photos = page.getByRole("list", { name: "Profile photos" });
     const images = photos.getByRole("img", { name: /^Profile photo/ });
     await file.setInputFiles("public/manifest.webmanifest");
-    await expect(page.getByRole("alert")).toHaveText("Invalid or unsupported image file");
+    await expect(page.getByRole("alert")).toContainText("Choose a valid still JPEG, PNG, or WebP image");
     await file.setInputFiles("public/portraits/aarav.webp");
     await expect(images).toHaveCount(1);
     const initialCover = await images.first().getAttribute("src");

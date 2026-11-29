@@ -1,4 +1,4 @@
-import type { FormEvent, RefObject } from "react";
+import { useState, type FormEvent, type RefObject } from "react";
 import { Send } from "lucide-react";
 
 export function messageDate(value: string) {
@@ -6,8 +6,11 @@ export function messageDate(value: string) {
 }
 
 export function ChatAvatar({ name, photo }: { name: string; photo?: string }) {
+  const [unavailable, setUnavailable] = useState<string>();
   return <span className="chat-avatar" aria-hidden="true">
-    {photo ? <img src={photo} alt="" /> : name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}
+    {photo && unavailable !== photo
+      ? <img src={photo} alt="" onError={() => setUnavailable(photo)} />
+      : name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}
   </span>;
 }
 

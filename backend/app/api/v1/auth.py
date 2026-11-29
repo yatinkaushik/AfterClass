@@ -24,7 +24,8 @@ from app.schemas import (
 )
 from app.scripts.seed import CORE_STUDENTS, DEMO_PASSWORD, EXTRA_PROFILES
 from app.security.deps import (
-    authenticate_access_token, bearer_scheme, get_current_user, session_digest, session_revoked,
+    account_generation, authenticate_access_token, bearer_scheme, get_current_user, session_digest,
+    session_revoked, token_belongs_to_account,
 )
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.passwords import hash_password, verify_password
@@ -48,18 +49,40 @@ DEMO_EMAILS = {student["email"] for student in CORE_STUDENTS} | {
 
 SESSION_COOKIE = "afterclass_session"
 SESSION_PATH = "/api/v1/auth"
+MEDIA_COOKIE = "afterclass_media"
+MEDIA_PATH = "/uploads"
+
+
+def _set_media_cookie(request: Request, response: Response, token: str) -> None:
+    response.set_cookie(
+        MEDIA_COOKIE, token, httponly=True, samesite="strict",
+        secure=request.url.scheme == "https" or settings.APP_ENV != "development",
+        path=MEDIA_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 
 def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
     session_id = uuid4().hex
-    access = create_access_token(user.id, {"is_admin": user.is_admin}, version=user.session_version, session_id=session_id)
+    tokens = _session_tokens(user, session_id)
     response.set_cookie(
-        SESSION_COOKIE, access, httponly=True, samesite="strict",
+        SESSION_COOKIE, tokens.access_token, httponly=True, samesite="strict",
         secure=request.url.scheme == "https" or settings.APP_ENV != "development",
         path=SESSION_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
     response.headers["Cache-Control"] = "no-store"
-    return TokenResponse(access_token=access, refresh_token=create_refresh_token(user.id, version=user.session_version, session_id=session_id))
+    if user.is_verified:
+        _set_media_cookie(request, response, tokens.access_token)
+    return tokens
+
+
+def _session_tokens(user: User, session_id: str) -> TokenResponse:
+    generation = account_generation(user)
+    return TokenResponse(
+        access_token=create_access_token(user.id, {"is_admin": user.is_admin, "account_created": generation},
+                                         version=user.session_version, session_id=session_id),
+        refresh_token=create_refresh_token(user.id, version=user.session_version, session_id=session_id,
+                                           account_created=generation),
+    )
 
 
 @router.get("/session")
@@ -70,10 +93,12 @@ def browser_session(request: Request, response: Response, db: Session = Depends(
         try:
             user = get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
             if user.is_verified:
+                _set_media_cookie(request, response, token)
                 return {"access_token": token}
         except HTTPException:
             pass
         response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    response.delete_cookie(MEDIA_COOKIE, path=MEDIA_PATH)
     return {"access_token": None}
 
 
@@ -260,14 +285,11 @@ def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -
     if session_revoked(db, payload.refresh_token, decoded):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
     user = db.query(User).filter(User.id == int(decoded["sub"]), User.is_active == True).first()  # noqa: E712
-    if not user or user.is_suspended or decoded.get("version", 0) != user.session_version:
+    if (not user or user.is_suspended or decoded.get("version", 0) != user.session_version
+            or not token_belongs_to_account(user, decoded)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable.")
 
-    session_id = decoded["sid"]
-    return TokenResponse(
-        access_token=create_access_token(user.id, {"is_admin": user.is_admin}, version=user.session_version, session_id=session_id),
-        refresh_token=create_refresh_token(user.id, version=user.session_version, session_id=session_id),
-    )
+    return _session_tokens(user, decoded["sid"])
 
 
 @router.post("/logout")
@@ -278,6 +300,7 @@ async def logout(
     db: Session = Depends(get_db),
 ) -> dict:
     response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    response.delete_cookie(MEDIA_COOKIE, path=MEDIA_PATH)
     tokens = {credentials.credentials if credentials else None, request.cookies.get(SESSION_COOKIE)}
     for token in tokens - {None}:
         if db.get_bind().dialect.name == "sqlite":

@@ -207,9 +207,9 @@ def _compute_feed(
 
         if intent and p.intent != intent and p.intent != "open_to_anything":
             continue
-        if department and department.lower() not in p.department.lower():
+        if department and (not p.show_department or department.lower() not in p.department.lower()):
             continue
-        if graduation_year and p.graduation_year != graduation_year:
+        if graduation_year and (p.hide_graduation_year or p.graduation_year != graduation_year):
             continue
         if interest:
             p_interests = {i.lower() for i in (p.interests_json or [])}

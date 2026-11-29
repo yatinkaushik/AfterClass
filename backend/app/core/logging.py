@@ -24,6 +24,8 @@ class StructuredFormatter(logging.Formatter):
 def configure_logging(debug: bool = False) -> None:
     root = logging.getLogger()
     root.setLevel(logging.DEBUG if debug else logging.INFO)
+    # Pillow's debug output can include source camera and GPS metadata.
+    logging.getLogger("PIL").setLevel(logging.WARNING)
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(StructuredFormatter())
     root.handlers.clear()

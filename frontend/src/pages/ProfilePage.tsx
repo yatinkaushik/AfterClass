@@ -1,309 +1,364 @@
-import { useEffect, useState } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Plus, Trash2, Upload } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Eye, ShieldCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BrandMark } from "@/components/BrandMark";
+import { InteractionDialog } from "@/components/InteractionDialog";
+import { intentLabels, ProfileDetails } from "@/components/ProfileDetails";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
-import type { MatchUserPreview, Profile } from "@/types/api";
+import type { DiscoveryCard, MatchUserPreview, PhotoVerification, Profile } from "@/types/api";
+import "@/styles/profile.css";
+
+const root = "/api/v1/profile";
+const imageFormats = "image/jpeg,image/png,image/webp";
+const genders = [["all", "Everyone"], ["woman", "Women"], ["man", "Men"], ["non_binary", "Nonbinary students"]];
+const traits = {
+  social_energy: "Social energy", spontaneity: "Spontaneity", night_owl: "Night owl",
+  deep_talk: "Deep conversations", adventure: "Adventure",
+};
+const privacyGroups = [
+  { title: "Discovery visibility", controls: [
+    ["is_paused", "Pause Discovery", "Hide your profile and photos from other students. Existing chats stay available."],
+    ["is_incognito", "Incognito Discovery", "Your profile is visible to eligible students you like. Blind Match closes when you turn this on."],
+    ["show_department", "Show my department", "Include your department in the profile other students see."],
+    ["hide_graduation_year", "Hide my graduation year", "Keep your graduation year off your public profile."],
+  ] },
+  { title: "Conversation and matching", controls: [
+    ["secret_crush_opt_in", "Allow Secret Crush", "Allow a reveal when both eligible students have saved each other."],
+    ["blind_match_opt_in", "Allow Blind Match", "Enable anonymous matchmaking. You still choose when to join the queue."],
+    ["show_read_receipts", "Share chat read receipts", "Both people must allow receipts before a new read is shared."],
+  ] },
+] as const;
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="profile-panel"><h2>{title}</h2>{children}</section>;
+}
+
+function csv(value: FormDataEntryValue | null, limit: number) {
+  return String(value ?? "").split(",").map((part) => part.trim()).filter(Boolean).slice(0, limit);
+}
+
+function EditForm({ profile, onSave, busy }: {
+  profile: Profile; onSave: (fields: Partial<Profile>) => void; busy: boolean;
+}) {
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const string = (key: string) => String(values.get(key) ?? "").trim();
+    const prompts = Array.from({ length: 4 }, (_, i) => ({ question: string("question" + i), answer: string("answer" + i) }));
+    const personality = { ...profile.personality };
+    for (const key of Object.keys(traits) as (keyof Profile["personality"])[]) {
+      personality[key] = Number(values.get(key));
+    }
+    onSave({
+      display_name: string("name"), pronouns: string("pronouns"), department: string("department"),
+      degree_level: string("degree"), graduation_year: Number(values.get("year")), bio: string("bio"),
+      intent: string("intent") as Profile["intent"], interests: csv(values.get("interests"), 12),
+      prompts: prompts.filter(({ question, answer }) => question && answer), personality,
+      music_taste: { artists: csv(values.get("artists"), 12), genres: csv(values.get("genres"), 12), anthem: string("anthem") },
+    });
+  }
+  return <form className="profile-form" onSubmit={save}>
+    <div className="profile-fields">
+      <label>Display name<input name="name" defaultValue={profile.display_name} required minLength={2} maxLength={80} /></label>
+      <label>Pronouns<input name="pronouns" defaultValue={profile.pronouns ?? ""} maxLength={32} /></label>
+      <label>Department<input name="department" defaultValue={profile.department} required maxLength={80} /></label>
+      <label>Degree<input name="degree" defaultValue={profile.degree_level} required maxLength={48} /></label>
+      <label>Graduation year<input name="year" type="number" min={2024} max={2035} defaultValue={profile.graduation_year} required /></label>
+      <label>Looking for<select name="intent" defaultValue={profile.intent}>
+        {Object.entries(intentLabels).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
+      </select></label>
+    </div>
+    <label>Bio<textarea name="bio" rows={4} maxLength={500} defaultValue={profile.bio} /></label>
+    <label>Interests (comma separated)<input name="interests" defaultValue={profile.interests.join(", ")} /></label>
+    <details><summary>Personality prompts</summary>
+      {Array.from({ length: 4 }, (_, i) => <fieldset key={i} className="profile-fields">
+        <label>Prompt {i + 1}<input name={"question" + i} defaultValue={profile.prompts[i]?.question} maxLength={120} /></label>
+        <label>Answer {i + 1}<textarea name={"answer" + i} defaultValue={profile.prompts[i]?.answer} maxLength={300} /></label>
+      </fieldset>)}
+    </details>
+    <details><summary>Music</summary><div className="profile-fields">
+      <label>Artists (comma separated)<input name="artists" defaultValue={profile.music_taste.artists.join(", ")} /></label>
+      <label>Genres (comma separated)<input name="genres" defaultValue={profile.music_taste.genres.join(", ")} /></label>
+      <label>Favourite track<input name="anthem" defaultValue={profile.music_taste.anthem} maxLength={120} /></label>
+    </div></details>
+    <details><summary>Compatibility traits</summary>
+      {Object.entries(traits).map(([key, label]) => <label className="profile-range" key={key}>{label}
+        <input type="range" min={1} max={5} name={key} defaultValue={profile.personality[key as keyof Profile["personality"]]} />
+      </label>)}
+    </details>
+    <button className="interaction-button primary" disabled={busy}>{busy ? "Saving…" : "Save profile"}</button>
+  </form>;
+}
+
+function VerificationPanel({ busy, upload }: { busy: boolean; upload: (event: ChangeEvent<HTMLInputElement>) => void }) {
+  const query = useQuery({ queryKey: ["photo-verification"], queryFn: () => apiFetch<PhotoVerification>(root + "/photo-verification") });
+  const review = query.data;
+  return <Section title="Photo verification">
+    <p>A campus moderator compares a private pose photo with your profile picture to check that they look like the same person.</p>
+    {query.isPending && <p role="status">Loading verification…</p>}
+    {query.isError && <button className="interaction-button" onClick={() => void query.refetch()}>Retry verification status</button>}
+    {review && <div className="profile-stack">
+      <strong>{({ not_submitted: "Ready to submit", pending: "Pending review", approved: "Approved", rejected: "Photo check rejected" })[review.status]}</strong>
+      {review.status === "pending" && <>
+        <p>Only you and authorized campus moderators can view the evidence while it is under review.</p>
+        {review.image_url && <img className="profile-evidence" src={review.image_url} alt="Your pending verification photo" />}
+      </>}
+      {review.status === "rejected" && review.reviewer_notes && <p>{review.reviewer_notes}</p>}
+      {(review.status === "not_submitted" || review.status === "rejected") && <>
+        <p>{review.pose_prompt}</p>
+        <label className="profile-upload interaction-button">
+          <Camera size={17} aria-hidden="true" /> {review.status === "rejected" ? "Resubmit verification photo" : "Submit verification photo"}
+          <input type="file" aria-label="Verification photo" accept={imageFormats} disabled={busy} onChange={upload} />
+        </label>
+      </>}
+    </div>}
+  </Section>;
+}
 
 export function ProfilePage() {
-  const queryClient = useQueryClient();
-  const pushToast = useAuthStore((s) => s.pushToast);
-
-  const { data: profile, isLoading } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => apiFetch<Profile>("/api/v1/profile/me"),
-  });
-
-  const { data: blockedUsers = [] } = useQuery({
-    queryKey: ["blocked-users"],
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>(root + "/me") });
+  const profile = query.data;
+  const [mode, setMode] = useState<"profile" | "privacy">("profile");
+  const [index, setIndex] = useState(0);
+  const [panel, setPanel] = useState<"edit" | "preview" | "remove" | "delete">();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const blocks = useQuery({
+    queryKey: ["blocked-users"], enabled: mode === "privacy",
     queryFn: () => apiFetch<MatchUserPreview[]>("/api/v1/safety/blocks"),
   });
-
-  const [bio, setBio] = useState("");
-  const [intent, setIntent] = useState<Profile["intent"]>("open_to_anything");
-  const [isIncognito, setIsIncognito] = useState(false);
-  const [visibility, setVisibility] = useState({
-    is_paused: false, show_department: true, hide_graduation_year: false, secret_crush_opt_in: true, show_read_receipts: true,
+  const preview = useQuery({
+    queryKey: ["profile-preview", profile?.handle], enabled: panel === "preview" && !!profile?.handle,
+    queryFn: () => apiFetch<DiscoveryCard>(root + "/by-handle/" + encodeURIComponent(profile!.handle)),
   });
-  const [interestsText, setInterestsText] = useState("");
-  const [personality, setPersonality] = useState({
-    social_energy: 3,
-    spontaneity: 3,
-    night_owl: 3,
-    deep_talk: 3,
-    adventure: 3,
-  });
-  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (profile) {
-      setBio(profile.bio);
-      setIntent(profile.intent);
-      setIsIncognito(profile.is_incognito);
-      setVisibility({
-        is_paused: profile.is_paused,
-        show_department: profile.show_department,
-        hide_graduation_year: profile.hide_graduation_year,
-        secret_crush_opt_in: profile.secret_crush_opt_in,
-        show_read_receipts: profile.show_read_receipts,
-      });
-      setInterestsText(profile.interests.join(", "));
-      setPersonality(profile.personality);
-    }
-  }, [profile]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
+  async function run(action: () => Promise<void>, success: string, close = false) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
     try {
-      await apiFetch("/api/v1/profile/me", {
-        method: "PUT",
-        body: JSON.stringify({
-          bio,
-          intent,
-          is_incognito: isIncognito,
-          ...visibility,
-          interests: interestsText
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
-          personality,
-        }),
-      });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      queryClient.invalidateQueries({ queryKey: ["discovery"] });
-      pushToast({ title: "Profile updated!", tone: "success" });
-    } catch (err: any) {
-      pushToast({ title: "Update failed", body: err.message, tone: "error" });
+      await action();
+      setStatus(success);
+      if (close) setPanel(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
     } finally {
-      setSaving(false);
+      pending.current = false;
+      setBusy(false);
     }
-  };
-
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const form = new FormData();
-    form.append("file", file);
-    try {
-      await apiFetch("/api/v1/profile/photos", { method: "POST", body: form });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      pushToast({ title: "Photo uploaded (EXIF stripped)", tone: "success" });
-    } catch (err: any) {
-      pushToast({ title: "Upload failed", body: err.message, tone: "error" });
-    }
-  };
-
-  const handleDeletePhoto = async (photoId: string) => {
-    await apiFetch(`/api/v1/profile/photos/${photoId}`, { method: "DELETE" });
-    queryClient.invalidateQueries({ queryKey: ["me"] });
-  };
-
-  const handleUnblock = async (userId: number) => {
-    await apiFetch(`/api/v1/safety/block/${userId}`, { method: "DELETE" });
-    queryClient.invalidateQueries({ queryKey: ["blocked-users"] });
-    pushToast({ title: "User unblocked" });
-  };
-
-  if (isLoading || !profile) {
-    return <p className="text-sm text-[var(--ac-muted)]">Loading profile...</p>;
   }
 
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--ac-text)]">Your Campus Profile</h1>
-        <p className="text-xs text-[var(--ac-muted)]">
-          @{profile.handle} · {profile.campus.name}
-        </p>
-      </div>
+  async function update(path: string, method: string, body?: object | FormData) {
+    const updated = await apiFetch<Profile>(root + path, {
+      method, body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+    });
+    client.setQueryData(["me"], updated);
+    await Promise.all(["profile-preview", "discovery", "weekly-pick", "photo-verification", "blind-match", "likes", "matches", "activities", "secret-crush"]
+      .map((key) => client.invalidateQueries({ queryKey: [key] })));
+    return updated;
+  }
 
-      {/* Photos */}
-      <div className="rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--ac-text)]">Profile Photos (EXIF Stripped)</h2>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-[var(--ac-text)] hover:bg-white/15">
-            <Upload className="h-3.5 w-3.5" /> Add Photo
-            <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
-          </label>
+  function show(next: typeof panel) {
+    setError("");
+    setPanel(next);
+  }
+
+  if (!profile) return query.isError
+    ? <div className="profile-panel"><p role="alert">Couldn’t load your profile.</p><button onClick={() => void query.refetch()}>Try again</button></div>
+    : <p role="status">Loading your profile…</p>;
+
+  const position = Math.min(index, Math.max(profile.photos.length - 1, 0));
+  const photo = profile.photos[position];
+  const complete = [profile.photos.length, profile.bio.trim(), profile.prompts.length, profile.interests.length, profile.department.trim()].filter(Boolean).length;
+  function upload(event: ChangeEvent<HTMLInputElement>, type: "add" | "replace" | "verify") {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.set("file", file);
+    void run(async () => {
+      if (type === "verify") {
+        await apiFetch(root + "/photo-verification", { method: "POST", body });
+        await client.invalidateQueries({ queryKey: ["photo-verification"] });
+      } else {
+        const result = await update(type === "add" ? "/photos" : "/photos/" + photo.id, type === "add" ? "POST" : "PUT", body);
+        if (type === "add") setIndex(result.photos.length - 1);
+      }
+    }, type === "verify" ? "Verification photo submitted." : type === "add" ? "Photo added." : "Photo replaced.");
+  }
+
+  function reorder(move: number) {
+    const target = position + move;
+    const ids = profile!.photos.map(({ id }) => id);
+    [ids[position], ids[target]] = [ids[target], ids[position]];
+    void run(async () => {
+      await update("/photos/order", "PUT", { photo_ids: ids });
+      setIndex(target);
+    }, "Photo order saved.");
+  }
+
+  async function exportData() {
+    const data = await apiFetch(root + "/export");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const download = document.createElement("a");
+    download.href = url;
+    download.download = "afterclass-profile-export.json";
+    download.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return <div className="own-profile">
+    <header className="profile-heading"><BrandMark /><h1>Your profile</h1></header>
+    <nav className="profile-tabs" aria-label="Profile sections">
+      <button className="interaction-button" aria-pressed={mode === "profile"} onClick={() => setMode("profile")}>Profile</button>
+      <button className="interaction-button" aria-pressed={mode === "privacy"} onClick={() => setMode("privacy")}>Privacy &amp; safety</button>
+    </nav>
+    {status && <p className="profile-notice" role="status">{status}</p>}
+    {error && !panel && <p className="profile-error" role="alert">{error}</p>}
+    {mode === "profile" ? <>
+      <div className="profile-hero">
+        <div className="profile-photo">
+          {photo ? <img src={photo.url} alt={"Profile photo " + (position + 1)} /> : <p>Add a photo to make your profile feel like you.</p>}
+          {profile.photos.length > 1 && <div className="profile-carousel">
+            <button className="interaction-icon" aria-label="Previous photo" disabled={position === 0} onClick={() => setIndex(position - 1)}><ChevronLeft /></button>
+            <span aria-live="polite">{position + 1} / {profile.photos.length}</span>
+            <button className="interaction-icon" aria-label="Next photo" disabled={position >= profile.photos.length - 1} onClick={() => setIndex(position + 1)}><ChevronRight /></button>
+          </div>}
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
-          {profile.photos.map((ph) => (
-            <div key={ph.id} className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-[var(--ac-surface-2)]">
-              <img src={ph.thumb_url} alt="Profile" className="h-full w-full object-cover" />
-              <button
-                type="button"
-                onClick={() => handleDeletePhoto(ph.id)}
-                className="absolute right-1.5 top-1.5 rounded-lg bg-black/70 p-1 text-red-300 opacity-0 transition group-hover:opacity-100"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
-          {profile.photos.length === 0 && (
-            <div className="col-span-3 flex aspect-[3/2] items-center justify-center rounded-2xl border border-dashed border-[var(--ac-border)] text-xs text-[var(--ac-muted)]">
-              <Plus className="mr-1 h-4 w-4" /> Upload a photo
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Profile Form */}
-      <form onSubmit={handleSave} className="space-y-5 rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
-        <div className="flex items-center justify-between rounded-2xl border border-violet-500/25 bg-violet-500/10 p-4">
-          <div className="flex items-center gap-3">
-            <EyeOff className="h-5 w-5 text-violet-300" />
-            <div>
-              <p className="text-sm font-semibold text-[var(--ac-text)]">Incognito Discovery</p>
-              <p className="text-xs text-[var(--ac-muted)]">
-                Hide from general discovery. Only people you like can see your profile.
-              </p>
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            aria-label="Incognito Discovery"
-            checked={isIncognito}
-            onChange={(e) => setIsIncognito(e.target.checked)}
-            className="h-5 w-5 accent-violet-500"
-          />
-        </div>
-
-        <fieldset className="space-y-1">
-          <legend className="text-sm font-semibold">Profile visibility</legend>
-          {([
-            ["is_paused", "Pause Discovery"],
-            ["show_department", "Show my department"],
-            ["hide_graduation_year", "Hide my graduation year"],
-            ["secret_crush_opt_in", "Allow Secret Crush"],
-            ["show_read_receipts", "Share chat read receipts"],
-          ] as const).map(([key, label]) => (
-            <label className="flex min-h-11 items-center justify-between gap-2 text-sm" key={key}>
-              {label}
-              <input className="size-5 accent-violet-500" type="checkbox" checked={visibility[key]} onChange={(event) =>
-                setVisibility({ ...visibility, [key]: event.target.checked })
-              } />
-            </label>
-          ))}
-        </fieldset>
-
-        <div>
-          <label className="text-xs font-medium text-[var(--ac-text)]">Looking For</label>
-          <select
-            value={intent}
-            onChange={(e) => setIntent(e.target.value as Profile["intent"])}
-            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-sm text-[var(--ac-text)]"
-          >
-            <option value="dating">Dating</option>
-            <option value="friends">Campus Friends</option>
-            <option value="activity_partner">Activity Partner</option>
-            <option value="open_to_anything">Open to Anything</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="text-xs font-medium text-[var(--ac-text)]">Bio</label>
-          <textarea
-            rows={3}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] p-3 text-sm text-[var(--ac-text)]"
-          />
-        </div>
-
-        <div>
-          <label className="text-xs font-medium text-[var(--ac-text)]">Interests (comma separated)</label>
-          <input
-            value={interestsText}
-            onChange={(e) => setInterestsText(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-sm text-[var(--ac-text)]"
-          />
-        </div>
-
-        <div className="space-y-3 border-t border-[var(--ac-border)] pt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
-            Personality Compatibility Sliders (1–5)
-          </h3>
-          {(
-            [
-              ["social_energy", "Social Energy"],
-              ["spontaneity", "Spontaneity"],
-              ["night_owl", "Night Owl"],
-              ["deep_talk", "Deep Conversations"],
-              ["adventure", "Campus & Weekend Adventure"],
-            ] as const
-          ).map(([key, label]) => (
-            <div key={key} className="flex items-center justify-between gap-4">
-              <span className="w-48 text-xs text-[var(--ac-text)]">{label}</span>
-              <input
-                type="range"
-                min={1}
-                max={5}
-                value={personality[key]}
-                onChange={(e) =>
-                  setPersonality((p) => ({ ...p, [key]: Number(e.target.value) }))
-                }
-                className="flex-1 accent-rose-500"
-              />
-              <span className="w-6 text-right text-xs font-bold text-[var(--ac-rose-ink)]">
-                {personality[key]}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 py-2.5 text-sm font-semibold text-white"
-        >
-          {saving ? "Saving..." : "Save Profile"}
-        </button>
-      </form>
-
-      {/* Blocked Users */}
-      {blockedUsers.length > 0 && (
-        <div className="rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-6">
-          <h2 className="text-sm font-semibold text-[var(--ac-text)]">Blocked Users</h2>
-          <div className="mt-3 space-y-2">
-            {blockedUsers.map((u) => (
-              <div
-                key={u.user_id}
-                className="flex items-center justify-between rounded-xl bg-[var(--ac-surface-2)] px-3.5 py-2.5 text-xs"
-              >
-                <span>
-                  {u.display_name} (@{u.handle})
-                </span>
-                <button
-                  onClick={() => handleUnblock(u.user_id)}
-                  className="text-[var(--ac-rose-ink)] hover:underline"
-                >
-                  Unblock
-                </button>
-              </div>
-            ))}
+        <div className="profile-intro">
+          <p className="profile-campus">{profile.campus.short_name}</p>
+          <h2>{profile.display_name}, {profile.age}</h2>
+          <p>{[profile.pronouns, profile.department, profile.degree_level, profile.graduation_year].filter(Boolean).join(" · ")}</p>
+          <p>{intentLabels[profile.intent]}</p>
+          {profile.photo_verified && <p className="profile-verified"><ShieldCheck size={18} /> Photo checked by campus moderation</p>}
+          <div className="profile-progress"><label htmlFor="profile-completion">Profile completeness</label><span>{complete * 20}%</span>
+            <progress id="profile-completion" value={complete} max={5} /></div>
+          <div className="profile-actions">
+            <button className="interaction-button primary" onClick={() => show("edit")}>Edit profile</button>
+            <button className="interaction-button" onClick={() => show("preview")}><Eye size={17} aria-hidden="true" /> Preview</button>
           </div>
         </div>
-      )}
-
-      {/* Danger Zone: Account Deletion */}
-      <div className="rounded-3xl border border-red-500/20 bg-red-500/5 p-6">
-        <h2 className="text-sm font-semibold text-[var(--ac-danger)]">Delete Account</h2>
-        <p className="mt-1 text-xs text-[var(--ac-muted)]">
-          Permanently remove your profile, photos, matches, and messages from AfterClass.
-        </p>
-        <button
-          type="button"
-          onClick={async () => {
-            if (!window.confirm("Permanently delete your AfterClass account? This cannot be undone.")) return;
-            await apiFetch("/api/v1/profile/me", { method: "DELETE" });
-            useAuthStore.getState().logout();
-          }}
-          className="mt-3 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-2 text-xs font-semibold text-[var(--ac-danger)] hover:bg-red-500/25"
-        >
-          Delete My Account
-        </button>
       </div>
-    </div>
-  );
+      <div className="profile-grid">
+        <Section title="Photos">
+          <p>{photo ? (position === 0 ? "Your cover photo" : "Photo " + (position + 1)) : "No profile photos yet"}</p>
+          <div className="profile-actions">
+            {profile.photos.length < 6 && <label className="profile-upload interaction-button">Add photo
+              <input type="file" aria-label="Add photo" accept={imageFormats} disabled={busy} onChange={(e) => upload(e, "add")} />
+            </label>}
+            {photo && <>
+              <label className="profile-upload interaction-button">Replace photo
+                <input type="file" aria-label="Replace photo" accept={imageFormats} disabled={busy} onChange={(e) => upload(e, "replace")} />
+              </label>
+              <button className="interaction-button" disabled={busy} onClick={() => show("remove")}>Remove photo</button>
+            </>}
+          </div>
+          {profile.photos.length > 1 && <div className="profile-actions">
+            <button className="interaction-button" disabled={busy || !position} onClick={() => reorder(-1)}>Move earlier</button>
+            <button className="interaction-button" disabled={busy || position === profile.photos.length - 1} onClick={() => reorder(1)}>Move later</button>
+          </div>}
+        </Section>
+        <Section title="About">
+          <p>{profile.bio || "Add a bio to introduce yourself."}</p>
+          {!!profile.interests.length && <ul className="profile-tags" aria-label="Interests">
+            {profile.interests.map((interest, i) => <li key={i}>{interest}</li>)}</ul>}
+          {profile.prompts.map(({ question, answer }, i) => <div className="profile-prompt" key={i}><h3>{question}</h3><p>{answer}</p></div>)}
+          {Boolean(profile.music_taste.anthem || profile.music_taste.artists.length || profile.music_taste.genres.length) &&
+            <div className="profile-prompt"><h3>Music</h3><p>{[profile.music_taste.anthem, ...profile.music_taste.artists, ...profile.music_taste.genres].filter(Boolean).join(" · ")}</p></div>}
+        </Section>
+        <VerificationPanel busy={busy} upload={(e) => upload(e, "verify")} />
+      </div>
+    </> : <div className="profile-grid privacy-grid">
+      {privacyGroups.map(({ title, controls }) => <Section key={title} title={title}>
+        {controls.map(([key, label, description]) => <label key={key} className="profile-toggle">
+          <span><strong>{label}</strong><small>{description}</small></span>
+          <input type="checkbox" checked={profile[key]} disabled={busy} onChange={(event) => {
+            const value = event.currentTarget.checked;
+            void run(async () => { await update("/me", "PUT", { [key]: value }); }, "Privacy preference saved.");
+          }} />
+        </label>)}
+      </Section>)}
+      <Section title="Discovery preferences">
+        <form key={JSON.stringify([profile.interested_in, profile.min_age, profile.max_age, profile.exclude_same_department, profile.exclude_same_year])}
+          className="profile-form" onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void run(async () => { await update("/me", "PUT", {
+              interested_in: fields.getAll("interested_in"), min_age: Number(fields.get("min_age")), max_age: Number(fields.get("max_age")),
+              exclude_same_department: fields.has("department"), exclude_same_year: fields.has("year"),
+            }); }, "Discovery preferences saved.");
+          }}>
+          <fieldset><legend>Who you want to meet</legend><div className="profile-checks">
+            {genders.map(([key, label]) => <label key={key}><input type="checkbox" name="interested_in" value={key} defaultChecked={profile.interested_in.includes(key)} />{label}</label>)}
+          </div></fieldset>
+          <div className="profile-fields">
+            <label>Minimum age<input type="number" name="min_age" min={18} max={99} required defaultValue={profile.min_age} /></label>
+            <label>Maximum age<input type="number" name="max_age" min={18} max={99} required defaultValue={profile.max_age} /></label>
+          </div>
+          <div className="profile-checks">
+            <label><input type="checkbox" name="department" defaultChecked={profile.exclude_same_department} />Exclude my department</label>
+            <label><input type="checkbox" name="year" defaultChecked={profile.exclude_same_year} />Exclude my graduation year</label>
+          </div>
+          <button className="interaction-button primary" disabled={busy}>Save Discovery preferences</button>
+        </form>
+      </Section>
+      <Section title="Blocked accounts">
+        <p>Blocking hides profiles and photos in both directions and closes chat access. You can report concerns from a conversation or a hangout.</p>
+        {blocks.isPending && <p role="status">Loading blocked accounts…</p>}
+        {blocks.isError && <button className="interaction-button" onClick={() => void blocks.refetch()}>Retry blocked accounts</button>}
+        {blocks.data?.length === 0 && <p>No blocked accounts.</p>}
+        {blocks.data?.map((user) => <div key={user.user_id} className="profile-toggle">
+          <span>{user.display_name}</span><button className="interaction-button" disabled={busy} onClick={() => void run(async () => {
+            await apiFetch("/api/v1/safety/block/" + user.user_id, { method: "DELETE" });
+            await Promise.all(["blocked-users", "matches", "discovery", "likes", "activities"].map((key) => client.invalidateQueries({ queryKey: [key] })));
+          }, "Account unblocked.")}>Unblock</button>
+        </div>)}
+        <Link className="interaction-button" to="/chat">Go to Chats</Link>
+      </Section>
+      <Section title="Your account data">
+        <p>Your institutional email and date of birth stay private. The export contains your account and profile details.</p>
+        <div className="profile-actions">
+          <button className="interaction-button" disabled={busy} onClick={() => void run(exportData, "Profile export downloaded.")}>Download profile data</button>
+          <button className="interaction-button profile-mobile-signout" disabled={busy}
+            onClick={() => void run(useAuthStore.getState().logout, "")}>Sign out</button>
+          <button className="interaction-button profile-danger" disabled={busy} onClick={() => show("delete")}>Delete account</button>
+        </div>
+      </Section>
+    </div>}
+
+    {panel && <InteractionDialog title={{ edit: "Edit profile", preview: "Public profile preview", remove: "Remove photo?", delete: "Delete your account?" }[panel]}
+      onClose={() => show(undefined)} closeable={!busy}>
+      {error && <p className="profile-error" role="alert">{error}</p>}
+      {panel === "edit" && <EditForm profile={profile} busy={busy} onSave={(fields) => void run(
+        async () => { await update("/me", "PUT", fields); }, "Profile saved.", true,
+      )} />}
+      {panel === "preview" && <div className="like-profile-body profile-stack">
+        {profile.is_paused && <p>Discovery is paused. Other students cannot see your profile or photos.</p>}
+        {!profile.is_paused && profile.is_incognito && <p>Only eligible students you like can see this profile.</p>}
+        {preview.isPending && <p role="status">Loading preview…</p>}
+        {preview.isError && <button className="interaction-button" onClick={() => void preview.refetch()}>Retry preview</button>}
+        {preview.data && <><h3>{preview.data.display_name}, {preview.data.age}</h3><ProfileDetails card={preview.data} showCompatibility={false} /></>}
+      </div>}
+      {panel === "remove" && <div className="profile-stack">
+        <p>This photo will be removed from your profile.</p>
+        <button className="interaction-button profile-danger" disabled={busy} onClick={() => void run(
+          async () => { await update("/photos/" + photo.id, "DELETE"); }, "Photo removed.", true,
+        )}>Confirm photo removal</button>
+      </div>}
+      {panel === "delete" && <div className="profile-stack">
+        <p>This permanently closes your account and removes your active profile, photos, and conversations. It cannot be undone.</p>
+        <button className="interaction-button profile-danger" disabled={busy} onClick={() => void run(async () => {
+          await apiFetch(root + "/me", { method: "DELETE" });
+          await useAuthStore.getState().logout();
+        }, "", true)}>Permanently delete account</button>
+      </div>}
+    </InteractionDialog>}
+  </div>;
 }

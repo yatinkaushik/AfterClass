@@ -23,6 +23,9 @@ async def block_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot block yourself.")
 
     _chat_write(db)
+    target = db.get(User, target_user_id)
+    if not target or not target.is_active or target.campus_id != current_user.campus_id:
+        raise HTTPException(status_code=404, detail="Student not found.")
     existing = (
         db.query(Block)
         .filter(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id)
@@ -78,7 +81,7 @@ def list_blocked_users(
         .filter(Block.blocker_id == current_user.id, Block.anonymous.is_(False))
         .all()
     )
-    return [serialize_preview(p) for _, p in rows]
+    return [serialize_preview(profile).model_copy(update={"photos": []}) for _, profile in rows]
 
 
 @router.post("/report", status_code=status.HTTP_201_CREATED)
@@ -91,7 +94,7 @@ def report_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot report yourself.")
 
     target = db.query(User).filter(User.id == payload.reported_user_id).first()
-    if not target:
+    if not target or not target.is_active or target.campus_id != current_user.campus_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reported user not found.")
 
     report = Report(

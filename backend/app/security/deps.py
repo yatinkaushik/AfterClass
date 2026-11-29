@@ -24,6 +24,23 @@ def session_revoked(db: Session, token: str, payload: dict) -> bool:
     return db.query(RevokedSession.id).filter_by(token_hash=session_digest(token, payload)).first() is not None
 
 
+def account_generation(user: User) -> str:
+    created = user.created_at
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return created.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def token_belongs_to_account(user: User, payload: dict) -> bool:
+    generation = account_generation(user)
+    if "account_created" in payload:
+        return payload["account_created"] == generation
+    # Older sessions can be restored, but must predate neither a reused ID nor
+    # its ambiguous creation second.
+    issued = payload.get("iat")
+    return isinstance(issued, int) and issued > int(datetime.fromisoformat(generation).timestamp())
+
+
 def authenticate_access_token(token: str, db: Session) -> User:
     payload = decode_token(token)
     if not payload or payload.get("type") != "access":
@@ -42,7 +59,8 @@ def authenticate_access_token(token: str, db: Session) -> User:
         )
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active or payload.get("version", 0) != user.session_version:
+    if (not user or not user.is_active or payload.get("version", 0) != user.session_version
+            or not token_belongs_to_account(user, payload)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",

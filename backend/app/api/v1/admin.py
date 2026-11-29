@@ -16,7 +16,8 @@ from app.models import (
 )
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
-from app.services.media import media_service
+from app.api.v1.matches import _chat_write
+from app.api.v1.profile import remove_photo
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -156,16 +157,19 @@ def list_photo_verifications(
     _admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    reqs = db.query(PhotoVerificationRequest).order_by(PhotoVerificationRequest.created_at.desc()).all()
+    reqs = db.query(PhotoVerificationRequest, Profile).join(
+        User, User.id == PhotoVerificationRequest.user_id,
+    ).join(Profile, Profile.user_id == User.id).filter(
+        User.campus_id == _admin.campus_id, User.is_active.is_(True),
+    ).order_by(PhotoVerificationRequest.created_at.desc()).all()
     out: list[dict] = []
-    for r in reqs:
-        prof = db.query(Profile).filter(Profile.user_id == r.user_id).first()
+    for r, prof in reqs:
         out.append({
             "id": r.id,
-            "user_id": r.user_id,
-            "handle": prof.handle if prof else f"user_{r.user_id}",
+            "handle": prof.handle,
             "pose_prompt": r.pose_prompt,
-            "image_url": r.image_url,
+            "image_url": r.image_url if r.status == "pending" else None,
+            "reference_url": f"/uploads/review/{r.id}" if r.status == "pending" and prof.photos_json else None,
             "status": r.status,
             "created_at": r.created_at.isoformat(),
         })
@@ -176,28 +180,37 @@ def list_photo_verifications(
 def review_photo_verification(
     req_id: int,
     decision: str = Body(..., embed=True),
-    notes: str = Body("", embed=True),
+    notes: str = Body("", embed=True, max_length=400),
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if decision not in ("approved", "rejected"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Decision must be approved or rejected.")
-    req = db.query(PhotoVerificationRequest).filter(PhotoVerificationRequest.id == req_id).first()
+    notes = notes.strip()
+    if decision == "rejected" and not notes:
+        raise HTTPException(status_code=422, detail="Add a reason so the student can resubmit.")
+    _chat_write(db)
+    req = db.query(PhotoVerificationRequest).join(User, User.id == PhotoVerificationRequest.user_id).filter(
+        PhotoVerificationRequest.id == req_id, User.campus_id == admin.campus_id, User.is_active.is_(True),
+    ).first()
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification request not found.")
 
+    if req.status != "pending":
+        raise HTTPException(status_code=409, detail="This request was already reviewed.")
+    prof = db.query(Profile).filter(Profile.user_id == req.user_id).first()
+    if decision == "approved" and not (prof and prof.photos_json):
+        raise HTTPException(status_code=409, detail="The student needs a current profile photo.")
     req.status = decision
     req.reviewer_notes = notes
     req.reviewed_at = datetime.now(timezone.utc)
     if decision == "approved":
-        prof = db.query(Profile).filter(Profile.user_id == req.user_id).first()
-        if prof:
-            prof.photo_verified = True
+        prof.photo_verified = True
 
     # Delete stored verification evidence image once reviewed
-    media_service.delete_photo(req.image_id)
     db.add(AdminAuditLog(admin_id=admin.id, action=f"photo_verification_{decision}", target_type="user", target_id=req.user_id, details=notes))
     db.commit()
+    remove_photo(req.image_id, evidence=True)
     return {"ok": True, "status": req.status}
 
 

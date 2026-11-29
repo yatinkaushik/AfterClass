@@ -12,11 +12,25 @@
 - The server revalidates live sessions before forwarding events, on inbound traffic and at idle intervals. Logout revokes new access and refresh tokens from the same login session. Password reset invalidates previous session versions. Existing access cookies can expire normally, while legacy refresh tokens require signing in again. Account-scoped real-time hints trigger membership-checked HTTP reads. Typing requests separately validate the active conversation.
 - Phase 2G verified successful and rejected handshakes, session invalidation, reconnect and credential-free localhost handshake logs. Production still requires HTTPS/WSS, production-specific origins, a strong signing secret and a reverse proxy that keeps Cookie and Authorization headers out of logs. This workspace was verified on localhost. The connection registry is in memory and requires a shared infrastructure design before multi-worker deployment.
 
-## Raw media URLs
+## Protected student media
 
-The static `/uploads` handler serves files directly. Profile and chat APIs enforce eligibility, but a previously obtained raw URL can still resolve independently of those checks. Raw-media authorization is unresolved. Existing notification rows retain their stored content, including previews created by earlier versions.
+FastAPI authorizes every `/uploads` GET or HEAD, including legacy paths, against the current account and the photo reference in the database. Browser requests use a host-only, HttpOnly, SameSite=Strict cookie scoped to `/uploads`, issued from the same session as the auth cookie. The app keeps branding in the frontend public directory. A production proxy must route the entire `/uploads` prefix to FastAPI on the frontend origin. Do not serve that directory directly, cache protected responses, or log Cookie and Authorization headers.
+
+Owners can retrieve their own photos. Other students must meet campus, age, onboarding, profile visibility, and two-way blocking checks. Incognito photos require a current positive like from their owner. A pending pose photo can be viewed by its owner and authorized moderators at the same campus. A separate moderator-only reference route serves the current cover photo during review. Authorization ends when the decision is recorded, the cover photo changes, or the account is removed.
+
+Authorization controls future requests. Bytes already downloaded, old browser caches, screenshots, backups and copies made outside AfterClass can remain. Some older URLs contain account IDs, and existing profile surfaces may still carry stale image references until refreshed. New uploads use opaque filenames. Media references are resolved through SQLite JSON functions. Production still needs an upstream multipart body limit as the framework can spool request bodies before the image-size check.
+
+## Account data and moderation
+
+The private profile export covers account and profile fields. It does not include a full archive of messages, verification evidence or campus moderation records. Removing an account invalidates sessions and removes active dependent records and media access. File cleanup follows the database commit, so an OS error can leave bytes on disk without a live authorization record. Local database backups, email outbox entries, older notification text and information another student saved have separate retention. Verification records keep their decision and reason while the account exists, and evidence files are removed after review.
+
+Photo verification is a visual check of the submitted pose and current cover photo by a campus moderator. Delivery preferences for notifications are not available in the current backend. The inbox still supports marking notifications read.
 
 
 ## Blind Match anonymity
 
-Blind Match withholds partner identities, account IDs, profile links and media URLs until both participants consent. It shares a fixed snapshot of broad compatibility and common overlapping topics. Participants can disclose identifying information in messages or infer identity from context. Independently available public profiles and raw upload URLs retain their existing access rules. Blocking can change which public profiles remain visible, which can support inference. Anonymous blocks stay out of the identifying block list, and campus moderators can resolve reports to the underlying accounts.
+Blind Match withholds partner identities, account IDs, profile links and media URLs until both participants consent. It shares a fixed snapshot of broad compatibility and common overlapping topics. Participants can disclose identifying information in messages or infer identity from context. Independently accessible profiles and photographs follow the same eligibility checks as other student media. Blocking can change which profiles remain visible, which can support inference. Anonymous blocks stay out of the identifying block list, and campus moderators can resolve reports to the underlying accounts.
+
+## Browser test isolation
+
+The full Playwright baseline runs with one worker against an isolated SQLite database. Parallel execution has produced an intermittent Blind Match timing failure around leaving the queue and opening the opt-out confirmation. Phase 2L should reproduce and isolate the timing dependency.

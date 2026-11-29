@@ -1,9 +1,55 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 import type { AdminStats, Campus, ReportItem } from "@/types/api";
+import type { PhotoVerification } from "@/types/api";
+
+type VerificationItem = Pick<PhotoVerification, "status" | "pose_prompt" | "image_url"> & {
+  id: number;
+  handle: string;
+  reference_url: string | null;
+};
+
+function VerificationQueue() {
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ["verification-queue"],
+    queryFn: () => apiFetch<VerificationItem[]>("/api/v1/admin/verifications") });
+  const review = useMutation({
+    mutationFn: ({ id, decision, notes }: { id: number; decision: string; notes: string }) =>
+      apiFetch("/api/v1/admin/verifications/" + id + "/review", { method: "POST", body: JSON.stringify({ decision, notes }) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["verification-queue"] }),
+  });
+  const pending = query.data?.filter((request) => request.status === "pending");
+  return <section className="profile-panel">
+    <h2>Photo verification queue</h2>
+    {query.isPending && <p role="status">Loading review queue…</p>}
+    {query.isError && <button className="interaction-button" onClick={() => void query.refetch()}>Retry review queue</button>}
+    {pending?.length === 0 && <p>No campus photos awaiting review.</p>}
+    {review.isSuccess && <p role="status">Review saved.</p>}
+    {review.error && <p role="alert">{review.error.message}</p>}
+    {pending?.map((request) => <div className="profile-stack" key={request.id}>
+      <h3>@{request.handle}</h3>
+      <p>{request.pose_prompt}</p>
+      <div className="profile-actions">
+        {request.reference_url && <figure><img className="profile-evidence" src={request.reference_url} alt="" /><figcaption>Current cover photo</figcaption></figure>}
+        {request.image_url && <figure><img className="profile-evidence" src={request.image_url} alt="" /><figcaption>Private pose photo</figcaption></figure>}
+      </div>
+      <form className="profile-form" onSubmit={(event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        review.mutate({ id: request.id, decision: String(fields.get("decision")), notes: String(fields.get("notes")).trim() });
+      }}>
+        <label>Decision<select name="decision" defaultValue="" required>
+          <option value="" disabled>Choose a decision</option><option value="approved">Approve</option><option value="rejected">Reject</option>
+        </select></label>
+        <label>Reason for the student (required for rejection)<textarea name="notes" rows={2} maxLength={400} /></label>
+        <button className="interaction-button primary" disabled={review.isPending}>Save decision</button>
+      </form>
+    </div>)}
+  </section>;
+}
 
 export function AdminPage() {
   const queryClient = useQueryClient();
@@ -92,6 +138,8 @@ export function AdminPage() {
           </p>
         </div>
       </div>
+
+      <VerificationQueue />
 
       {/* Metrics */}
       {stats && (

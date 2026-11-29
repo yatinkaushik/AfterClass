@@ -52,6 +52,12 @@ export interface Profile {
   hide_graduation_year: boolean;
   is_paused: boolean;
   secret_crush_opt_in: boolean;
+  blind_match_opt_in: boolean;
+  exclude_same_department: boolean;
+  exclude_same_year: boolean;
+  photo_verified: boolean;
+  min_age: number;
+  max_age: number;
   onboarding_completed: boolean;
   campus: Campus;
   age: number;
@@ -64,6 +70,13 @@ export interface OnboardingProfile extends Profile {
   step: number;
   min_age: number;
   max_age: number;
+}
+
+export interface PhotoVerification {
+  status: "not_submitted" | "pending" | "approved" | "rejected";
+  pose_prompt: string;
+  reviewer_notes: string | null;
+  image_url: string | null;
 }
 
 export interface DiscoveryCard {
@@ -81,6 +94,7 @@ export interface DiscoveryCard {
   interests: string[];
   photos: PhotoItem[];
   campus_name: string;
+  music_taste?: Profile["music_taste"];
   compatibility_score: number;
   compatibility_reasons: string[];
   shared_interests?: string[];
