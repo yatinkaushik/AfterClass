@@ -12,6 +12,7 @@ import { LandingAuthPage } from "@/pages/LandingAuthPage";
 import { LikesPage } from "@/pages/LikesPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
 import { ProfilePage } from "@/pages/ProfilePage";
+import { WeeklyPickPage } from "@/pages/WeeklyPickPage";
 import { SecretCrushPage } from "@/pages/SecretCrushPage";
 import { useAuthStore } from "@/stores/authStore";
 import { apiFetch } from "@/lib/api";
@@ -62,6 +63,7 @@ export function App() {
         <Route element={<AccountRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/weekly-pick" element={<WeeklyPickPage />} />
             <Route path="/blind-match" element={<BlindMatchPage />} />
             <Route path="/likes" element={<LikesPage />} />
             <Route path="/secret-crush" element={<SecretCrushPage />} />

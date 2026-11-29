@@ -132,10 +132,8 @@ export interface SecretCrushItem {
 
 export interface ActivityParticipant {
   user_id: number;
-  handle: string;
   display_name: string;
   photos: PhotoItem[];
-  note: string | null;
 }
 
 export interface ActivityItem {
@@ -148,8 +146,10 @@ export interface ActivityItem {
   max_participants: number;
   status: string;
   created_at: string;
-  creator: MatchUserPreview;
+  creator: ActivityParticipant;
   participants: ActivityParticipant[];
+  participant_count: number;
+  is_host: boolean;
   is_joined: boolean;
 }
 

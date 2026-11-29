@@ -1,11 +1,11 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.matching.engine import compute_compatibility
-from app.models import Match, Notification, Profile, Swipe, User
+from app.models import Match, Notification, Profile, Swipe, User, WeeklyPick
 from app.moderation.guardrails import check_text_safety
 from app.schemas import (
     DailyAnswerItem,
@@ -16,6 +16,7 @@ from app.schemas import (
     PromptItem,
     SwipeRequest,
     SwipeResultOut,
+    WeeklyPickOut,
 )
 from app.security.deps import get_current_verified_user
 from app.services.notifications import push_notification
@@ -115,7 +116,10 @@ def _compute_feed(
     gender: str | None = None,
     min_age: int | None = None,
     max_age: int | None = None,
-    limit: int = 30,
+    limit: int | None = 30,
+    weekly: bool = False,
+    only_user_id: int | None = None,
+    excluded_ids: set[int] | None = None,
 ) -> list[DiscoveryCardOut]:
     my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
     if not my_profile:
@@ -138,7 +142,7 @@ def _compute_feed(
         .all()
     }
 
-    excluded = blocked_ids | swiped_ids | {current_user.id}
+    excluded = blocked_ids | swiped_ids | {current_user.id} | (excluded_ids or set())
 
     candidates = (
         db.query(User, Profile)
@@ -151,8 +155,9 @@ def _compute_feed(
             Profile.onboarding_completed == True,  # noqa: E712
             Profile.is_paused == False,  # noqa: E712
         )
-        .all()
     )
+    if only_user_id is not None:
+        candidates = candidates.filter(User.id == only_user_id)
 
     my_prefs = set(my_profile.interested_in_json or ["all"])
     results: list[tuple[bool, int, DiscoveryCardOut]] = []
@@ -167,6 +172,12 @@ def _compute_feed(
             continue
         if max_age and age > max_age:
             continue
+        if weekly:
+            other_min, other_max = discovery_age_range(p)
+            if not other_min <= calculate_age(current_user.birth_date) <= other_max:
+                continue
+            if my_profile.intent != p.intent and "open_to_anything" not in (my_profile.intent, p.intent):
+                continue
 
         # Department / Year exclusion privacy rules
         if my_profile.exclude_same_department and p.department.lower() == my_profile.department.lower():
@@ -427,8 +438,23 @@ async def swipe_user(
     if current_user.profile.is_paused and payload.action != "pass":
         raise HTTPException(status_code=403, detail="Resume Discovery before sending a like.")
     _validate_swipe(payload, target.profile)
+    weekly = None
+    if payload.weekly_period is not None:
+        week_start, _ = _week_window()
+        weekly = db.get(WeeklyPick, (current_user.id, week_start))
+        if (payload.weekly_period != week_start or not weekly or weekly.candidate_id != target.id
+                or payload.action not in ("like", "pass") or current_user.profile.is_paused):
+            raise HTTPException(status_code=409, detail="Refresh Weekly Pick to see your current recommendation.")
+        if weekly.decision and weekly.decision != payload.action:
+            raise HTTPException(status_code=409, detail="You already responded to this Weekly Pick.")
+        if not weekly.decision:
+            if not _weekly_cards(db, current_user, only_user_id=target.id):
+                raise HTTPException(status_code=409, detail="This Weekly Pick is no longer available.")
+            weekly.decision = payload.action
     match = _pair_match(db, current_user.id, target.id)
     if match:
+        if weekly:
+            db.commit()
         return SwipeResultOut(
             matched=match.is_active and payload.action != "pass",
             match_id=match.id if match.is_active and payload.action != "pass" else None,
@@ -440,6 +466,8 @@ async def swipe_user(
     swipe = db.query(Swipe).filter_by(from_user_id=current_user.id, to_user_id=target.id).first()
     fields = (payload.action, (payload.note or "").strip() or None, payload.liked_item_type, payload.liked_item_ref)
     if swipe and (swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref) == fields:
+        if weekly:
+            db.commit()
         return SwipeResultOut(matched=False)
     notify_note = payload.action == "super_note" and (not swipe or swipe.action != "super_note")
     if not swipe:
@@ -453,7 +481,8 @@ async def swipe_user(
     if reciprocal and payload.action in POSITIVE_ACTIONS:
         u1, u2 = sorted((current_user.id, target.id))
         score, _ = compute_compatibility(current_user.profile, target.profile)
-        match = Match(user1_id=u1, user2_id=u2, origin="swipe", compatibility_score=score, is_active=True)
+        match = Match(user1_id=u1, user2_id=u2, origin="weekly_pick" if weekly else "swipe",
+                      compatibility_score=score, is_active=True)
         db.add(match)
         db.flush()
         notification = Notification(user_id=target.id, type="match", title="New AfterClass match",
@@ -499,13 +528,60 @@ def undo_last_pass(
     return _to_card(my_profile, target_user, target_user.profile)
 
 
-@router.get("/weekly-pick", response_model=DiscoveryCardOut | None)
+CAMPUS_TIME = timezone(timedelta(hours=5, minutes=30))
+
+
+def _week_window(now: datetime | None = None) -> tuple[date, datetime]:
+    local = (now or datetime.now(timezone.utc)).astimezone(CAMPUS_TIME)
+    start = local.date() - timedelta(days=local.weekday())
+    refresh = datetime.combine(start + timedelta(days=7), datetime.min.time(), tzinfo=CAMPUS_TIME)
+    return start, refresh
+
+
+def _weekly_cards(db: Session, viewer: User, only_user_id: int | None = None) -> list[DiscoveryCardOut]:
+    matches = db.query(Match).filter(or_(Match.user1_id == viewer.id, Match.user2_id == viewer.id))
+    unavailable = {row.user2_id if row.user1_id == viewer.id else row.user1_id for row in matches}
+    rejected = db.query(WeeklyPick.candidate_id).filter(
+        WeeklyPick.user_id == viewer.id, WeeklyPick.decision == "pass", WeeklyPick.candidate_id.is_not(None),
+    )
+    unavailable.update(candidate_id for (candidate_id,) in rejected)
+    return _compute_feed(db, viewer, weekly=True, limit=None, only_user_id=only_user_id, excluded_ids=unavailable)
+
+
+@router.get("/weekly-pick", response_model=WeeklyPickOut)
 def get_weekly_pick(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
-) -> DiscoveryCardOut | None:
-    feed = _compute_feed(db=db, current_user=current_user, limit=1)
-    return feed[0] if feed else None
+) -> WeeklyPickOut:
+    _start_interaction_write(db)
+    start, refresh = _week_window()
+    result = WeeklyPickOut(week_start=start, next_refresh_at=refresh)
+    if not current_user.profile or not current_user.profile.onboarding_completed or current_user.profile.is_paused:
+        return result
+    existing = db.get(WeeklyPick, (current_user.id, start))
+    if existing and existing.decision:
+        result.decision = existing.decision
+        return result
+    card = None
+    if existing and existing.candidate_id:
+        card = next(iter(_weekly_cards(db, current_user, only_user_id=existing.candidate_id)), None)
+    if card is None:
+        cards = _weekly_cards(db, current_user)
+        if not cards:
+            return result
+        earlier = {candidate_id for (candidate_id,) in db.query(WeeklyPick.candidate_id).filter(
+            WeeklyPick.user_id == current_user.id,
+        )}
+        card = next((candidate for candidate in cards if candidate.user_id not in earlier), cards[0])
+        if existing:
+            existing.candidate_id = card.user_id
+        else:
+            db.add(WeeklyPick(user_id=current_user.id, week_start=start, candidate_id=card.user_id))
+        db.commit()
+    result.card = card
+    result.reason = ("You chose the same relationship intention." if current_user.profile.intent == card.intent
+                     else "One of you is open to different kinds of connections.")
+    return result
 
 
 @router.get("/daily-question")

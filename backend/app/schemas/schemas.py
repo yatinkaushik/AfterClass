@@ -234,9 +234,18 @@ class LikeCardOut(DiscoveryCardOut):
     match_id: int | None = None
 
 
+class WeeklyPickOut(BaseModel):
+    week_start: date
+    next_refresh_at: datetime
+    card: DiscoveryCardOut | None = None
+    decision: Literal["like", "pass"] | None = None
+    reason: str | None = None
+
+
 class SwipeRequest(BaseModel):
     target_user_id: int
     require_incoming: bool = False
+    weekly_period: date | None = None
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
     liked_item_type: Optional[Literal["photo", "prompt", "profile"]] = None
@@ -301,7 +310,7 @@ class SecretCrushOut(BaseModel):
 class ActivityCreate(BaseModel):
     title: str = Field(min_length=4, max_length=120)
     description: str = Field(min_length=8, max_length=600)
-    category: Literal["coffee", "sports", "study", "music", "food", "gaming", "explore"]
+    category: Literal["coffee", "sports", "study", "music", "food", "gaming", "explore", "events", "creative", "casual", "other"]
     spot: str = Field(min_length=2, max_length=100)
     scheduled_for: datetime
     max_participants: int = Field(default=4, ge=2, le=20)
@@ -309,10 +318,8 @@ class ActivityCreate(BaseModel):
 
 class ActivityParticipantOut(BaseModel):
     user_id: int
-    handle: str
     display_name: str
     photos: list[PhotoItem]
-    note: Optional[str] = None
 
 
 class ActivityOut(BaseModel):
@@ -325,8 +332,10 @@ class ActivityOut(BaseModel):
     max_participants: int
     status: str
     created_at: datetime
-    creator: MatchUserPreview
+    creator: ActivityParticipantOut
     participants: list[ActivityParticipantOut]
+    participant_count: int
+    is_host: bool
     is_joined: bool
 
 

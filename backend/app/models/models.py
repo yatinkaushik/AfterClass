@@ -150,6 +150,15 @@ class Swipe(Base):
     seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class WeeklyPick(Base):
+    __tablename__ = "weekly_picks"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    week_start: Mapped[date] = mapped_column(Date, primary_key=True)
+    candidate_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    decision: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+
+
 class Match(Base):
     __tablename__ = "matches"
     __table_args__ = (

@@ -23,9 +23,9 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - [x] Phase 8: Secret Crush 2.0 (5 visual slots, deduplicated notification, mutual reveal)
 - [x] Phase 9: Likes Redesign (Incoming, Outgoing, compliments, sorting)
 - [x] Phase 10: Blind Match (backend + frontend + tests)
-- [ ] Phase 11: Weekly Pick Redesign
+- [x] Phase 11: Weekly Pick Redesign (server-stable campus week, compatibility reasons, like/pass)
 - [x] Phase 12: Chat Redesign (5 conversation games, contextual starters, typing/read states)
-- [ ] Phase 13: Campus Hangouts Refinement (Indian date formatting, organizer approval)
+- [x] Phase 13: Campus Hangouts Refinement (campus-local dates, categories, capacity, host controls)
 - [ ] Phase 14: Daily Question, Music Taste, Date Ideas
 - [ ] Phase 15-17: Privacy Controls, Photo Verification, Admin Audit Logs
 - [ ] Phase 18-20: Security Audit, Full Test Suite, Desktop+Mobile Screenshots (`docs/screenshots/phase-2/`)
@@ -141,3 +141,21 @@ From inspecting `docs/screenshots/`, `frontend/src/`, and `backend/app/`:
 - Legacy anonymous chats created without the new mutual queue remain stored and are excluded from active participation. Legacy preference values are preserved. Every new pairing still requires each participant to choose Find a Blind Match. Anonymous blocks are hidden from the identifying block list and have no self-service unblock action.
 
 **Next task for Phase 2I** is to refine Hangouts and Weekly Pick, including their mobile flows, campus-specific presentation, and regression verification.
+
+
+## Phase 2I delivery and verification
+
+- Reworked Campus Hangouts into mobile-first activity browsing with 11 categories, upcoming/hosting/joined views, category filters, IST date and time, public campus meeting spots, availability, and eligible group details. Students can create, edit, cancel, report, join and leave. Hosted records retain completed and cancelled state. New or edited activities accept only campus-listed public locations; event text is checked for contact details and residential addresses.
+- Hangout API authorization verifies an active, verified, onboarded adult from the same campus. Host-only edits and cancellation, blocked-account checks, idempotent joins, moderator reports and privacy-filtered participant rosters are enforced server-side. SQLite write serialization keeps concurrent joins within capacity; existing reservations remain counted if a participant becomes hidden or blocked.
+- Added Weekly Pick using the existing compatibility feed. Picks are stable within a Monday-to-Monday Asia/Kolkata week, with a server-provided refresh time. A candidate is rechecked for visibility and eligibility before use; the service replaces newly ineligible candidates and avoids prior passes, matches and prior picks when choosing the next available candidate. Like and pass use the existing swipe flow, retaining mutual-match, conversation and notification deduplication behavior.
+- Added the `weekly_picks` table in additive Alembic revision `e8cc2a81be92`. Application startup can create model tables before Alembic runs, so this migration validates and adopts a matching pre-created table rather than failing or changing it. A consistent local backup was made at `storage/backups/afterclass-pre-phase-2i-2026-11-29.db` before migration. The revision was tested against an isolated copy of the existing records with the new table removed, and against the existing database. All 20 pre-existing table datasets remained unchanged; the migrated table is empty.
+- Modified backend activity and discovery APIs, schemas, models, migration and API tests. Frontend changes cover Activities, Weekly Pick, Discovery and Likes navigation, shared profile details, API types, campus time formatting and responsive feature styles. Added Playwright coverage for hangout lifecycle/loading states and Weekly Pick persistence/empty/error states.
+- Backend passed **26/26**, Vitest **2/2**, Chromium Playwright **28/28** with one worker, and the production build passed with the existing Vite bundle-size warning. The Playwright run used a fresh isolated SQLite database. Hangout creation tests now use the category combobox's accessible role; a prior long numeric test-title suffix was correctly rejected by the backend's private-phone-number guard and has been removed. The separate fresh-database run also avoided cross-test interference observed when the suite used parallel workers.
+- Both themes passed without horizontal overflow at **360x800, 390x844, 430x932 and 1440x900**. Captures for Hangouts and Weekly Pick are saved locally in [the Phase 2I Playwright screenshot folder](../frontend/playwright-report/phase-2i/). Representative captures: [mobile Hangouts](../frontend/playwright-report/phase-2i/hangouts-390x844-dark.png), [desktop Weekly Pick](../frontend/playwright-report/phase-2i/weekly-pick-1440x900-light.png).
+
+### Limitations
+
+- Hangouts use one scheduled start time and have no duration, waitlist or host-approval flow. Completion is derived from that start time. Activity text checks catch common contact and residential-address patterns; they cannot classify every possible way of sharing private information. Participant names are visible only to hosts and joined participants.
+- Weekly Pick can show an empty state when no eligible compatible profile exists. A pass is excluded from later Weekly Picks. The campus week boundary is Monday 00:00 IST. The existing raw-media URL access limitation remains documented under [known limitations](KNOWN_LIMITATIONS.md).
+
+**Next task for Phase 2J** is to complete Profile, Privacy Settings and Protected Media Access. Phase 2J has not started.

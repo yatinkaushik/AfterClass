@@ -1058,3 +1058,142 @@ def test_blind_match_respects_profile_privacy_changes(client: TestClient):
     assert client.get(address, headers=b).status_code == 404
     assert client.delete("/api/v1/profile/me", headers=b).status_code == 204
     assert client.get(address, headers=a).status_code == 404
+
+
+def test_hangout_lifecycle_capacity_privacy_and_host_controls(client: TestClient):
+    from app.models import Activity, Campus, Profile
+    host = _login(client, "aarav.cse@srmist.edu.in")
+    first = _login(client, "ananya.ece@srmist.edu.in")
+    second = _login(client, "diya.mba@srmist.edu.in")
+    path = "/api/v1/activities"
+    plan = {"title": "Weekend sketch club", "description": "Bring a notebook for a sketching session.",
+            "category": "creative", "spot": "Java Green", "max_participants": 2,
+            "scheduled_for": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()}
+    for invalid in ({"spot": "Private Flat 302"}, {"description": "My email is student@example.com"},
+                    {"max_participants": 21}, {"scheduled_for": "2005-01-01T00:00:00+05:30"},
+                    {"scheduled_for": "2098-01-01T00:00:00"}):
+        assert client.post(path, headers=host, json={**plan, **invalid}).status_code == 422
+    added = client.post(path, headers=host, json=plan)
+    assert added.status_code == 201, added.text
+    event = f"{path}/{added.json()['id']}"
+    assert client.put(event, headers=first, json=plan).status_code == 403
+    assert client.delete(event, headers=first).status_code == 403
+    assert client.post(f"{event}/leave", headers=first).status_code == 404
+    public = client.get(path, headers=first, params={"category": "creative"}).json()[0]
+    assert public["participants"] == [] and public["participant_count"] == 1
+    assert "handle" not in public["creator"]
+
+    def join(headers):
+        return client.post(f"{event}/join", headers=headers, json={})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(join, [first, second]))
+    assert sorted(response.status_code for response in results) == [200, 409]
+    winner, other = (first, second) if results[0].status_code == 200 else (second, first)
+    assert join(winner).json()["participant_count"] == 2
+    assert not client.get(path, headers=other, params={"category": "creative"}).json()[0]["participants"]
+    winner_id = client.get("/api/v1/profile/me", headers=winner).json()["user_id"]
+    assert client.post(f"/api/v1/safety/block/{winner_id}", headers=host).status_code == 201
+    hidden_group = client.get(path, headers=host, params={"category": "creative"}).json()[0]
+    assert hidden_group["participant_count"] == 2 and len(hidden_group["participants"]) == 1
+    assert join(other).status_code == 409
+    assert client.delete(f"/api/v1/safety/block/{winner_id}", headers=host).status_code == 204
+    edited = client.put(event, headers=host, json={**plan, "title": "Weekend sketch circle", "max_participants": 3})
+    assert edited.json()["status"] == "open" and edited.json()["title"] == "Weekend sketch circle"
+    assert client.post(f"{event}/leave", headers=winner).json()["participant_count"] == 1
+    assert join(other).status_code == 200
+    assert client.post(f"{event}/report", headers=other, json={"category": "other", "details": "Test report"}).status_code == 204
+    assert client.delete(event, headers=host).status_code == 204
+    assert join(winner).status_code == 409
+    assert client.put(event, headers=host, json=plan).status_code == 409
+    assert client.get(path, headers=other, params={"view": "joined"}).json()[0]["status"] == "cancelled"
+
+    expired = client.post(path, headers=host, json=plan).json()
+    second_event = f"{path}/{expired['id']}"
+    session = app.dependency_overrides[get_db]()
+    db = next(session)
+    try:
+        db.get(Activity, expired["id"]).scheduled_for = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+        assert client.post(f"{second_event}/join", headers=first, json={}).status_code == 409
+        assert any(item["status"] == "completed" for item in client.get(path, headers=host, params={"view": "hosted"}).json())
+        assert not client.get(path, headers=first, params={"category": "creative"}).json()
+        member = db.query(Profile).filter_by(handle="diya.mba").one().user
+        host_user = db.query(Profile).filter_by(handle="aarav.cse").one().user
+        next_event = client.post(path, headers=host, json=plan).json()["id"]
+        assert client.post(f"/api/v1/safety/block/{host_user.id}", headers=first).status_code == 201
+        assert client.post(f"{path}/{next_event}/join", headers=first, json={}).status_code == 404
+        member.campus_id = db.query(Campus).filter(Campus.id != member.campus_id).first().id
+        db.commit()
+        assert client.post(f"{path}/{next_event}/join", headers=second, json={}).status_code == 404
+    finally:
+        session.close()
+
+
+def test_weekly_pick_stability_eligibility_and_refresh(client: TestClient, monkeypatch):
+    from app.api.v1 import discovery
+    from app.models import Profile
+
+    headers = _login(client, "aarav.cse@srmist.edu.in")
+    endpoint = "/api/v1/discovery/weekly-pick"
+    swipe = "/api/v1/discovery/swipe"
+    window = discovery._week_window
+    sunday = datetime(2026, 11, 29, 18, 29, 59, tzinfo=timezone.utc)
+    clock = [sunday]
+    monkeypatch.setattr(discovery, "_week_window", lambda: window(clock[0]))
+    start, refresh = window(sunday)
+    assert str(start) == "2026-11-23" and refresh.isoformat() == "2026-11-30T00:00:00+05:30"
+
+    def get_pick():
+        response = client.get(endpoint, headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    picked = get_pick()
+    assert picked["card"] and picked["next_refresh_at"] == refresh.isoformat()
+    assert get_pick()["card"]["user_id"] == picked["card"]["user_id"]
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        old_id = picked["card"]["user_id"]
+        profile = db.query(Profile).filter_by(user_id=old_id).one()
+        profile.is_paused = True
+        db.commit()
+        other = get_pick()
+        assert other["card"] and other["card"]["user_id"] != old_id
+        profile.is_paused = False
+        db.commit()
+        assert get_pick()["card"]["user_id"] == other["card"]["user_id"]
+        choice = {"target_user_id": other["card"]["user_id"], "weekly_period": other["week_start"], "action": "pass"}
+        assert client.post(swipe, headers=headers, json=choice).status_code == 200
+        assert get_pick()["decision"] == "pass" and get_pick()["card"] is None
+        assert client.post("/api/v1/discovery/undo", headers=headers).status_code == 200
+        clock[0] += timedelta(seconds=1)
+        new = get_pick()
+        assert new["week_start"] == "2026-11-30"
+        assert new["card"] and new["card"]["user_id"] != choice["target_user_id"]
+        assert client.post(swipe, headers=headers, json=choice).status_code == 409
+        blocked_id = new["card"]["user_id"]
+        assert client.post(f"/api/v1/safety/block/{blocked_id}", headers=headers).status_code == 201
+        replacement = get_pick()["card"]
+        assert not replacement or replacement["user_id"] != blocked_id
+        assert client.put("/api/v1/profile/me", headers=headers, json={"is_paused": True}).is_success
+        assert get_pick()["card"] is None
+    finally:
+        dependency.close()
+
+
+def test_weekly_pick_uses_existing_mutual_match_path(client: TestClient):
+    viewer = _login(client, "aarav.cse@srmist.edu.in")
+    pick = client.get("/api/v1/discovery/weekly-pick", headers=viewer).json()
+    assert pick["card"]["handle"] in ("ananya.ece", "tara.design")
+    partner = _login(client, f"{pick['card']['handle']}@srmist.edu.in")
+    body = {"target_user_id": pick["card"]["user_id"], "action": "like", "weekly_period": pick["week_start"]}
+    swipe = "/api/v1/discovery/swipe"
+    first = client.post(swipe, headers=viewer, json=body).json()
+    retry = client.post(swipe, headers=viewer, json=body).json()
+    assert first["new_match"] and not retry["new_match"] and first["match_id"] == retry["match_id"]
+    matches = client.get("/api/v1/matches", headers=viewer).json()
+    assert [row["origin"] for row in matches if row["id"] == first["match_id"]] == ["weekly_pick"]
+    link = f"/chat/{first['match_id']}"
+    assert len([n for n in client.get("/api/v1/notifications", headers=partner).json() if n["link"] == link]) == 1

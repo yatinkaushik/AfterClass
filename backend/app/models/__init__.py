@@ -19,6 +19,7 @@ from app.models.models import (
     Swipe,
     User,
     VerificationToken,
+    WeeklyPick,
 )
 
 __all__ = [
@@ -42,4 +43,5 @@ __all__ = [
     "Swipe",
     "User",
     "VerificationToken",
+    "WeeklyPick",
 ]
