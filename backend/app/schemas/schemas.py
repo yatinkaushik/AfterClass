@@ -102,7 +102,32 @@ class PersonalityTraits(BaseModel):
     adventure: int = Field(default=3, ge=1, le=5)
 
 
-class PhotoItem(BaseModel):
+class PhotoStory(BaseModel):
+    caption: str = Field(default="", max_length=240)
+    prompt: str | None = Field(default=None, max_length=120)
+
+
+class PollDraft(BaseModel):
+    question: str = Field(min_length=3, max_length=160)
+    answers: list[str] = Field(min_length=3, max_length=3)
+
+
+class ProfilePoll(PollDraft):
+    id: str
+
+
+class PollContext(BaseModel):
+    question: str
+    answer: str
+
+
+class VoicePrompt(BaseModel):
+    id: str
+    url: str
+    duration_ms: int
+
+
+class PhotoItem(PhotoStory):
     id: str
     url: str
     thumb_url: str
@@ -121,6 +146,8 @@ class DailyAnswerItem(BaseModel):
 
 
 class ProfileOut(BaseModel):
+    poll: ProfilePoll | None = None
+    voice: VoicePrompt | None = None
     user_id: int
     handle: str
     display_name: str
@@ -207,6 +234,9 @@ class PhotoOrder(BaseModel):
 
 
 class DiscoveryCardOut(BaseModel):
+    poll: ProfilePoll | None = None
+    voice: VoicePrompt | None = None
+    poll_context: PollContext | None = None
     user_id: int
     handle: str
     display_name: str
@@ -256,7 +286,7 @@ class SwipeRequest(BaseModel):
     weekly_period: date | None = None
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
-    liked_item_type: Optional[Literal["photo", "prompt", "profile", "daily_answer"]] = None
+    liked_item_type: Optional[Literal["photo", "prompt", "profile", "daily_answer", "poll"]] = None
     liked_item_ref: Optional[str] = Field(default=None, max_length=160)
 
 
@@ -401,9 +431,11 @@ class ReportDetails(BaseModel):
 
 class ReportCreate(ReportDetails):
     reported_user_id: int
+    voice_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
 
 
 class ReportOut(BaseModel):
+    voice_id: str | None = None
     id: int
     reporter_id: int
     reported_user_id: int
@@ -417,6 +449,7 @@ class ReportOut(BaseModel):
 
 
 class ReportResolveRequest(BaseModel):
+    remove_voice: bool = False
     status: Literal["reviewed", "action_taken", "dismissed"]
     suspend_user: bool = False
     admin_notes: Optional[str] = Field(default=None, max_length=500)

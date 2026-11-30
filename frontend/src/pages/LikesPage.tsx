@@ -44,6 +44,10 @@ function InteractionContext({ card, category, me, detailed = false }: {
           {owner && !prompt && detailed && <small>Prompt unavailable</small>}
         </p></div>
       )}
+      {card.liked_item_type === "poll" && card.poll_context && <div className="like-item"><p>
+        {sent ? "You responded to a profile poll" : "Responded to your profile poll"}
+        <small>{card.poll_context.question}<br />{card.poll_context.answer}</small>
+      </p></div>}
       {card.liked_item_type === "daily_answer" && <div className="like-item"><p>
         {sent ? "You liked a Daily Question answer" : "Liked your Daily Question answer"}
       </p></div>}

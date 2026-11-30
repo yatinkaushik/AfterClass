@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     JSON,
     String,
     Text,
@@ -85,6 +86,8 @@ class RevokedSession(Base):
 class Profile(Base):
     __tablename__ = "profiles"
 
+    poll_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
     handle: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
@@ -132,7 +135,17 @@ class Profile(Base):
     user: Mapped["User"] = relationship("User", back_populates="profile")
 
 
+class ProfileVoice(Base):
+    __tablename__ = "profile_voices"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    audio: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+
+
 class Swipe(Base):
+    poll_context_json: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
     __tablename__ = "swipes"
     __table_args__ = (
         UniqueConstraint("from_user_id", "to_user_id", name="uq_swipe_pair"),
@@ -303,6 +316,8 @@ class Block(Base):
 
 class Report(Base):
     __tablename__ = "reports"
+
+    voice_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)

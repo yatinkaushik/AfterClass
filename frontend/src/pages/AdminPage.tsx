@@ -1,3 +1,4 @@
+import { VoicePlayback } from "@/components/ProfileVoice";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
@@ -79,16 +80,23 @@ export function AdminPage() {
   const resolveReport = async (
     reportId: number,
     status: "reviewed" | "action_taken" | "dismissed",
-    suspendUser: boolean
+    suspendUser: boolean,
+    removeVoice = false,
   ) => {
-    await apiFetch(`/api/v1/admin/reports/${reportId}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({
-        status,
-        suspend_user: suspendUser,
-        admin_notes: suspendUser ? "Suspended by campus moderation." : "Reviewed by admin.",
-      }),
-    });
+    try {
+      await apiFetch(`/api/v1/admin/reports/${reportId}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({
+          status,
+          suspend_user: suspendUser,
+          remove_voice: removeVoice,
+          admin_notes: suspendUser ? "Suspended by campus moderation." : "Reviewed by admin.",
+        }),
+      });
+    } catch (error) {
+      pushToast({ title: "Report update failed", body: error instanceof Error ? error.message : undefined, tone: "error" });
+      return;
+    }
     queryClient.invalidateQueries({ queryKey: ["admin-reports"] });
     queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
     pushToast({ title: `Report #${reportId} updated (${status})`, tone: "success" });
@@ -192,10 +200,13 @@ export function AdminPage() {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-[var(--ac-muted)]">{r.details}</p>
+                  {r.voice_id && r.status === "pending" && <VoicePlayback url={`/uploads/voice-review/${r.id}`} title="Reported recording" />}
                 </div>
 
                 {r.status === "pending" && (
                   <div className="flex flex-wrap gap-2">
+                    {r.voice_id && <button type="button" className="interaction-button"
+                      onClick={() => void resolveReport(r.id, "action_taken", false, true)}>Remove reported recording</button>}
                     <button
                       onClick={() => resolveReport(r.id, "dismissed", false)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[var(--ac-border)] px-3 py-1.5 text-xs text-[var(--ac-text)] hover:bg-white/5"

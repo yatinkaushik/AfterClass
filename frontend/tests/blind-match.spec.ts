@@ -87,8 +87,11 @@ test("Blind Match queues independently, stays anonymous, and preserves chat afte
     await page.getByRole("button", { name: "Submit report" }).click();
     await expect(page.getByText("Report sent to campus moderation.")).toBeVisible();
     await page.getByRole("button", { name: "Block partner" }).click();
-    await expect(page.getByRole("button", { name: "Confirm block" })).toBeVisible();
+    const blockDialog = page.getByRole("dialog", { name: "Block this partner?" });
+    await expect(blockDialog.getByRole("button", { name: "Confirm block" })).toBeVisible();
+    await expect(blockDialog.getByRole("button", { name: "Close" })).toBeEnabled();
     await page.keyboard.press("Escape");
+    await expect(blockDialog).toBeHidden();
 
     const consent = async (student: typeof page) => {
       await student.getByRole("button", { name: "Reveal My Identity" }).click();

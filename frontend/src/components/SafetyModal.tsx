@@ -6,13 +6,14 @@ import { useAuthStore } from "@/stores/authStore";
 interface SafetyModalProps {
   targetUserId: number;
   targetName: string;
+  voiceId?: string;
   onClose: () => void;
   onActionComplete?: (action: "block" | "report") => void;
 }
 
-export function SafetyModal({ targetUserId, targetName, onClose, onActionComplete }: SafetyModalProps) {
+export function SafetyModal({ targetUserId, targetName, voiceId, onClose, onActionComplete }: SafetyModalProps) {
   const pushToast = useAuthStore((state) => state.pushToast);
-  const [category, setCategory] = useState("harassment");
+  const [category, setCategory] = useState(voiceId ? "inappropriate_content" : "harassment");
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
@@ -28,7 +29,7 @@ export function SafetyModal({ targetUserId, targetName, onClose, onActionComplet
       } else {
         await apiFetch("/api/v1/safety/report", {
           method: "POST",
-          body: JSON.stringify({ reported_user_id: targetUserId, category, details: details.trim() }),
+          body: JSON.stringify({ reported_user_id: targetUserId, category, details: details.trim(), voice_id: voiceId }),
         });
       }
       pushToast({ title: action === "block" ? `Blocked ${targetName}` : "Report submitted", tone: "success" });
@@ -41,7 +42,7 @@ export function SafetyModal({ targetUserId, targetName, onClose, onActionComplet
     }
   }
 
-  return <InteractionDialog title={confirmBlock ? `Block ${targetName}?` : "Safety & Moderation"}
+  return <InteractionDialog title={confirmBlock ? `Block ${targetName}?` : voiceId ? "Report voice prompt" : "Safety & Moderation"}
     onClose={onClose} closeable={!submitting}>
     {confirmBlock ? <>
       <p>Blocking closes your conversation and prevents future contact through Discovery.</p>
@@ -50,7 +51,7 @@ export function SafetyModal({ targetUserId, targetName, onClose, onActionComplet
         <button className="interaction-button primary" disabled={submitting} onClick={() => void submit("block")}>Confirm block</button>
       </div>
     </> : <>
-      <button type="button" className="interaction-button" onClick={() => setConfirmBlock(true)}>Block {targetName}</button>
+      {!voiceId && <button type="button" className="interaction-button" onClick={() => setConfirmBlock(true)}>Block {targetName}</button>}
       <form className="chat-report" onSubmit={(event) => {
         event.preventDefault();
         if (details.trim().length >= 5) void submit("report");

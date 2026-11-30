@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import MEDIA_COOKIE, MEDIA_PATH
 from app.api.v1.discovery import _available_profile, _positive_swipe
 from app.core.database import get_db
-from app.models import PhotoVerificationRequest, Profile, User
+from app.models import PhotoVerificationRequest, Profile, Report, User
+from app.models.models import ProfileVoice
 from app.security.deps import authenticate_access_token, bearer_scheme
 from app.services.media import media_service
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids
@@ -69,6 +70,67 @@ def review_reference(request_id: int, request: Request, credentials=Depends(bear
     if not FILENAME.fullmatch(filename):
         return missing
     return _file(filename, evidence=False, head=request.method == "HEAD") or missing
+
+
+def _voice_file(db: Session, voice_id: str, request: Request) -> Response:
+    audio = db.scalar(select(ProfileVoice.audio).where(ProfileVoice.id == voice_id))
+    if audio is None:
+        return Response(status_code=404, headers=HEADERS)
+
+    length = len(audio)
+    headers = {**HEADERS, "Accept-Ranges": "bytes", "Content-Length": str(length)}
+    if request.method == "HEAD":
+        return Response(media_type="audio/wav", headers=headers)
+    requested = request.headers.get("range")
+    if requested:
+        match = re.fullmatch(r"bytes=(\d{0,10})-(\d{0,10})", requested)
+        start = stop = 0
+        if match:
+            first, last = match.groups()
+            if first:
+                start, stop = int(first), min(length, int(last) + 1) if last else length
+            elif last:
+                start, stop = max(0, length - int(last)), length
+        if not 0 <= start < stop <= length:
+            return Response(status_code=416, headers={**HEADERS, "Content-Range": f"bytes */{length}"})
+        headers.update({"Content-Range": f"bytes {start}-{stop - 1}/{length}", "Content-Length": str(stop - start)})
+        return Response(audio[start:stop], status_code=206, media_type="audio/wav", headers=headers)
+    return Response(audio, media_type="audio/wav", headers=headers)
+
+
+@router.api_route(MEDIA_PATH + "/voice/{voice_id}", methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route(MEDIA_PATH + "/voice-review/{report_id:int}", methods=["GET", "HEAD"], include_in_schema=False)
+def protected_voice(request: Request, credentials=Depends(bearer_scheme), db: Session = Depends(get_db)) -> Response:
+    voice_id = request.path_params.get("voice_id")
+    report_id = request.path_params.get("report_id")
+    missing = Response(status_code=404, headers=HEADERS)
+    try:
+        viewer = _media_viewer(request, credentials, db)
+    except HTTPException as error:
+        return Response(status_code=error.status_code, headers=HEADERS)
+
+    if report_id is not None:
+        report = db.get(Report, report_id) if viewer.is_admin else None
+        if not report or report.status != "pending" or not report.voice_id:
+            return missing
+        owner = db.get(User, report.reported_user_id)
+        if not owner or not owner.is_active or owner.is_suspended or owner.campus_id != viewer.campus_id:
+            return missing
+        voice_id = report.voice_id
+
+    if not voice_id or not re.fullmatch(r"[a-f0-9]{32}", voice_id):
+        return missing
+    if report_id is None:
+        owner = db.scalar(select(User).join(ProfileVoice, ProfileVoice.user_id == User.id)
+                          .where(ProfileVoice.id == voice_id))
+        if not owner or (owner.id != viewer.id and not (
+            owner.age_verified_18_plus and _available_profile(
+                viewer, owner, get_blocked_user_ids(db, viewer.id),
+                bool(owner.profile and owner.profile.is_incognito and _positive_swipe(db, owner.id, viewer.id)),
+            )
+        )):
+            return missing
+    return _voice_file(db, voice_id, request)
 
 
 @router.api_route(MEDIA_PATH + "/{filename}", methods=["GET", "HEAD"], include_in_schema=False)

@@ -1,5 +1,11 @@
 # AfterClass Security & Privacy Controls
 
+## Rich profile media
+
+Voice audio uses a bounded raw upload, an exact PCM WAV schema, one recording per account and a database-backed upload limit. The service validates the complete header and sample count before accepting bytes. It stores no original filename, device metadata or transcript. The protected media route reauthorizes every full, HEAD and range request against the current session and profile visibility. Review access requires a pending report and a verified moderator in the same campus.
+
+Poll choices are local until sent as a contextual swipe. The stored question and answer describe that specific interaction, with no vote ledger or count. Text moderation applies to photo captions, poll content and comments. Voice moderation is manual and version-specific.
+
 1. **Institutional Verification & 18+ Gate**:
    - Registration enforces `age_confirmed_18_plus == True` and verifies `birth_date` is at least 18 years old.
    - Email domain must match the selected campus (`@srmist.edu.in` for SRM KTR).

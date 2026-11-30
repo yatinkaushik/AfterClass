@@ -1,17 +1,22 @@
 import logging
 from datetime import datetime, timezone
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.blind_match import end_blind_activity, notify_blind_change
 from app.api.v1.matches import _chat_write
 from app.api.v1.discovery import _available_profile, _to_card
+from app.core.config import settings
 from app.core.database import get_db
-from app.models import PhotoVerificationRequest, Profile, User
+from app.models import PhotoVerificationRequest, Profile, Swipe, User
+from app.models.models import ProfileVoice
 from app.moderation.guardrails import check_text_safety
 from app.schemas import DiscoveryCardOut, OnboardingOut, OnboardingUpdate, PhotoOrder, ProfileOut, ProfileUpdate
-from app.security.deps import get_current_verified_user
+from app.schemas.schemas import PhotoStory, PollDraft
+from app.services.profile_voice import MAX_VOICE_BYTES, voice_duration_ms
+from app.security.deps import authenticate_access_token, bearer_scheme, get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
@@ -57,6 +62,24 @@ def get_my_profile(
     return serialize_profile(current_user, own_profile(db, current_user))
 
 
+PHOTO_PROMPTS = ("The story behind this", "My favourite campus corner", "A rare sighting",
+                 "A day worth repeating", "My happy place", "Ask me about this")
+
+
+def safe_profile_text(value: str) -> str:
+    clean = value.strip()
+    if clean:
+        ok, detail = check_text_safety(clean)
+        if not ok:
+            raise HTTPException(400, detail)
+    return clean
+
+
+@router.get("/photo-prompts")
+def photo_prompts() -> tuple[str, ...]:
+    return PHOTO_PROMPTS
+
+
 def apply_profile_update(profile: Profile, payload: ProfileUpdate) -> None:
     if payload.bio is not None:
         ok, err = check_text_safety(payload.bio)
@@ -85,10 +108,9 @@ def apply_profile_update(profile: Profile, payload: ProfileUpdate) -> None:
     if payload.intent is not None:
         profile.intent = payload.intent
     if payload.prompts is not None:
-        for p in payload.prompts:
-            ok, err = check_text_safety(p.answer)
-            if not ok:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err)
+        for prompt in payload.prompts:
+            safe_profile_text(prompt.question)
+            safe_profile_text(prompt.answer)
         profile.prompts_json = [p.model_dump() for p in payload.prompts[:4]]
     if payload.interests is not None:
         profile.interests_json = [i.strip() for i in payload.interests if i.strip()][:12]
@@ -324,6 +346,96 @@ def delete_photo(
     return serialize_profile(current_user, profile)
 
 
+@router.put("/photos/{photo_id}/story", response_model=ProfileOut)
+def save_photo_story(photo_id: str, payload: PhotoStory,
+                     user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)) -> ProfileOut:
+    _chat_write(db)
+    profile = own_profile(db, user)
+    if payload.prompt and payload.prompt not in PHOTO_PROMPTS:
+        raise HTTPException(422, "Choose a photo prompt from the catalogue.")
+    photos = profile.photos_json or []
+    if not any(photo["id"] == photo_id for photo in photos):
+        raise HTTPException(404, "Photo not found.")
+    caption = safe_profile_text(payload.caption)
+    profile.photos_json = [
+        {**photo, "caption": caption, "prompt": payload.prompt or None} if photo["id"] == photo_id else photo
+        for photo in photos
+    ]
+    db.commit()
+    return serialize_profile(user, profile)
+
+
+@router.put("/poll", response_model=ProfileOut)
+def save_poll(payload: PollDraft, user: User = Depends(get_current_verified_user),
+              db: Session = Depends(get_db)) -> ProfileOut:
+    question = safe_profile_text(payload.question)
+    answers = [safe_profile_text(answer) for answer in payload.answers if len(answer) <= 100]
+    if len(question) < 3 or len(answers) != 3 or not all(answers) or len({a.casefold() for a in answers}) != 3:
+        raise HTTPException(422, "Enter a question and three different answers of up to 100 characters.")
+    _chat_write(db)
+    profile = own_profile(db, user)
+    previous = profile.poll_json or {}
+    if previous.get("question") != question or previous.get("answers") != answers:
+        profile.poll_json = {"id": uuid4().hex, "question": question, "answers": answers}
+    db.commit()
+    return serialize_profile(user, profile)
+
+
+@router.delete("/poll", response_model=ProfileOut)
+def delete_poll(user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)) -> ProfileOut:
+    _chat_write(db)
+    profile = own_profile(db, user)
+    profile.poll_json = None
+    db.commit()
+    return serialize_profile(user, profile)
+
+
+@router.put("/voice", response_model=ProfileOut)
+async def save_voice(request: Request, user: User = Depends(get_current_verified_user),
+                     credentials=Depends(bearer_scheme), db: Session = Depends(get_db)) -> ProfileOut:
+    _chat_write(db)
+    check_rate_limit(db, f"profile-voice-upload:{user.id}",
+                     max_requests=max(1, settings.PROFILE_VOICE_UPLOADS_PER_HOUR), window_seconds=3600)
+    if request.headers.get("content-type") != "audio/wav":
+        raise HTTPException(415, "Upload a WAV recording.")
+    limit = min(MAX_VOICE_BYTES, settings.PROFILE_VOICE_MAX_BYTES)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > limit:
+            raise HTTPException(413, "Recording exceeds your profile voice storage quota.")
+        data.extend(chunk)
+    audio = bytes(data)
+    duration = voice_duration_ms(audio, limit)
+
+    _chat_write(db)
+    db.expire_all()
+    user = authenticate_access_token(credentials.credentials, db)
+    profile = own_profile(db, user)
+    if not (user.is_active and user.is_verified and not user.is_suspended and user.campus.is_active
+            and user.age_verified_18_plus and calculate_age(user.birth_date) >= 18 and profile.onboarding_completed):
+        raise HTTPException(403, "Complete onboarding to publish a voice prompt.")
+    voice = db.get(ProfileVoice, user.id)
+    if voice is None:
+        voice = ProfileVoice(user_id=user.id)
+        db.add(voice)
+    voice.id = uuid4().hex
+    voice.audio = audio
+    voice.duration_ms = duration
+    db.commit()
+    return serialize_profile(user, profile)
+
+
+@router.delete("/voice", response_model=ProfileOut)
+def delete_voice(user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)) -> ProfileOut:
+    _chat_write(db)
+    profile = own_profile(db, user)
+    voice = db.get(ProfileVoice, user.id)
+    if voice:
+        db.delete(voice)
+    db.commit()
+    return serialize_profile(user, profile)
+
+
 @router.get("/by-handle/{handle}", response_model=DiscoveryCardOut)
 def get_by_handle(
     handle: str,
@@ -375,6 +487,10 @@ def export_my_data(
         "created_at": current_user.created_at.isoformat(),
         "campus": current_user.campus.name,
         "profile": serialize_profile(current_user, profile).model_dump() if profile else None,
+        "sent_poll_interactions": [
+            {"target_user_id": swipe.to_user_id, "response": swipe.poll_context_json, "note": swipe.note}
+            for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id, liked_item_type="poll")
+        ],
     }
 
 

@@ -6,6 +6,7 @@ import {
   GraduationCap,
   Heart,
   MessageSquarePlus,
+  ShieldCheck,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
@@ -13,12 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { InteractionDialog } from "@/components/InteractionDialog";
+import { PhotoCaption, ProfileDetails, type LikedItem } from "@/components/ProfileDetails";
 import { MatchReveal } from "@/components/MatchReveal";
 import { SafetyModal } from "@/components/SafetyModal";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard } from "@/types/api";
-
-type LikedItem = { type: "photo" | "prompt"; ref: string };
 
 export function DiscoverPage() {
   const queryClient = useQueryClient();
@@ -35,8 +36,9 @@ export function DiscoverPage() {
   const [intentFilter, setIntentFilter] = useState<string>("");
   const [deptFilter, setDeptFilter] = useState<string>("");
   const [noteModalCard, setNoteModalCard] = useState<DiscoveryCard | null>(null);
+  const [noteItem, setNoteItem] = useState<LikedItem>();
   const [noteText, setNoteText] = useState("");
-  const [safetyTarget, setSafetyTarget] = useState<{ id: number; name: string } | null>(null);
+  const [safetyTarget, setSafetyTarget] = useState<{ id: number; name: string; voiceId?: string } | null>(null);
   const [matchedBanner, setMatchedBanner] = useState<{
     card: DiscoveryCard;
     matchId: number;
@@ -57,6 +59,7 @@ export function DiscoverPage() {
   const photoIndex = currentCard && photoSelection?.userId === currentCard.user_id
     ? Math.min(photoSelection.index, Math.max(0, currentCard.photos.length - 1))
     : 0;
+  const heroPhoto = currentCard?.photos[photoIndex];
 
   const handleSwipe = async (
     card: DiscoveryCard,
@@ -109,7 +112,7 @@ export function DiscoverPage() {
         event.metaKey || event.shiftKey || filterDialog.current?.open ||
         (event.target instanceof HTMLElement &&
           (event.target.isContentEditable ||
-            event.target.closest("input, textarea, select")))
+            event.target.closest("input, textarea, select, audio, dialog")))
       ) return;
 
       const action = event.key === "ArrowLeft" ? "pass" : event.key === "ArrowRight" ? "like" : null;
@@ -122,6 +125,24 @@ export function DiscoverPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  function openNote(card: DiscoveryCard, item?: LikedItem) {
+    setNoteItem(item);
+    setNoteText("");
+    setNoteModalCard(card);
+  }
+
+  function itemActions(card: DiscoveryCard, item: LikedItem, label: string) {
+    return <div className="rich-story-actions">
+      <button type="button" className="interaction-button" disabled={isPending}
+        aria-label={item.type === "prompt" ? `Like prompt: ${label}` : `Like ${label}`}
+        onClick={() => void handleSwipe(card, "like", undefined, item)}>
+        <Heart size={16} aria-hidden="true" /> {item.type === "prompt" ? "Like prompt" : `Like ${label}`}
+      </button>
+      <button type="button" className="interaction-button" disabled={isPending}
+        aria-label={`Comment on ${label}`} onClick={() => openNote(card, item)}>Comment</button>
+    </div>;
+  }
 
   const handleUndo = async () => {
     if (actionPending.current) return;
@@ -154,7 +175,7 @@ export function DiscoverPage() {
   };
 
   return (
-    <div className="space-y-4 pb-20 md:space-y-6 md:pb-0">
+    <div className="space-y-4 pb-24 md:space-y-6">
       {/* Header & Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -300,6 +321,7 @@ export function DiscoverPage() {
                     <div>
                       <h2 className="text-2xl font-bold text-white">
                         {currentCard.display_name}, {currentCard.age}
+                        {currentCard.photo_verified && <ShieldCheck className="ml-2 inline size-5" aria-label="Photo checked by campus moderation" />}
                       </h2>
                       <p className="flex items-center gap-1.5 text-xs text-zinc-300">
                         <GraduationCap className="h-3.5 w-3.5 text-rose-400" />
@@ -355,6 +377,14 @@ export function DiscoverPage() {
                 </button>
               </motion.div>
 
+              {heroPhoto && <div className="px-5 py-3">
+                <PhotoCaption photo={heroPhoto} />
+                <button type="button" className="interaction-button mt-2" disabled={isPending}
+                  onClick={() => openNote(currentCard, { type: "photo", ref: heroPhoto.id })}>Comment on photo</button>
+              </div>}
+              {currentCard.prompts[0] && <div className="rich-teaser">
+                <span>{currentCard.prompts[0].question}</span><strong>{currentCard.prompts[0].answer}</strong>
+              </div>}
               {/* Details */}
               <details>
                 <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-[var(--ac-lavender)]">
@@ -368,52 +398,9 @@ export function DiscoverPage() {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentCard.compatibility_reasons.map((r) => (
-                      <span
-                        key={r}
-                        className="rounded-full border border-[var(--ac-border)] bg-[var(--ac-surface-2)] px-2.5 py-0.5 text-[11px]"
-                      >
-                        {r}
-                      </span>
-                    ))}
-                  </div>
-
-                  {currentCard.bio && (
-                    <p className="text-sm leading-relaxed text-[var(--ac-text)]">{currentCard.bio}</p>
-                  )}
-
-                  {currentCard.prompts.map((p, idx) => (
-                    <div key={idx} className="rounded-2xl ac-control p-3.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ac-muted)]">
-                        {p.question}
-                      </p>
-                      <p className="mt-1 text-sm">{p.answer}</p>
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => handleSwipe(currentCard, "like", undefined, {
-                          type: "prompt",
-                          ref: p.question,
-                        })}
-                        className="ac-control mt-2 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
-                        aria-label={`Like prompt: ${p.question}`}
-                      >
-                        <Heart className="size-4" /> Like prompt
-                      </button>
-                    </div>
-                  ))}
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentCard.interests.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full ac-control px-2.5 py-1 text-xs"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  <ProfileDetails card={currentCard} skipPhotoId={heroPhoto?.id}
+                    actions={(item, label) => itemActions(currentCard, item, label)}
+                    onReportVoice={voiceId => setSafetyTarget({ id: currentCard.user_id, name: currentCard.display_name, voiceId })} />
                 </div>
               </details>
             </motion.div>
@@ -422,7 +409,7 @@ export function DiscoverPage() {
       </div>
 
       {currentCard && (
-        <div className="fixed inset-x-0 bottom-[var(--ac-mobile-nav)] z-20 flex items-center justify-center gap-4 border-t border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:static md:mx-auto md:max-w-md md:rounded-3xl md:border md:bg-[var(--ac-surface)]">
+        <div className="fixed inset-x-0 bottom-[var(--ac-mobile-nav)] z-20 flex items-center justify-center gap-4 border-t border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:bottom-4 md:left-[calc(50%+8rem)] md:right-auto md:w-[min(28rem,calc(100vw-18rem))] md:-translate-x-1/2 md:rounded-3xl md:border md:bg-[var(--ac-surface)]">
           <button
             disabled={isPending}
             onClick={() => handleSwipe(currentCard, "pass")}
@@ -435,10 +422,7 @@ export function DiscoverPage() {
           </button>
           <button
             disabled={isPending}
-            onClick={() => {
-              setNoteModalCard(currentCard);
-              setNoteText("");
-            }}
+            onClick={() => openNote(currentCard)}
             className="flex h-12 items-center gap-1.5 rounded-full ac-control px-4 text-sm font-semibold text-[var(--ac-lavender)]"
           >
             <MessageSquarePlus className="h-4 w-4" />
@@ -457,45 +441,24 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {/* Send Note Modal */}
-      {noteModalCard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl ac-panel p-6">
-            <h3 className="text-lg font-semibold">
-              Send a Note to {noteModalCard.display_name}
-            </h3>
-            <p className="mt-1 text-xs text-[var(--ac-muted)]">
-              Break the ice with a thoughtful note — always 100% free on AfterClass.
-            </p>
-            <textarea
-              rows={3}
-              maxLength={280}
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              placeholder="Loved your prompt about Java Green..."
-              className="mt-4 w-full rounded-2xl ac-control p-3 text-sm outline-none focus:border-rose-500"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => setNoteModalCard(null)}
-                className="ac-control rounded-xl px-4 py-2 text-xs font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  const card = noteModalCard;
-                  setNoteModalCard(null);
-                  handleSwipe(card, "super_note", noteText);
-                }}
-                className="ac-primary rounded-xl px-4 py-2 text-xs font-semibold"
-              >
-                Like with Note
-              </button>
-            </div>
+      {noteModalCard && <InteractionDialog title={noteItem ? "Send a comment" : `Send a Note to ${noteModalCard.display_name}`}
+        onClose={() => setNoteModalCard(null)}>
+        <form className="grid gap-4" onSubmit={event => {
+          event.preventDefault();
+          if (!noteText.trim()) return;
+          void handleSwipe(noteModalCard, "super_note", noteText.trim(), noteItem);
+          setNoteModalCard(null);
+        }}>
+          <label className="grid gap-1.5">{noteItem ? "Comment" : "Note"}
+            <textarea className="ac-control rounded-xl p-3" rows={3} maxLength={280} required value={noteText}
+              onChange={event => setNoteText(event.target.value)} placeholder="Loved your prompt about Java Green..." />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="interaction-button" onClick={() => setNoteModalCard(null)}>Cancel</button>
+            <button className="interaction-button primary" disabled={!noteText.trim() || isPending}>Like with Note</button>
           </div>
-        </div>
-      )}
+        </form>
+      </InteractionDialog>}
 
       {matchedBanner && <MatchReveal {...matchedBanner} onClose={() => setMatchedBanner(null)} />}
 
@@ -503,6 +466,7 @@ export function DiscoverPage() {
         <SafetyModal
           targetUserId={safetyTarget.id}
           targetName={safetyTarget.name}
+          voiceId={safetyTarget.voiceId}
           onClose={() => setSafetyTarget(null)}
           onActionComplete={() => queryClient.invalidateQueries({ queryKey: ["discovery"] })}
         />

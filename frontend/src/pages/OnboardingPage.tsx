@@ -1,3 +1,4 @@
+import { PromptFields, readPrompts } from "@/components/PromptFields";
 import { cloneElement, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -27,11 +28,6 @@ const intentions = [
   ["activity_partner", "Activities", "Meet someone for your next plan."],
   ["open_to_anything", "Open to anything", "Leave room for a little of everything."],
 ] as const;
-const promptSuggestions = [
-  "My ideal AfterClass evening",
-  "Ask me about",
-  "A small thing I love about campus",
-];
 const maxPhotos = 6;
 const maxUploadBytes = 8 * 1024 * 1024;
 const onboardingQuery = ["onboarding"];
@@ -163,10 +159,6 @@ function Preview({ profile, goTo, disabled }: { profile: OnboardingProfile; goTo
   );
 }
 
-function promptQuestions(profile: OnboardingProfile) {
-  return [...new Set([...profile.prompts.map((item) => item.question), ...promptSuggestions])].slice(0, 4);
-}
-
 function collectFields(step: number, data: FormData, profile: OnboardingProfile, advance: boolean) {
   const value = (key: string) => String(data.get(key) ?? "").trim();
   const checked = (key: string) => data.has(key);
@@ -203,7 +195,7 @@ function collectFields(step: number, data: FormData, profile: OnboardingProfile,
   }
   if (step === 5) {
     fields.bio = value("bio");
-    fields.prompts = promptQuestions(profile).map((question, index) => ({ question, answer: value(`prompt-${index}`) })).filter((prompt) => prompt.answer);
+    fields.prompts = readPrompts(data);
     fields.interests = list("interests", 12);
     fields.music_taste = { ...profile.music_taste, artists: list("artists", 12), anthem: value("anthem") };
   }
@@ -400,11 +392,7 @@ export function OnboardingPage() {
                   <>
                     <p className="onboarding-support">Share what feels right. You can leave any of these fields blank.</p>
                     <Field label="Short bio"><textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio} placeholder="A little about you" /></Field>
-                    {promptQuestions(profile).map((question, index) => (
-                      <Field label={question} key={question}>
-                        <textarea name={`prompt-${index}`} rows={2} maxLength={400} defaultValue={profile.prompts.find((item) => item.question === question)?.answer ?? ""} />
-                      </Field>
-                    ))}
+                    <PromptFields initial={profile.prompts} />
                     <Field label="Interests and hobbies"><input name="interests" maxLength={300} defaultValue={profile.interests.join(", ")} placeholder="Badminton, sketching, filter coffee" /></Field>
                     <p className="onboarding-support">Separate interests and artists with commas. Up to 12 each.</p>
                     <Field label="Favourite artists"><input name="artists" maxLength={300} defaultValue={profile.music_taste.artists.join(", ")} /></Field>

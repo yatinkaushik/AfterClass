@@ -8,6 +8,7 @@
 | Campus Email | DB (`users.email`) | Institutional eligibility & recovery | Owner & campus moderators |
 | Profile & Preferences (`profiles`) | DB (`profiles`) | Discovery, compatibility, privacy flags | Eligible campus peers (respecting visibility) |
 | Profile Photos | `storage/uploads/` + DB | Visual profile presentation | Authorized same-campus viewers (`no-store`) |
+| Voice Prompts | DB (`profile_voices`) | Optional profile audio | Owner, eligible campus peers, and campus moderators reviewing a pending report |
 | Likes & Swipes | DB (`swipes`) | Matching & compliments | Sender & recipient (when eligible) |
 | Secret Crush | DB (`secret_crushes`) | Mutual crush matching | Owner only until mutual reveal |
 | Blind Match | DB (`blind_match_*`) | Anonymous compatibility chat | Participants (anonymous until mutual reveal) |
@@ -26,9 +27,13 @@
 - `RETENTION_RATE_LIMIT_DAYS=2` — stale rate-limit windows.
 - `RETENTION_READ_NOTIFICATION_DAYS=90` — read in-app notifications.
 
+Profile voice recordings stay active until their owner deletes or replaces them, a moderator removes them, or the account is deleted. Each action removes the applicable bytes from the live record. Voice reports keep an opaque reference under the existing report lifecycle. Moderators lose playback access if the audio is withdrawn or the report is resolved.
+
+SQLite uses secure deletion on application connections. WAL files and historical database snapshots can still retain earlier recordings. Restrict access to the full database, WAL and backups, and rotate snapshots under the host’s retention policy. A restore can reintroduce previously deleted data, so review applicable deletion requests before returning a restored database to service.
+
 ## 3. Export & Account Deletion
 
-- **Export (`GET /api/v1/profile/export`)**: Returns owner-scoped account and profile JSON. Does not export other users' messages, moderation internals, or deleted verification evidence.
+- **Export (`GET /api/v1/profile/export`)**: Returns owner-scoped account and profile JSON including photo stories, the active poll, sent poll interactions and voice metadata. The owner can download the active WAV separately in Privacy & safety. Does not export other users' messages, moderation internals, or deleted verification evidence.
 - **Deletion (`DELETE /api/v1/profile/me`)**: Permanently removes the user record, cascades dependent profile/match/crush/message/session records, invalidates active tokens/WebSockets, and deletes stored photo files. Database backups retain historical snapshots according to host backup rotation.
 
 ## 4. Indian Privacy & Online Safety Considerations (Non-Legal Summary)

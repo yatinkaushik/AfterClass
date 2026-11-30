@@ -21,7 +21,7 @@ from app.security.deps import get_current_verified_user
 from app.services.notifications import add_notification, push_notification
 from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, daily_window, shared_answer
 from app.security.rate_limit import check_rate_limit
-from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids
+from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids, voice_prompt
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
@@ -33,10 +33,14 @@ def _to_card(
     liked_note: str | None = None,
     liked_item_type: str | None = None,
     liked_item_ref: str | None = None,
+    poll_context: dict[str, str] | None = None,
 ) -> DiscoveryCardOut:
     score, reasons = compute_compatibility(me, target_profile)
     return DiscoveryCardOut(
         user_id=target_user.id,
+        poll=target_profile.poll_json,
+        voice=voice_prompt(target_user),
+        poll_context=poll_context,
         handle=target_profile.handle,
         display_name=target_profile.display_name,
         pronouns=target_profile.pronouns,
@@ -187,6 +191,7 @@ def _compute_feed(
             liked_note=incoming.note if incoming else None,
             liked_item_type=incoming.liked_item_type if incoming else None,
             liked_item_ref=incoming.liked_item_ref if incoming else None,
+            poll_context=incoming.poll_context_json if incoming else None,
         )
         results.append((liked_me, card.compatibility_score, card))
 
@@ -240,7 +245,7 @@ def _available_profile(viewer: User, target: User | None, blocked: set[int], lik
     if not (
         me and me.onboarding_completed and calculate_age(viewer.birth_date) >= 18
         and target.campus_id == viewer.campus_id and target.is_active and target.is_verified
-        and not target.is_suspended and calculate_age(target.birth_date) >= 18
+        and not target.is_suspended and target.age_verified_18_plus and calculate_age(target.birth_date) >= 18
         and profile and profile.onboarding_completed and not profile.is_paused
         and (not profile.is_incognito or liked_viewer)
     ):
@@ -262,10 +267,11 @@ def _like_card(viewer: User, target: User, swipe: Swipe | None, activity_at: dat
                incoming: bool, match_id: int | None = None) -> LikeCardOut:
     card = _to_card(viewer.profile, target, target.profile)
     return LikeCardOut(
-        **card.model_dump(exclude={"liked_you_note", "liked_item_type", "liked_item_ref"}),
+        **card.model_dump(exclude={"liked_you_note", "liked_item_type", "liked_item_ref", "poll_context"}),
         liked_you_note=swipe.note if swipe else None,
         liked_item_type=swipe.liked_item_type if swipe else None,
         liked_item_ref=swipe.liked_item_ref if swipe else None,
+        poll_context=swipe.poll_context_json if swipe else None,
         interaction_kind=swipe.action if swipe else None,
         activity_at=activity_at,
         unread=bool(incoming and swipe and not swipe.seen_at and not match_id),
@@ -365,11 +371,18 @@ async def withdraw_like(
         await ws_manager.send_to_user(target_id, "likes_changed", {})
 
 
-def _validate_swipe(payload: SwipeRequest, profile: Profile) -> None:
+def _validate_swipe(payload: SwipeRequest, profile: Profile) -> dict[str, str] | None:
     item_type, ref = payload.liked_item_type, payload.liked_item_ref
     daily = shared_answer(profile, daily_window()[0]) if item_type == "daily_answer" else None
+    poll_context = None
+    if item_type == "poll" and (poll := profile.poll_json):
+        for index, answer in enumerate(poll["answers"]):
+            if ref == f'{poll["id"]}:{index}':
+                poll_context = {"question": poll["question"], "answer": answer}
+                break
     valid = (
-        (item_type in (None, "profile") and ref is None)
+        poll_context is not None
+        or (item_type in (None, "profile") and ref is None)
         or (item_type == "photo" and bool(ref) and any(photo["id"] == ref for photo in profile.photos_json or []))
         or (item_type == "daily_answer" and payload.action == "like" and daily and ref == daily["date"])
         or (item_type == "prompt" and bool(ref) and any(prompt["question"] == ref for prompt in profile.prompts_json or []))
@@ -382,6 +395,8 @@ def _validate_swipe(payload: SwipeRequest, profile: Profile) -> None:
         ok, err = check_text_safety(payload.note)
         if not ok:
             raise HTTPException(status_code=400, detail=err)
+
+    return poll_context
 
 
 @router.post("/swipe", response_model=SwipeResultOut)
@@ -408,7 +423,7 @@ async def swipe_user(
     if payload.liked_item_type == "daily_answer":
         _engagement_profile(current_user)
         _engagement_profile(target)
-    _validate_swipe(payload, target.profile)
+    poll_context = _validate_swipe(payload, target.profile)
     weekly = None
     if payload.weekly_period is not None:
         week_start, _ = _week_window()
@@ -449,6 +464,7 @@ async def swipe_user(
         swipe = Swipe(from_user_id=current_user.id, to_user_id=target.id)
         db.add(swipe)
     swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref = fields
+    swipe.poll_context_json = poll_context
     swipe.created_at = datetime.now(timezone.utc)
     swipe.seen_at = None
 

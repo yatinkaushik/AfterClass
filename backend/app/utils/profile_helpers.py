@@ -1,8 +1,9 @@
 from datetime import date
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.models import Block, Profile, User
+from app.models.models import ProfileVoice
 from app.schemas import (
     CampusOut,
     DailyAnswerItem,
@@ -12,6 +13,7 @@ from app.schemas import (
     PhotoItem,
     ProfileOut,
     PromptItem,
+    VoicePrompt,
 )
 
 
@@ -47,10 +49,18 @@ def discovery_age_range(profile: Profile) -> tuple[int, int]:
     return settings.get(DISCOVERY_MIN_AGE, 18), settings.get(DISCOVERY_MAX_AGE, 99)
 
 
+def voice_prompt(user: User) -> VoicePrompt | None:
+    db = object_session(user)
+    voice = db.get(ProfileVoice, user.id) if db is not None else None
+    return VoicePrompt(id=voice.id, url=f"/uploads/voice/{voice.id}", duration_ms=voice.duration_ms) if voice else None
+
+
 def serialize_profile(user: User, profile: Profile) -> ProfileOut:
     min_age, max_age = discovery_age_range(profile)
     return ProfileOut(
         user_id=user.id,
+        poll=profile.poll_json,
+        voice=voice_prompt(user),
         handle=profile.handle,
         display_name=profile.display_name,
         pronouns=profile.pronouns,

@@ -5,6 +5,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { BrandMark } from "@/components/BrandMark";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { intentLabels, ProfileDetails } from "@/components/ProfileDetails";
+import { PromptFields, readPrompts } from "@/components/PromptFields";
+import { PhotoStoryEditor, PollEditor, ProfileSuggestions } from "@/components/ProfileStories";
+import { VoiceEditor } from "@/components/ProfileVoice";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard, MatchUserPreview, PhotoVerification, Profile } from "@/types/api";
@@ -46,7 +49,6 @@ function EditForm({ profile, onSave, busy }: {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const string = (key: string) => String(values.get(key) ?? "").trim();
-    const prompts = Array.from({ length: 4 }, (_, i) => ({ question: string("question" + i), answer: string("answer" + i) }));
     const personality = { ...profile.personality };
     for (const key of Object.keys(traits) as (keyof Profile["personality"])[]) {
       personality[key] = Number(values.get(key));
@@ -55,7 +57,7 @@ function EditForm({ profile, onSave, busy }: {
       display_name: string("name"), pronouns: string("pronouns"), department: string("department"),
       degree_level: string("degree"), graduation_year: Number(values.get("year")), bio: string("bio"),
       intent: string("intent") as Profile["intent"], interests: csv(values.get("interests"), 12),
-      prompts: prompts.filter(({ question, answer }) => question && answer), personality,
+      prompts: readPrompts(values), personality,
       music_taste: { artists: csv(values.get("artists"), 12), genres: csv(values.get("genres"), 12), anthem: string("anthem") },
     });
   }
@@ -73,10 +75,7 @@ function EditForm({ profile, onSave, busy }: {
     <label>Bio<textarea name="bio" rows={4} maxLength={500} defaultValue={profile.bio} /></label>
     <label>Interests (comma separated)<input name="interests" defaultValue={profile.interests.join(", ")} /></label>
     <details><summary>Personality prompts</summary>
-      {Array.from({ length: 4 }, (_, i) => <fieldset key={i} className="profile-fields">
-        <label>Prompt {i + 1}<input name={"question" + i} defaultValue={profile.prompts[i]?.question} maxLength={120} /></label>
-        <label>Answer {i + 1}<textarea name={"answer" + i} defaultValue={profile.prompts[i]?.answer} maxLength={300} /></label>
-      </fieldset>)}
+      <PromptFields initial={profile.prompts} />
     </details>
     <details><summary>Music</summary><div className="profile-fields">
       <label>Artists (comma separated)<input name="artists" defaultValue={profile.music_taste.artists.join(", ")} /></label>
@@ -148,7 +147,7 @@ export function ProfilePage() {
   });
 
   async function run(action: () => Promise<void>, success: string, close = false) {
-    if (pending.current) return;
+    if (pending.current) return false;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -157,17 +156,21 @@ export function ProfilePage() {
       await action();
       setStatus(success);
       if (close) setPanel(undefined);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+      return false;
     } finally {
       pending.current = false;
       setBusy(false);
     }
   }
 
-  async function update(path: string, method: string, body?: object | FormData) {
+  async function update(path: string, method: string, body?: object) {
     const updated = await apiFetch<Profile>(root + path, {
-      method, body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+      method,
+      headers: body instanceof Blob ? { "Content-Type": body.type } : undefined,
+      body: body instanceof Blob || body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
     });
     client.setQueryData(["me"], updated);
     await Promise.all(["profile-preview", "discovery", "weekly-pick", "photo-verification", "blind-match", "likes", "matches", "activities", "secret-crush"]
@@ -274,6 +277,9 @@ export function ProfilePage() {
             <button className="interaction-button" disabled={busy || !position} onClick={() => reorder(-1)}>Move earlier</button>
             <button className="interaction-button" disabled={busy || position === profile.photos.length - 1} onClick={() => reorder(1)}>Move later</button>
           </div>}
+          {photo && <PhotoStoryEditor key={photo.id} photo={photo} busy={busy} onSave={(story) => void run(
+            async () => { await update("/photos/" + photo.id + "/story", "PUT", story); }, "Photo story saved.",
+          )} />}
         </Section>
         <Section title="About">
           <p>{profile.bio || "Add a bio to introduce yourself."}</p>
@@ -283,6 +289,17 @@ export function ProfilePage() {
           {Boolean(profile.music_taste.anthem || profile.music_taste.artists.length || profile.music_taste.genres.length) &&
             <div className="profile-prompt"><h3>Music</h3><p>{[profile.music_taste.anthem, ...profile.music_taste.artists, ...profile.music_taste.genres].filter(Boolean).join(" · ")}</p></div>}
         </Section>
+        <Section title="Profile poll">
+          <PollEditor key={profile.poll?.id ?? "new-poll"} poll={profile.poll} busy={busy}
+            onSave={draft => run(async () => { await update("/poll", "PUT", draft); }, "Poll saved.")}
+            onDelete={() => void run(async () => { await update("/poll", "DELETE"); }, "Poll removed.")} />
+        </Section>
+        <Section title="Voice prompt">
+          <VoiceEditor voice={profile.voice} busy={busy}
+            onSave={audio => run(async () => { await update("/voice", "PUT", audio); }, "Voice prompt published.")}
+            onDelete={() => void run(async () => { await update("/voice", "DELETE"); }, "Voice prompt removed.")} />
+        </Section>
+        <Section title="Profile suggestions"><ProfileSuggestions profile={profile} /></Section>
         <VerificationPanel busy={busy} upload={(e) => upload(e, "verify")} />
       </div>
     </> : <div className="profile-grid privacy-grid">
@@ -340,6 +357,7 @@ export function ProfilePage() {
         <p>Your institutional email and date of birth stay private. The export contains your account and profile details.</p>
         <div className="profile-actions">
           <button className="interaction-button" disabled={busy} onClick={() => void run(exportData, "Profile export downloaded.")}>Download profile data</button>
+          {profile.voice && <a href={profile.voice.url} download="afterclass-voice.wav" className="interaction-button">Download voice recording</a>}
           <button className="interaction-button profile-mobile-signout" disabled={busy}
             onClick={() => void run(useAuthStore.getState().logout, "")}>Sign out</button>
           <button className="interaction-button profile-danger" disabled={busy} onClick={() => show("delete")}>Delete account</button>

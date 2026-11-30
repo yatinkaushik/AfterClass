@@ -36,7 +36,7 @@ from app.main import app
 
 app.mount("/assets", StaticFiles(directory=dist / "assets"), name="test_ui_assets")
 app.mount("/portraits", StaticFiles(directory=dist / "portraits"), name="test_ui_portraits")
-public_files = {"icon.svg", "manifest.webmanifest", "sw.js", "offline.html", "icon-192.png", "icon-512.png"}
+public_files = {"icon.svg", "manifest.webmanifest", "sw.js", "offline.html", "icon-192.png", "icon-512.png", "profile-voice-worklet.js"}
 
 
 @app.get("/{path:path}", include_in_schema=False)
@@ -45,7 +45,10 @@ def test_frontend(path: str, request: Request):
         return FileResponse(dist / path, headers={"Cache-Control": "no-cache"})
     if "text/html" not in request.headers.get("accept", "") or path.split("/")[0] in ("api", "uploads"):
         raise HTTPException(404)
-    return FileResponse(dist / "index.html", headers={"Cache-Control": "no-store"})
+    return FileResponse(dist / "index.html", headers={
+        "Cache-Control": "no-store",
+        "Permissions-Policy": "camera=(self), geolocation=(), microphone=(self)",
+    })
 
 
 server = uvicorn.Server(uvicorn.Config(app, log_level="warning", ws_max_size=16384))

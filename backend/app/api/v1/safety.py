@@ -2,12 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.api.v1.discovery import _available_profile, _positive_swipe
 from app.api.v1.matches import _chat_write
 from app.core.database import get_db
 from app.models import BlindMatchSession, Block, Match, Profile, Report, User
+from app.models.models import ProfileVoice
 from app.schemas import MatchUserPreview, ReportCreate
 from app.security.deps import get_current_verified_user
-from app.utils.profile_helpers import serialize_preview
+from app.security.rate_limit import check_rate_limit
+from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/safety", tags=["safety"])
@@ -93,11 +96,23 @@ def report_user(
     if payload.reported_user_id == current_user.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot report yourself.")
 
+    _chat_write(db)
     target = db.query(User).filter(User.id == payload.reported_user_id).first()
     if not target or not target.is_active or target.campus_id != current_user.campus_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reported user not found.")
 
+    if payload.voice_id:
+        voice = db.get(ProfileVoice, target.id)
+        reciprocal = _positive_swipe(db, target.id, current_user.id)
+        if not voice or voice.id != payload.voice_id or not _available_profile(
+            current_user, target, get_blocked_user_ids(db, current_user.id), bool(reciprocal),
+        ):
+            raise HTTPException(404, "Voice prompt unavailable.")
+        check_rate_limit(db, f"profile-voice-report:{current_user.id}", max_requests=10,
+                         window_seconds=3600, commit=False)
+
     report = Report(
+        voice_id=payload.voice_id,
         reporter_id=current_user.id,
         reported_user_id=payload.reported_user_id,
         category=payload.category,

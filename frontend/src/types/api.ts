@@ -23,13 +23,29 @@ export interface PersonalityTraits {
   adventure: number;
 }
 
+export interface ProfilePoll {
+  id: string;
+  question: string;
+  answers: string[];
+}
+
+export interface VoicePrompt {
+  id: string;
+  url: string;
+  duration_ms: number;
+}
+
 export interface PhotoItem {
+  caption?: string;
+  prompt?: string | null;
   id: string;
   url: string;
   thumb_url: string;
 }
 
 export interface Profile {
+  poll?: ProfilePoll | null;
+  voice?: VoicePrompt | null;
   user_id: number;
   handle: string;
   display_name: string;
@@ -80,6 +96,9 @@ export interface PhotoVerification {
 }
 
 export interface DiscoveryCard {
+  poll?: ProfilePoll | null;
+  voice?: VoicePrompt | null;
+  poll_context?: { question: string; answer: string } | null;
   user_id: number;
   handle: string;
   display_name: string;
@@ -94,6 +113,7 @@ export interface DiscoveryCard {
   interests: string[];
   photos: PhotoItem[];
   campus_name: string;
+  photo_verified?: boolean;
   music_taste?: Profile["music_taste"];
   compatibility_score: number;
   compatibility_reasons: string[];
@@ -102,7 +122,7 @@ export interface DiscoveryCard {
   daily_answer?: { question: string; answer: string; date: string } | null;
   pronouns?: string | null;
   liked_you_note: string | null;
-  liked_item_type?: "photo" | "prompt" | "profile" | "daily_answer" | null;
+  liked_item_type?: "photo" | "prompt" | "profile" | "daily_answer" | "poll" | null;
   liked_item_ref?: string | null;
 }
 
@@ -203,6 +223,7 @@ export interface AdminStats {
 }
 
 export interface ReportItem {
+  voice_id?: string | null;
   id: number;
   reporter_id: number;
   reported_user_id: number;

@@ -1,5 +1,11 @@
 # AfterClass Deployment Runbook (Closed Beta)
 
+## Rich profile deployment notes
+
+Apply Alembic revision `a66170ae5c01` before starting the new application. SQLite backups now include active voice bytes, so protect the database snapshot and WAL as private media and account for up to 960,044 additional bytes per student at the default quota. The existing uploads backup continues to cover photos.
+
+The app document permits microphone access from its own origin via `Permissions-Policy`. Keep the document in a secure context and route all `/uploads/` traffic through the backend, including voice range requests. The worklet is served from the frontend build. Configure `PROFILE_VOICE_MAX_BYTES` and `PROFILE_VOICE_UPLOADS_PER_HOUR` in the backend environment when tighter limits are needed.
+
 ## 1. Prerequisites
 
 - Linux host with Docker & Docker Compose (or Python 3.12+ and Node 22+ for bare-metal).

@@ -16,6 +16,7 @@ from app.models import (
     SecretCrush,
     User,
 )
+from app.models.models import ProfileVoice
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
 from app.services.retention import run_retention_cleanup
@@ -61,6 +62,7 @@ def list_reports(
         out.append(
             ReportOut(
                 id=r.id,
+                voice_id=r.voice_id,
                 reporter_id=r.reporter_id,
                 reported_user_id=r.reported_user_id,
                 reported_handle=prof.handle if prof else f"user_{r.reported_user_id}",
@@ -82,6 +84,7 @@ async def resolve_report(
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> ReportOut:
+    _chat_write(db)
     report = (
         db.query(Report)
         .join(User, User.id == Report.reported_user_id)
@@ -90,6 +93,15 @@ async def resolve_report(
     )
     if not report:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
+
+    if payload.remove_voice:
+        if report.status != "pending" or not report.voice_id or payload.status != "action_taken":
+            raise HTTPException(409, "Only a pending voice report can remove a recording.")
+        removed = db.query(ProfileVoice).filter_by(user_id=report.reported_user_id, id=report.voice_id).delete()
+        if not removed:
+            raise HTTPException(409, "The reported recording is no longer available.")
+        db.add(AdminAuditLog(admin_id=admin.id, action="remove_reported_voice", target_type="report",
+                             target_id=report.id, details=f"voice_id={report.voice_id}"))
 
     report.status = payload.status
     report.admin_notes = payload.admin_notes
@@ -113,6 +125,7 @@ async def resolve_report(
     prof = db.query(Profile).filter(Profile.user_id == report.reported_user_id).first()
     return ReportOut(
         id=report.id,
+        voice_id=report.voice_id,
         reporter_id=report.reporter_id,
         reported_user_id=report.reported_user_id,
         reported_handle=prof.handle if prof else f"user_{report.reported_user_id}",

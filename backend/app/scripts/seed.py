@@ -1,3 +1,5 @@
+import argparse
+from uuid import uuid4
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
@@ -247,6 +249,51 @@ EXTRA_PROFILES = [
     ("kriti.ai", "Kriti Sharma", "she/her", "woman", ["man"], "Artificial Intelligence", "B.Tech", 2028, date(2006, 5, 12), "dating", "Training small models and collecting cute cafe stickers around Chennai.", ["AI/ML", "Filter Coffee", "Sketching", "Music"], ["Anuv Jain", "Laufey"], "wavy", True, "#2B1A3E", "#B5A0F5", "#E5B293", "#8B5CF6"),
     ("omkar.law", "Omkar Kulkarni", "he/him", "man", ["woman"], "School of Law", "BA LLB", 2026, date(2003, 9, 20), "open_to_anything", "Constitutional law nerd, vinyl collector, and late-night debates at UB.", ["Debate", "Jazz", "Reading", "Cinema"], ["A.R. Rahman", "John Mayer"], "short", False, "#2A2018", "#FBBF24", "#D0916F", "#D97706"),
 ]
+
+
+DEMO_PROFILE_STORIES = (
+    ("Our first date should involve…", "Filter coffee and a walk long enough to find out whose campus shortcuts are better.",
+     "A day worth repeating", "That afternoon after the last exam when everyone stayed on campus anyway.",
+     "Pick a plan after class", ["Filter coffee at Java Green", "A slow walk around campus", "A board game at the café"]),
+    ("The song that explains my personality…", "Anything with an unreasonably long intro. I take a while to warm up to crowds.",
+     "My happy place", "Somewhere I can hear the playlist without shouting over it.",
+     "Which playlist are we making?", ["Rainy-day indie", "Old film soundtracks", "Music for the long bus ride"]),
+    ("My most controversial food opinion…", "The best campus snack is whatever your friend orders for themselves.",
+     "The story behind this", "We said we would take one photo and then go find snacks.",
+     "What should we order for the table?", ["Masala fries", "Something with paneer", "Everyone picks one thing"]),
+    ("A goal I'm working towards…", "Finishing a tiny side project and showing it at the next club meetup.",
+     "My favourite campus corner", "I come here between lectures when I need ten quiet minutes.",
+     "What would you try for a weekend?", ["A pottery class", "A sunrise photo walk", "A student film screening"]),
+)
+
+
+def enrich_demo_profiles(db: Session) -> int:
+    identities = {
+        **{student["email"]: f'demo_{student["avatar"][0]}_v2' for student in CORE_STUDENTS},
+        **{f'{row[0]}@srmist.edu.in': f'demo_{row[0].replace(".", "_")}_v2' for row in EXTRA_PROFILES},
+    }
+    updated = 0
+    for email, photo_id in identities.items():
+        profile = db.query(Profile).join(User).filter(User.email == email).first()
+        if not profile or not any(photo["id"] == photo_id for photo in profile.photos_json or []):
+            continue
+        metadata = profile.personality_json or {}
+        if metadata.get("_rich_demo_seeded"):
+            continue
+        question, answer, photo_prompt, caption, poll_question, choices = DEMO_PROFILE_STORIES[updated % len(DEMO_PROFILE_STORIES)]
+        prompts = profile.prompts_json or []
+        if len(prompts) < 4:
+            profile.prompts_json = [*prompts, {"question": question, "answer": answer}]
+        profile.photos_json = [
+            {**photo, "prompt": photo_prompt, "caption": caption}
+            if photo["id"] == photo_id and not (photo.get("prompt") or photo.get("caption")) else photo
+            for photo in profile.photos_json
+        ]
+        if not profile.poll_json:
+            profile.poll_json = {"id": uuid4().hex, "question": poll_question, "answers": choices}
+        profile.personality_json = {**metadata, "_rich_demo_seeded": 1}
+        updated += 1
+    return updated
 
 
 def seed_database(db: Session, *, include_demo: bool = True) -> None:
@@ -525,14 +572,24 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
         )
     )
 
+    db.flush()
+    enrich_demo_profiles(db)
     db.commit()
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--enrich-rich-demo", action="store_true", help="Add rich content to existing local demo profiles.")
+    args = parser.parse_args()
+    if args.enrich_rich_demo and not settings.is_development:
+        parser.error("Demo enrichment is available only in development.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         seed_database(db, include_demo=settings.APP_ENV == "development")
+        if args.enrich_rich_demo:
+            print(f"Enriched {enrich_demo_profiles(db)} existing fictional profiles.")
+            db.commit()
         print("AfterClass database seed completed.")
     finally:
         db.close()
