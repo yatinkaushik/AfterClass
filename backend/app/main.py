@@ -1,10 +1,13 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
 import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.router import api_router
 from app.api.v1.media import router as media_router
@@ -12,8 +15,23 @@ from app.core.config import settings, validate_production_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
 from app.scripts.seed import seed_database
+from app.services.campus_hub import cleanup_campus_hub
 
 logger = logging.getLogger("afterclass.app")
+
+
+def _purge_campus_hub() -> None:
+    try:
+        with SessionLocal.begin() as db:
+            cleanup_campus_hub(db, datetime.now(timezone.utc))
+    except SQLAlchemyError:
+        logger.warning("Campus Hub retention cleanup could not run.")
+
+
+async def _campus_retention() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        await asyncio.to_thread(_purge_campus_hub)
 
 
 @asynccontextmanager
@@ -28,7 +46,13 @@ async def lifespan(_app: FastAPI):
             seed_database(db, include_demo=settings.APP_ENV == "development")
     finally:
         db.close()
-    yield
+    retention = asyncio.create_task(_campus_retention())
+    try:
+        yield
+    finally:
+        retention.cancel()
+        with suppress(asyncio.CancelledError):
+            await retention
 
 
 def create_app() -> FastAPI:
@@ -73,6 +97,8 @@ def create_app() -> FastAPI:
             )
 
         response = await call_next(request)
+        if request.url.path.startswith('/api/v1/campus-hub/'):
+            response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

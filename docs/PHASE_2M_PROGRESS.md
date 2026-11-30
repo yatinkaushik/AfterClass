@@ -4,7 +4,8 @@
 
 - **2M.1 Rich Personality Profiles** — curated prompts, photo storytelling, private poll choices, protected voice and an updated profile presentation.
 - **2M.2 Advanced Discovery and Matching** — seven discovery collections, a daily recommendation, optional profile details, and strict or flexible matching preferences.
-- **Next task** — review the discovery experience with fictional campus accounts and agree on the scope of 2M.3. Cloud deployment remains postponed.
+- **2M.3 Campus Availability and Events** — Free After Class, campus events and partners, Study Buddy, and scoped activity conversations.
+- **Next task** — review the Campus Hub with fictional accounts and agree on the scope of 2M.4. Cloud deployment remains postponed.
 
 ## Implementation
 
@@ -63,3 +64,46 @@ Migration `d72a9cc80b02` adds settings, campus timezone, completion dates, a Sec
 - The normal local database was backed up and migrated. All 16,526 upload hashes matched, and the legacy photo references, voice records, polls, users, matches, chats and interactions were preserved. All 34 fictional profiles were enriched. The restarted local browser verified sign-in, Most Compatible, authenticated photo access and the matching-preference editor.
 - All 48 Playwright tests passed in both serial and two-worker runs, including Weekly Pick and the gesture and contextual-like regression. The latter uses an isolated fixture without seeded reciprocal likes so its Outgoing assertions do not depend on ranking order.
 - Ten screenshots in `frontend/playwright-report/phase-2m2/` cover light and dark at 360×800, 390×844, 430×932, 768×1024 and 1440×900.
+
+## 2M.3 Campus Availability and Events
+
+Campus Hub is reached from Discovery’s Campus extras and links to the existing Hangouts and Date Ideas screens. It shares the same dark and light theme tokens and the existing notification inbox. Its four sections cover availability, events, academic discovery and invitations.
+
+Free After Class uses explicit, temporary listings. Preset windows use campus-local time. Custom windows support quarter-hour increments, begin within a week and last at most 48 hours. Free Now lasts two hours. Listings are editable, pausable and removable. Students who share availability see compatible activity and window overlaps and can filter by activity, window, intention or a disclosed shared interest. Free text rejects common contact, private room, coordinate and personal schedule formats. The app collects no device location.
+
+Study Buddy requires both students to have an active voluntary study listing. A one-time study listing lasts seven days, and a recurring interest lasts 28 days. Academic eligibility uses campus membership, age and safety status, blocks, reports, pause and Incognito settings, and existing same-department or same-year exclusions. It does not use romantic preferences. Campus invitations require recipients to accept explicitly, including friendship and dating activity invitations. Dating additionally checks existing mutual dating preferences. Activity conversations live in Campus Hub and cannot create romantic matches or add either participant to Chats.
+
+Requests expire within 48 hours or sooner if the activity window ends. A pair may have only one live invitation or connection and must wait seven days before a repeat invitation. Sending is capped at five invitations per hour and eight pending invitations. An accepted conversation lasts up to 14 days and event conversations close by the event’s end. Either student can end the connection. Blocking, reporting the peer, suspension, pause, Incognito and account deletion prevent continued access. Inbox alerts for invitations, accepted invitations, event changes or cancellations and initial conversation messages respect the existing activity preference.
+
+Campus events start as drafts visible only to the submitter and campus moderators. Moderators can edit, publish and cancel within their campus. Public venues come from that campus’s configured list. An optional HTTPS event link is displayed as an external link. Interest is private by default, and partner browsing requires explicit opt-in from both students and compatible intentions. Withdrawing interest or disabling partner discovery ends pending invitations for that event. Cancellation ends partner discovery and associated conversations.
+
+Migration `e83b0ca91703` adds five tables for listings, events, attendance interest, invitations and activity messages. Existing tables and media formats remain intact. The four local demo events are labelled fictional and include published, expired and cancelled examples. Existing demos can be enriched with `python -m app.scripts.seed --enrich-campus-demo` from `backend`. The command matches known fictional emails and demo avatar IDs and applies demo changes at most once per profile.
+
+### Upload storage audit
+
+`python scripts/audit-media.py` from the repository root performs a read-only scan. The database and upload path can be supplied with `--database` and `--uploads`. The report contains counts and sizes without filenames or media contents.
+
+| Category | Files | Bytes |
+| --- | ---: | ---: |
+| Referenced profile photographs | 34 | 280,261 |
+| Active verification evidence | 0 | 0 |
+| Historical test artifacts in 33 populated directories | 16,483 | 263,098,388 |
+| Unreferenced root images | 8 | 64,935 |
+| Repository placeholder | 1 | 0 |
+| Total | 16,526 | 263,443,584 |
+
+All referenced photographs resolve. The audit found 15,963 duplicate copies beyond the first copy of each digest, accounting for 131,564,107 bytes. There were no duplicate copies among current referenced photographs and no verification records or SQLite voice payloads in this local database. The unreferenced root images and historical test directories were preserved.
+
+Current Playwright workers already use separate database, upload and outbox directories. Pytest’s injected fixtures isolated requests, but app startup could still use the normal database and storage. The pytest configuration now assigns a disposable database, uploads directory and outbox before backend imports. Startup and request isolation are tested separately from the historical audit.
+
+For a cleanup dry run, first take a consistent database and uploads backup and confirm that both can be restored. Run the audit against each copy using its matching database. Review historical test directory names, files classified as unreferenced, verification records, and all current profile references. Treat identical digests as evidence of duplicate content only, since different referenced paths can still be required. A cleanup plan should list exact paths, compare the manifest against a fresh audit immediately before any move, and preserve a quarantine copy until a restore check passes. Any move or deletion requires separate authorization. The audit does not move, delete or rewrite files.
+
+### 2M.3 verification
+
+- Fresh and copied-checkpoint upgrades passed integrity and foreign-key checks. All original columns matched in the 24 legacy tables.
+- Focused backend tests passed for availability, concurrent requests and acceptance, spam limits, event consent and cancellation, blocking, suspension, deletion, and pytest startup isolation.
+- The complete backend suite passed 59 tests, including production security regressions, Hangouts, and Discovery. Vitest passed both tests, and TypeScript and the production bundle passed.
+- The loopback app was backed up, upgraded and restarted. All 16,526 upload hashes matched the Phase 2M.2 manifest, and all protected legacy records matched the database snapshot. A browser smoke test passed sign-in, the Discovery entry to Campus Hub, availability, Study Buddy, fictional event states and authenticated photo access.
+- All 56 Playwright tests passed with one worker and with two workers. Eleven screenshots in `frontend/playwright-report/phase-2m3/` cover both themes at 360×800, 390×844, 430×932, 768×1024 and 1440×900, with an additional mobile availability view.
+
+Activity conversations refresh while open in Campus Hub. They use the original in-app activity notification preference and a separate conversation list in Invitations. Demo announcements and time-limited listings are seeded once, then expire on the same rules as other listings.

@@ -29,6 +29,7 @@ const AppLayout = layoutRoute.View;
 const DailyQuestionPage = lazy(() => import("@/pages/EngagementPages").then((module) => ({ default: module.DailyQuestionPage })));
 const DateIdeasPage = lazy(() => import("@/pages/EngagementPages").then((module) => ({ default: module.DateIdeasPage })));
 const NotificationsPage = lazy(() => import("@/pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
+const CampusHubPage = lazy(() => import('@/pages/CampusHubPage').then(module => ({ default: module.CampusHubPage })));
 const ActivitiesPage = lazy(() => import("@/pages/ActivitiesPage").then((module) => ({ default: module.ActivitiesPage })));
 const AdminPage = lazy(() => import("@/pages/AdminPage").then((module) => ({ default: module.AdminPage })));
 const BlindMatchPage = lazy(() => import("@/pages/BlindMatchPage").then((module) => ({ default: module.BlindMatchPage })));
@@ -127,6 +128,7 @@ export function App() {
             <Route path="/blind-match" element={<RouteView><BlindMatchPage /></RouteView>} />
             <Route path="/likes" element={<RouteView><LikesPage /></RouteView>} />
             <Route path="/secret-crush" element={<RouteView><SecretCrushPage /></RouteView>} />
+            <Route path="/campus" element={<RouteView><CampusHubPage /></RouteView>} />
             <Route path="/activities" element={<RouteView><ActivitiesPage /></RouteView>} />
             <Route path="/chat" element={<RouteView><ChatPage /></RouteView>} />
             <Route path="/chat/:matchId" element={<RouteView><ChatPage /></RouteView>} />

@@ -1,0 +1,45 @@
+import { useQuery } from "@tanstack/react-query";
+import { BookOpen, CalendarDays, Coffee, Inbox } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { CampusEvents } from "@/components/campus/CampusEvents";
+import { CampusListings } from "@/components/campus/CampusListings";
+import { CampusRequests } from "@/components/campus/CampusRequests";
+import { apiFetch } from "@/lib/api";
+import type { Profile } from "@/types/api";
+import "@/styles/engagement.css";
+import "@/styles/campus-hub.css";
+
+const tabs = [
+  { key: "availability", label: "Free After Class", icon: Coffee },
+  { key: "events", label: "Campus Events", icon: CalendarDays },
+  { key: "study", label: "Study Buddy", icon: BookOpen },
+  { key: "requests", label: "Invitations", icon: Inbox },
+] as const;
+
+export function CampusHubPage() {
+  const [params, setParams] = useSearchParams();
+  const view = tabs.find(tab => tab.key === params.get("view"))?.key ?? "availability";
+  const profile = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>("/api/v1/profile/me") });
+  const zone = profile.data?.campus.timezone_name;
+  return <div className="campus-hub">
+    <header className="campus-hub-hero">
+      <div><h1>Campus Hub</h1><p>Find company for the time you have after class.</p></div>
+      <div className="campus-hub-actions">
+        <Link className="interaction-button" to="/activities">Hangouts</Link>
+        <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
+      </div>
+    </header>
+    <nav className="campus-hub-nav" aria-label="Campus Hub sections">
+      {tabs.map(({ key, label, icon: Icon }) => <button type="button" className="interaction-button" aria-pressed={view === key}
+        key={key} onClick={() => setParams(key === "availability" ? {} : { view: key })}>
+        <Icon size={17} aria-hidden="true" /> {label}
+      </button>)}
+    </nav>
+    {profile.data && (profile.data.is_paused || profile.data.is_incognito) && <p role="status" className="campus-hub-card">
+      Your profile visibility keeps campus listings and partner discovery private. <Link className="underline" to="/profile?section=privacy">Review visibility</Link>
+    </p>}
+    {(view === "availability" || view === "study") && <CampusListings kind={view} key={view} zone={zone} />}
+    {view === "events" && <CampusEvents zone={zone} venues={profile.data?.campus.spots_json ?? []} admin={profile.data?.is_admin ?? false} />}
+    {view === "requests" && <CampusRequests zone={zone} />}
+  </div>;
+}

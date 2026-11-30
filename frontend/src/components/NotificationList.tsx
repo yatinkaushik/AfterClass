@@ -6,7 +6,7 @@ import type { NotificationItem } from "@/types/api";
 import "@/styles/engagement.css";
 
 const path = "/api/v1/notifications";
-const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Hangouts" };
+const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity" };
 type Category = keyof typeof labels;
 export function NotificationList({ rows, onNavigate, compact = false }: {
   rows: NotificationItem[]; onNavigate?: () => void; compact?: boolean;

@@ -255,6 +255,7 @@ export function DiscoverPage() {
           <details className="relative">
             <summary className="interaction-button cursor-pointer">Campus extras</summary>
             <div className="ac-panel absolute right-0 top-full z-10 grid min-w-40 gap-2 rounded-xl p-2 shadow-xl">
+              <Link className="interaction-button" to="/campus">Campus Hub</Link>
               <Link className="interaction-button" to="/daily-question">Daily Question</Link>
               <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
             </div>

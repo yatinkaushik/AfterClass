@@ -23,6 +23,8 @@ from app.models.models import (
     WeeklyPick,
 )
 
+from app.models import campus_hub  # register campus hub tables in Base.metadata
+
 __all__ = [
     "Activity",
     "ActivityParticipant",

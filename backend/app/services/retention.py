@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services.campus_hub import cleanup_campus_hub
 from app.models import Notification, RateLimitEntry, RevokedSession, VerificationToken
 
 
@@ -34,9 +35,11 @@ def run_retention_cleanup(db: Session, *, now: datetime | None = None) -> dict[s
         .filter(Notification.is_read.is_(True), Notification.created_at < notif_cutoff)
         .delete(synchronize_session=False)
     )
+    campus_counts = cleanup_campus_hub(db, ref)
     db.commit()
 
     return {
+        **campus_counts,
         "verification_tokens": int(deleted_tokens or 0),
         "revoked_sessions": int(deleted_sessions or 0),
         "rate_limit_entries": int(deleted_rate_limits or 0),

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -10,6 +12,7 @@ from app.models.models import ProfileVoice
 from app.schemas import MatchUserPreview, ReportCreate
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
+from app.services.campus_hub import close_connections
 from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -37,6 +40,7 @@ async def block_user(
     if not existing:
         db.add(Block(blocker_id=current_user.id, blocked_id=target_user_id))
 
+    close_connections(db, current_user.id, peer_id=target.id, now=datetime.now(timezone.utc))
     u1, u2 = sorted([current_user.id, target_user_id])
     match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
     if match:

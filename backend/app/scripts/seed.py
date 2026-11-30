@@ -19,6 +19,7 @@ from app.models import (
     User,
 )
 from app.security.passwords import hash_password
+from app.scripts.seed_campus_hub import seed_campus_hub
 from app.services.media import media_service
 
 DEMO_PASSWORD = "AfterClass@2026"
@@ -616,6 +617,7 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
     db.flush()
     enrich_demo_profiles(db)
     enrich_demo_discovery(db)
+    seed_campus_hub(db, demo_identities())
     db.commit()
 
 
@@ -623,8 +625,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--enrich-rich-demo", action="store_true", help="Add rich content to existing local demo profiles.")
     parser.add_argument("--enrich-discovery-demo", action="store_true", help="Add Discovery preferences to local fictional profiles.")
+    parser.add_argument('--enrich-campus-demo', action='store_true', help='Add Campus Hub demo content locally.')
     args = parser.parse_args()
-    if (args.enrich_rich_demo or args.enrich_discovery_demo) and not settings.is_development:
+    if (args.enrich_rich_demo or args.enrich_discovery_demo or args.enrich_campus_demo) and not settings.is_development:
         parser.error("Demo enrichment is available only in development.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
@@ -636,7 +639,10 @@ def main() -> None:
         if args.enrich_discovery_demo:
             print(f"Enriched Discovery for {enrich_demo_discovery(db)} fictional profiles.")
             db.commit()
-        print("AfterClass database seed completed.")
+        if args.enrich_campus_demo:
+            print(f'Enriched Campus Hub for {seed_campus_hub(db, demo_identities())} fictional profiles.')
+            db.commit()
+        print('AfterClass database seed completed.')
     finally:
         db.close()
 

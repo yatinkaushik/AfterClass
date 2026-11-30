@@ -7,6 +7,7 @@ export interface Campus {
   city: string;
   country: string;
   spots_json: string[];
+  timezone_name?: string;
   is_active: boolean;
 }
 

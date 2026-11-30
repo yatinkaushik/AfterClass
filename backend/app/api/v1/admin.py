@@ -19,6 +19,7 @@ from app.models import (
 from app.models.models import ProfileVoice
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
+from app.services.campus_hub import close_connections
 from app.services.retention import run_retention_cleanup
 from app.api.v1.matches import _chat_write
 from app.api.v1.profile import remove_photo
@@ -113,6 +114,7 @@ async def resolve_report(
         target = db.query(User).filter(User.id == report.reported_user_id, User.campus_id == admin.campus_id).first()
         if target and not target.is_admin:
             target.is_suspended = True
+            close_connections(db, target.id, now=datetime.now(timezone.utc))
             target.session_version += 1
             target.suspension_reason = payload.admin_notes or f"Suspended following {report.category} report."
             suspended_user_id = target.id
@@ -283,10 +285,13 @@ async def admin_toggle_suspend(
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    _chat_write(db)
     target = db.query(User).filter(User.id == user_id, User.campus_id == admin.campus_id).first()
     if not target or target.is_admin:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
     target.is_suspended = not target.is_suspended
+    if target.is_suspended:
+        close_connections(db, target.id, now=datetime.now(timezone.utc))
     target.session_version += 1
     target.suspension_reason = "Suspended by campus moderation." if target.is_suspended else None
     db.add(AdminAuditLog(admin_id=admin.id, action="toggle_suspend", target_type="user", target_id=target.id, details=f"suspended={target.is_suspended}"))

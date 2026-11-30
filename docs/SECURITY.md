@@ -1,5 +1,13 @@
 # AfterClass Security & Privacy Controls
 
+## Campus Hub
+
+Campus listings require an active, verified adult account with a completed profile. Cross-campus users, blocked or reported peers, suspended accounts and profiles in Pause or Incognito are excluded. Dating invitations apply mutual romantic preferences. Study Buddy requires independent visibility from both students and uses a separate invitation and conversation store. An activity invitation cannot create a romantic match.
+
+A private event RSVP is owner-only. Event partner discovery requires bilateral opt-in, compatible intention and an active, published event. Moderators can manage only their own campus directory. Private submissions stay visible to the submitter and campus moderators, including after rejection. Event links are HTTPS links and the backend never fetches the page.
+
+Accept, decline, withdraw and end operations verify participant roles. SQLite serializes invitation creation, acceptance, safety changes and chat writes. An opaque request ID does not grant access. Each message operation requires an accepted, currently eligible connection. Campus reports use the existing moderation queue and include the reporter’s description and the invitation reference. New activity responses send a private no-store cache policy.
+
 ## Discovery preferences and recommendations
 
 Discovery uses the same campus, account, blocking and incognito rules for every collection. Dealbreakers on either profile require a matching, disclosed value. A missing or private value contributes no preference match. Explicit social browsing keeps the friendship and activity filters that existed before this release. Recommendation interactions recheck current eligibility server-side, including the active day for Most Compatible and the current pass for Second Chance.

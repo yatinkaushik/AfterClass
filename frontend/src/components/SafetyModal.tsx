@@ -7,11 +7,12 @@ interface SafetyModalProps {
   targetUserId: number;
   targetName: string;
   voiceId?: string;
+  reportPath?: string;
   onClose: () => void;
   onActionComplete?: (action: "block" | "report") => void;
 }
 
-export function SafetyModal({ targetUserId, targetName, voiceId, onClose, onActionComplete }: SafetyModalProps) {
+export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, onClose, onActionComplete }: SafetyModalProps) {
   const pushToast = useAuthStore((state) => state.pushToast);
   const [category, setCategory] = useState(voiceId ? "inappropriate_content" : "harassment");
   const [details, setDetails] = useState("");
@@ -27,7 +28,7 @@ export function SafetyModal({ targetUserId, targetName, voiceId, onClose, onActi
       if (action === "block") {
         await apiFetch(`/api/v1/safety/block/${targetUserId}`, { method: "POST" });
       } else {
-        await apiFetch("/api/v1/safety/report", {
+        await apiFetch(reportPath ?? "/api/v1/safety/report", {
           method: "POST",
           body: JSON.stringify({ reported_user_id: targetUserId, category, details: details.trim(), voice_id: voiceId }),
         });

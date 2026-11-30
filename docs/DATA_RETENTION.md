@@ -33,6 +33,14 @@ SQLite uses secure deletion on application connections. WAL files and historical
 
 ## 3. Export & Account Deletion
 
+### Campus Hub
+
+Availability expires at the selected window end. Academic listings expire after seven days for one-time study or 28 days for recurring interest. An hourly cleanup removes expired listings. Expiry is also enforced immediately on reads, invitations and message access.
+
+Pending invitations expire at the applicable activity or event deadline or after 48 hours, whichever comes first. Accepted conversations expire after 14 days or by the event’s end. A cancellation closes partner discovery and event conversations. The hourly cleanup and moderator retention action purge closed or expired invitations and their messages after 30 days and remove event interests 30 days after the scheduled end.
+
+The account export includes own listings, event interests and submissions, sent invitations, and sent message text. Account deletion cascades to listings, attendance interest, invitations and messages. Published event announcements remain in the campus directory with the submitter link cleared. Copies in backups follow the host’s backup rotation.
+
 - **Export (`GET /api/v1/profile/export`)**: Returns owner-scoped account and profile JSON including photo stories, the active poll, sent poll interactions and voice metadata. The owner can download the active WAV separately in Privacy & safety. Does not export other users' messages, moderation internals, or deleted verification evidence.
 - **Deletion (`DELETE /api/v1/profile/me`)**: Permanently removes the user record, cascades dependent profile/match/crush/message/session records, invalidates active tokens/WebSockets, and deletes stored photo files. Database backups retain historical snapshots according to host backup rotation.
 
