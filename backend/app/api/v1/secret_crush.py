@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.matching.engine import compute_compatibility
+from app.matching.preferences import allows_dealbreakers
 from app.models import Match, Notification, Profile, SecretCrush, User
 from app.schemas import SecretCrushCreate, SecretCrushOut, SecretCrushPreview
 from app.security.deps import get_current_verified_user
@@ -166,7 +167,7 @@ async def add_secret_crush(
         )
         if candidate:
             target, other_profile, reciprocal = candidate
-            if eligible(target, other_profile):
+            if eligible(target, other_profile) and allows_dealbreakers(my_profile, other_profile):
                 first, second = sorted((user_id, target.id))
                 match = db.query(Match).filter_by(user1_id=first, user2_id=second).first()
                 if not match:

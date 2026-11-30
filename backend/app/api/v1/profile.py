@@ -9,6 +9,7 @@ from app.api.v1.blind_match import end_blind_activity, notify_blind_change
 from app.api.v1.matches import _chat_write
 from app.api.v1.discovery import _available_profile, _to_card
 from app.core.config import settings
+from app.matching.preferences import DiscoveryPreferences
 from app.core.database import get_db
 from app.models import PhotoVerificationRequest, Profile, Swipe, User
 from app.models.models import ProfileVoice
@@ -239,11 +240,26 @@ def save_onboarding(
     if payload.advance:
         if payload.step == 7:
             profile.onboarding_completed = True
+            profile.completed_at = datetime.now(timezone.utc)
         else:
             metadata[ONBOARDING_STEP] = max(reached, payload.step + 1)
     profile.personality_json = metadata
     db.commit()
     return serialize_onboarding(current_user, profile)
+
+
+@router.put("/discovery-preferences", response_model=ProfileOut)
+def update_discovery_preferences(payload: DiscoveryPreferences, user: User = Depends(get_current_verified_user),
+                                 db: Session = Depends(get_db)) -> ProfileOut:
+    for entries in (payload.attributes, payload.matching):
+        for entry in entries.values():
+            for value in entry.values:
+                safe_profile_text(value)
+    _chat_write(db)
+    profile = own_profile(db, user)
+    profile.discovery_json = payload.model_dump()
+    db.commit()
+    return serialize_profile(user, profile)
 
 
 @router.put("/photos/order", response_model=ProfileOut)

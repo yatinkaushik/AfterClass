@@ -2,6 +2,7 @@ from datetime import date
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, object_session
 
+from app.matching.preferences import public_attributes
 from app.models import Block, Profile, User
 from app.models.models import ProfileVoice
 from app.schemas import (
@@ -59,6 +60,7 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
     min_age, max_age = discovery_age_range(profile)
     return ProfileOut(
         user_id=user.id,
+        discovery_preferences=profile.discovery_json or {},
         poll=profile.poll_json,
         voice=voice_prompt(user),
         handle=profile.handle,
@@ -105,6 +107,6 @@ def serialize_preview(profile: Profile) -> MatchUserPreview:
         display_name=profile.display_name,
         department=profile.department if profile.show_department else None,
         graduation_year=None if profile.hide_graduation_year else profile.graduation_year,
-        intent=profile.intent,
+        intent=next(iter(public_attributes(profile).get("intent", [])), ""),
         photos=[PhotoItem(**ph) for ph in (profile.photos_json or [])],
     )

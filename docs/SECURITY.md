@@ -1,5 +1,13 @@
 # AfterClass Security & Privacy Controls
 
+## Discovery preferences and recommendations
+
+Discovery uses the same campus, account, blocking and incognito rules for every collection. Dealbreakers on either profile require a matching, disclosed value. A missing or private value contributes no preference match. Explicit social browsing keeps the friendship and activity filters that existed before this release. Recommendation interactions recheck current eligibility server-side, including the active day for Most Compatible and the current pass for Second Chance.
+
+Private answers and matching rules are owner-scoped. A discovery response contains disclosed attributes and shared reasons, without exact completion timestamps, private rules, or numerical scores. Second Chance excludes a student the viewer has reported even if the report was dismissed. Only the viewer's own report history participates in that filter.
+
+The daily recommendation record keeps the current campus-local day and up to five recent candidate IDs per viewer. It is removed on account deletion. Eligibility is rechecked before a stored candidate can be displayed or acted on. Voice uses the existing authenticated media path and contributes no ranking weight.
+
 ## Rich profile media
 
 Voice audio uses a bounded raw upload, an exact PCM WAV schema, one recording per account and a database-backed upload limit. The service validates the complete header and sample count before accepting bytes. It stores no original filename, device metadata or transcript. The protected media route reauthorizes every full, HEAD and range request against the current session and profile visibility. Review access requires a pending report and a verified moderator in the same campus.

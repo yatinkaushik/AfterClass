@@ -33,6 +33,7 @@ class Campus(Base):
     email_domain: Mapped[str] = mapped_column(String(120), nullable=False)
     city: Mapped[str] = mapped_column(String(80), nullable=False)
     country: Mapped[str] = mapped_column(String(80), nullable=False, default="India")
+    timezone_name: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Kolkata", server_default="Asia/Kolkata")
     spots_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -87,6 +88,8 @@ class Profile(Base):
     __tablename__ = "profiles"
 
     poll_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    discovery_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
@@ -146,6 +149,7 @@ class ProfileVoice(Base):
 
 class Swipe(Base):
     poll_context_json: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
+    second_chance_dismissed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     __tablename__ = "swipes"
     __table_args__ = (
         UniqueConstraint("from_user_id", "to_user_id", name="uq_swipe_pair"),
@@ -161,6 +165,15 @@ class Swipe(Base):
     liked_item_ref: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DailyRecommendation(Base):
+    __tablename__ = "daily_recommendations"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    candidate_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recent_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class WeeklyPick(Base):
@@ -316,6 +329,7 @@ class Block(Base):
 
 class Report(Base):
     __tablename__ = "reports"
+    __table_args__ = (Index("ix_reports_reporter_target", "reporter_id", "reported_user_id"),)
 
     voice_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 

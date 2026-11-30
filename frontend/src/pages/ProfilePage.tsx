@@ -7,6 +7,7 @@ import { InteractionDialog } from "@/components/InteractionDialog";
 import { intentLabels, ProfileDetails } from "@/components/ProfileDetails";
 import { PromptFields, readPrompts } from "@/components/PromptFields";
 import { PhotoStoryEditor, PollEditor, ProfileSuggestions } from "@/components/ProfileStories";
+import { DiscoveryPreferenceEditor } from "@/components/DiscoveryPreferences";
 import { VoiceEditor } from "@/components/ProfileVoice";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
@@ -335,6 +336,11 @@ export function ProfilePage() {
           </div>
           <button className="interaction-button primary" disabled={busy}>Save Discovery preferences</button>
         </form>
+      </Section>
+      <Section title="Matching preferences">
+        <DiscoveryPreferenceEditor key={JSON.stringify(profile.discovery_preferences)} initial={profile.discovery_preferences} busy={busy}
+          onSave={settings => void run(async () => { await update("/discovery-preferences", "PUT", settings); },
+            "Matching preferences saved.")} />
       </Section>
       <Section title="Notifications">
         <p>Choose which updates appear in your in-app inbox.</p>

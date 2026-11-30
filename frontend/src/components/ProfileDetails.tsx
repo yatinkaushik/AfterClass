@@ -1,9 +1,11 @@
 import { Fragment, useId, useState, type ReactNode } from "react";
+import { attributeLabels } from "@/components/DiscoveryPreferences";
 import { ShieldCheck } from "lucide-react";
 import { SafetyModal } from "@/components/SafetyModal";
 import { VoicePlayback } from "@/components/ProfileVoice";
 import type { DiscoveryCard, PhotoItem, ProfilePoll } from "@/types/api";
 import "@/styles/rich-profile.css";
+import "@/styles/discovery-collections.css";
 
 export type LikedItem = { type: "photo" | "prompt" | "poll"; ref: string };
 type ItemActions = (item: LikedItem, label: string) => ReactNode;
@@ -52,7 +54,12 @@ export function ProfileDetails({ card, children, showCompatibility = true, skipP
       {!skipPhotoId && photos[0] && photoStory(photos[0])}
       {card.photo_verified && <p className="profile-verified"><ShieldCheck size={17} aria-hidden="true" /> Photo checked by campus moderation</p>}
       <p className="like-meta">{[card.pronouns, card.campus_name, card.department, card.degree_level, card.graduation_year].filter(Boolean).join(" · ")}</p>
-      <p className="like-meta">Looking for <strong>{intentLabels[card.intent]?.toLowerCase() ?? "connections"}</strong></p>
+      {card.intent && <p className="like-meta">Looking for <strong>{intentLabels[card.intent]?.toLowerCase()}</strong></p>}
+      {!!Object.keys(card.attributes ?? {}).length && <dl className="discovery-attribute-list">
+        {Object.entries(card.attributes ?? {}).map(([key, values]) => <div key={key}>
+          <dt>{attributeLabels[key]}</dt><dd>{values.join(", ")}</dd>
+        </div>)}
+      </dl>}
       {card.bio && <section><h3>About</h3><p>{card.bio}</p></section>}
       {showCompatibility && card.compatibility_reasons.length > 0 && <section><h3>What you have in common</h3>
         <ul className="like-reasons">{card.compatibility_reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>

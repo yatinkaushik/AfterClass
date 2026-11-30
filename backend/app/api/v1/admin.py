@@ -161,6 +161,7 @@ def admin_create_campus(
         email_domain=payload.email_domain.strip().lower(),
         city=payload.city.strip(),
         country=payload.country.strip(),
+        timezone_name=payload.timezone_name,
         spots_json=payload.spots_json,
         is_active=True,
     )

@@ -43,7 +43,16 @@ export interface PhotoItem {
   thumb_url: string;
 }
 
+export type DiscoveryAttribute = "intent" | "communication" | "languages" | "region" | "food" | "smoking"
+  | "drinking" | "social_energy" | "hobbies" | "ambitions" | "first_date";
+
+export interface DiscoverySettings {
+  attributes: Partial<Record<DiscoveryAttribute, { values: string[]; visible: boolean }>>;
+  matching: Partial<Record<DiscoveryAttribute, { values: string[]; mode: "preferred" | "dealbreaker" }>>;
+}
+
 export interface Profile {
+  discovery_preferences?: DiscoverySettings;
   poll?: ProfilePoll | null;
   voice?: VoicePrompt | null;
   user_id: number;
@@ -96,6 +105,7 @@ export interface PhotoVerification {
 }
 
 export interface DiscoveryCard {
+  attributes?: Partial<Record<DiscoveryAttribute, string[]>>;
   poll?: ProfilePoll | null;
   voice?: VoicePrompt | null;
   poll_context?: { question: string; answer: string } | null;
@@ -115,7 +125,6 @@ export interface DiscoveryCard {
   campus_name: string;
   photo_verified?: boolean;
   music_taste?: Profile["music_taste"];
-  compatibility_score: number;
   compatibility_reasons: string[];
   shared_interests?: string[];
   shared_music?: string[];

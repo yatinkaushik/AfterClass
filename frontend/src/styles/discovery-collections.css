@@ -1,0 +1,44 @@
+.discovery-collections {
+  display: flex;
+  gap: .45rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: .15rem .15rem .5rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.discovery-collections button {
+  white-space: nowrap;
+  min-height: 44px;
+  flex: none;
+  scroll-margin-inline: .35rem;
+}
+
+.discovery-collections button[aria-pressed="true"] {
+  border-color: var(--ac-lavender);
+  background: var(--ac-surface-2);
+  color: var(--ac-lavender);
+}
+
+.discovery-collection-header {
+  padding: .8rem 1rem;
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  border-radius: 1rem;
+}
+
+.discovery-collection-header p {
+  color: var(--ac-muted);
+  font-size: .85rem;
+}
+
+.discovery-attribute-list {
+  display: grid;
+  gap: .45rem .8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.discovery-attribute-list dt { color: var(--ac-muted); font-size: .82rem; }
+.discovery-attribute-list dd { overflow-wrap: anywhere; }
+.matching-field > label[hidden] { display: none; }

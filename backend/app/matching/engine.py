@@ -1,13 +1,24 @@
+from dataclasses import dataclass
+from hashlib import blake2b
+
+from app.core.config import settings
+from app.matching.preferences import normalize, preference_matches, public_attributes
 from app.models import Profile
 
 
-TRAIT_LABELS = {
-    "social_energy": ("introverted recharge", "social butterfly"),
-    "spontaneity": ("planner at heart", "spontaneous explorer"),
-    "night_owl": ("early riser", "late-night owl"),
-    "deep_talk": ("light & playful", "deep 2 AM talks"),
-    "adventure": ("cozy campus routine", "always up for a trip"),
+WEIGHTS = {
+    "intent": 7, "interests": 4, "music": 3, "lifestyle": 2,
+    "preferred": 3, "content": 1, "rotation": 4, "freshness": 2,
 }
+
+
+def weight(key: str) -> float:
+    return max(0, min(50, settings.DISCOVERY_RANKING_WEIGHTS.get(key, WEIGHTS[key])))
+
+
+def rotation_value(*parts: object) -> int:
+    data = ":".join(map(str, parts)).encode()
+    return int.from_bytes(blake2b(data, digest_size=8).digest(), "big")
 
 
 def music_categories(profile: Profile) -> dict[str, list[str]]:
@@ -26,64 +37,68 @@ def shared_music_taste(me: Profile, other: Profile) -> list[tuple[str, str]]:
     return result
 
 
+@dataclass
+class RecommendationSignals:
+    reasons: list[str]
+    interests: list[str]
+    music: list[tuple[str, str]]
+    ambitions: bool
+    content: int
+    score: float
+
+
+def recommendation_signals(me: Profile, other: Profile) -> RecommendationSignals:
+    mine, theirs = public_attributes(me), public_attributes(other)
+
+    def overlap(key: str) -> list[str]:
+        chosen = normalize(mine.get(key, []))
+        return sorted({value for value in theirs.get(key, []) if value.strip().casefold() in chosen}, key=str.casefold)
+
+    interests = overlap("hobbies")
+    music = shared_music_taste(me, other)
+    ambitions = overlap("ambitions")
+    shared_intent = overlap("intent")
+    intents = {
+        "dating": "You are both looking to date.",
+        "friends": "You are both looking for friendship.",
+        "activity_partner": "You both want an activity partner.",
+    }
+    reasons = [intents[item] for item in shared_intent if item in intents]
+    if interests:
+        reasons.append(f"Shared interests: {', '.join(interests[:3])}")
+    labels = {"artists": "Shared favourite artist", "genres": "Shared favourite genre", "tracks": "Shared favourite track"}
+    reasons.extend(f"{labels[kind]}: {item}" for kind, item in music[:2])
+    if ambitions:
+        reasons.append(f"Shared ambitions: {', '.join(ambitions[:2])}")
+
+    lifestyle = 0
+    for key, label in (("communication", "Communication style"), ("languages", "Languages"),
+                       ("food", "Food preferences"), ("social_energy", "Social energy"),
+                       ("first_date", "First-date ideas"), ("region", "Region"),
+                       ("smoking", "Smoking preferences"), ("drinking", "Drinking preferences")):
+        common = overlap(key)
+        if common:
+            lifestyle += 1
+            reasons.append(f"{label} in common: {', '.join(common[:2])}")
+
+    answers = {item["answer"].strip().casefold() for item in other.prompts_json or []
+               if len(item["answer"].split()) >= 5}
+    stories = sum(bool(photo.get("caption") or photo.get("prompt")) for photo in other.photos_json or [])
+    content = min(len(answers), 3) + min(stories, 2) + bool(other.bio.strip()) + bool(theirs.get("hobbies"))
+    preferred = sum(preference_matches(me, theirs, "preferred")) + sum(preference_matches(other, mine, "preferred"))
+    score = (weight("intent") * len(shared_intent) + weight("interests") * min(len(interests), 5)
+             + weight("music") * min(len(music), 4) + weight("lifestyle") * min(lifestyle + bool(ambitions), 5)
+             + weight("preferred") * min(preferred, 6) + weight("content") * content)
+    return RecommendationSignals(reasons, interests, music, bool(ambitions), content, score)
+
+
 def compute_compatibility(me: Profile, other: Profile) -> tuple[int, list[str]]:
-    """
-    Compute personality-based compatibility (0-99) for internal ranking and human-readable reasons.
-    """
-    reasons: list[str] = []
-
-    # 1. Personality 5-axis similarity (0..50 pts)
-    my_traits = me.personality_json or {}
-    other_traits = other.personality_json or {}
-    trait_diffs: list[tuple[str, int, int]] = []
-    total_diff = 0
-    keys = ["social_energy", "spontaneity", "night_owl", "deep_talk", "adventure"]
-    for k in keys:
-        v1 = int(my_traits.get(k, 3))
-        v2 = int(other_traits.get(k, 3))
-        diff = abs(v1 - v2)
-        total_diff += diff
-        trait_diffs.append((k, diff, (v1 + v2) // 2))
-
-    # Max diff across 5 traits is 20
-    personality_pts = max(0.0, 50.0 * (1.0 - (total_diff / 20.0)))
-
-    # Pick strongest shared trait for reason
-    trait_diffs.sort(key=lambda x: x[1])
-    best_trait, best_diff, avg_val = trait_diffs[0]
-    if best_diff <= 1 and avg_val != 3:
-        low_lbl, high_lbl = TRAIT_LABELS[best_trait]
-        reasons.append(f"Similar vibe: {high_lbl if avg_val >= 3 else low_lbl}")
-
-    # 2. Shared interests (0..30 pts)
-    my_interests = {i.strip().lower() for i in (me.interests_json or []) if i.strip()}
-    other_interests = {i.strip().lower() for i in (other.interests_json or []) if i.strip()}
-    shared = sorted(my_interests & other_interests)
-    if shared:
-        overlap_ratio = len(shared) / max(1, min(len(my_interests), len(other_interests), 5))
-        interest_pts = min(30.0, overlap_ratio * 30.0)
-        pretty = ", ".join(s.title() for s in shared[:3])
-        reasons.append(f"Shared interests: {pretty}")
-    else:
-        interest_pts = 8.0
-
-    # 3. Intent alignment (0..12 pts)
-    if me.intent == other.intent:
-        intent_pts = 12.0
-        if me.intent != "open_to_anything":
-            reasons.append(f"Both looking for {me.intent.replace('_', ' ')}")
-    elif "open_to_anything" in (me.intent, other.intent):
-        intent_pts = 9.0
-        reasons.append("One of you is open to different kinds of connections")
-    else:
-        intent_pts = 4.0
-
-    shared_music = shared_music_taste(me, other)
-    music_labels = {"artists": "Shared favourite artist", "genres": "Shared favourite genre", "tracks": "Shared favourite track"}
-    for kind, item in shared_music[:3]:
-        reasons.append(f"{music_labels[kind]}: {item}")
-
-    if not reasons:
-        reasons.append("You have no listed interests or music in common yet")
-    raw_score = round(personality_pts + interest_pts + intent_pts + (4.0 if shared_music else 0.0))
+    """Keep the legacy match score for stored matches. Discovery uses its own ranking signals."""
+    signals = recommendation_signals(me, other)
+    # Existing users can still use their five-axis values for internal compatibility.
+    mine, theirs = me.personality_json or {}, other.personality_json or {}
+    traits = ("social_energy", "spontaneity", "night_owl", "deep_talk", "adventure")
+    points = sum(10 - 2.5 * abs(mine[key] - theirs[key]) for key in traits if key in mine and key in theirs)
+    raw_score = round(points + signals.score)
+    reasons = signals.reasons or ["No shared profile details listed yet."]
     return min(99, max(0, raw_score)), reasons

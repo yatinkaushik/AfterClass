@@ -267,13 +267,14 @@ DEMO_PROFILE_STORIES = (
 )
 
 
-def enrich_demo_profiles(db: Session) -> int:
-    identities = {
+def demo_identities():
+    return {
         **{student["email"]: f'demo_{student["avatar"][0]}_v2' for student in CORE_STUDENTS},
         **{f'{row[0]}@srmist.edu.in': f'demo_{row[0].replace(".", "_")}_v2' for row in EXTRA_PROFILES},
     }
+def enrich_demo_profiles(db: Session) -> int:
     updated = 0
-    for email, photo_id in identities.items():
+    for email, photo_id in demo_identities().items():
         profile = db.query(Profile).join(User).filter(User.email == email).first()
         if not profile or not any(photo["id"] == photo_id for photo in profile.photos_json or []):
             continue
@@ -292,6 +293,46 @@ def enrich_demo_profiles(db: Session) -> int:
         if not profile.poll_json:
             profile.poll_json = {"id": uuid4().hex, "question": poll_question, "answers": choices}
         profile.personality_json = {**metadata, "_rich_demo_seeded": 1}
+        updated += 1
+    return updated
+
+
+def enrich_demo_discovery(db: Session) -> int:
+    now = datetime.now(timezone.utc)
+    updated = 0
+    for index, (email, photo_id) in enumerate(demo_identities().items()):
+        profile = db.query(Profile).join(User).filter(User.email == email).first()
+        if not profile or not any(photo["id"] == photo_id for photo in profile.photos_json or []):
+            continue
+        metadata = profile.personality_json or {}
+        if metadata.get("_discovery_demo_seeded"):
+            continue
+        if profile.discovery_json is None and index % 7:
+            def attribute(value, visible=True):
+                return {"values": [value], "visible": visible}
+
+            attributes = {
+                "communication": attribute(("Texting", "In person", "A mix")[index % 3]),
+                "languages": {"values": ["English", ("Tamil", "Hindi", "Malayalam", "Telugu")[index % 4]], "visible": True},
+                "region": attribute(("Chennai", "Kerala", "Bengaluru", "Mumbai")[index % 4], index % 3 != 0),
+                "food": attribute(("Vegetarian", "Open to most food", "Vegan", "Street food")[index % 4]),
+                "social_energy": {"values": [], "visible": index % 3 != 0},
+                "first_date": attribute(("Filter coffee", "A campus walk", "Live music", "A board game")[index % 4]),
+            }
+            if index % 3:
+                attributes["ambitions"] = attribute(("Research", "Build a startup", "Creative work")[index % 3])
+            if index % 2:
+                attributes["smoking"] = attribute("Never")
+                attributes["drinking"] = attribute(("Never", "Occasionally")[(index // 2) % 2], index % 3 != 0)
+            matching = {}
+            if profile.handle in {"kriti.ai", "omkar.law"}:
+                matching["languages"] = {"mode": "dealbreaker", "values": ["English"]}
+            elif index % 3 == 1:
+                matching["first_date"] = {"mode": "preferred", "values": attributes["first_date"]["values"]}
+            profile.discovery_json = {"attributes": attributes, "matching": matching}
+        if profile.completed_at is None:
+            profile.completed_at = now - timedelta(days=3 + index % 12 if index % 3 == 0 else 40 + index)
+        profile.personality_json = {**metadata, "_discovery_demo_seeded": 1}
         updated += 1
     return updated
 
@@ -574,14 +615,16 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
 
     db.flush()
     enrich_demo_profiles(db)
+    enrich_demo_discovery(db)
     db.commit()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--enrich-rich-demo", action="store_true", help="Add rich content to existing local demo profiles.")
+    parser.add_argument("--enrich-discovery-demo", action="store_true", help="Add Discovery preferences to local fictional profiles.")
     args = parser.parse_args()
-    if args.enrich_rich_demo and not settings.is_development:
+    if (args.enrich_rich_demo or args.enrich_discovery_demo) and not settings.is_development:
         parser.error("Demo enrichment is available only in development.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
@@ -589,6 +632,9 @@ def main() -> None:
         seed_database(db, include_demo=settings.APP_ENV == "development")
         if args.enrich_rich_demo:
             print(f"Enriched {enrich_demo_profiles(db)} existing fictional profiles.")
+            db.commit()
+        if args.enrich_discovery_demo:
+            print(f"Enriched Discovery for {enrich_demo_discovery(db)} fictional profiles.")
             db.commit()
         print("AfterClass database seed completed.")
     finally:

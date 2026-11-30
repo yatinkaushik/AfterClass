@@ -21,10 +21,33 @@ import { SafetyModal } from "@/components/SafetyModal";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard } from "@/types/api";
 
+const collections = [
+  ["for-you", "For You", "A mix of campus profiles based on what you have in common."],
+  ["most-compatible", "Most Compatible", "One personalized recommendation each campus day."],
+  ["standouts", "Standouts", "Students with something to say and something in common with you."],
+  ["same-frequency", "Same Frequency", "Students who share your artists, tracks or genres."],
+  ["common-ground", "Common Ground", "Shared hobbies, interests and ambitions."],
+  ["new-faces", "New Faces", "Students who recently completed their profiles."],
+  ["second-chance", "Second Chance", "Revisit eligible profiles you previously passed."],
+] as const;
+type Collection = typeof collections[number][0];
+
+interface DiscoveryPage {
+  cards: DiscoveryCard[];
+  next_cursor: string | null;
+  refresh_at: string;
+  day: string;
+  has_dealbreakers: boolean;
+}
+
 export function DiscoverPage() {
   const queryClient = useQueryClient();
   const pushToast = useAuthStore((s) => s.pushToast);
 
+  const [collection, setCollection] = useState<Collection>("for-you");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const recent = useRef<number[]>([]);
+  const [deferProfiles, setDeferProfiles] = useState<number[]>([]);
   const [photoSelection, setPhotoSelection] = useState<{ userId: number; index: number }>();
   const filterDialog = useRef<HTMLDialogElement>(null);
   const actionPending = useRef(false);
@@ -44,18 +67,37 @@ export function DiscoverPage() {
     matchId: number;
   } | null>(null);
 
-  const { data: cards = [], isLoading } = useQuery({
-    queryKey: ["discovery", intentFilter, deptFilter, music],
+  const queryKey = ["discovery", collection, intentFilter, deptFilter, music, cursor];
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey,
     queryFn: () => {
       const params = new URLSearchParams();
       if (music) params.set("music", music);
       if (intentFilter) params.set("intent", intentFilter);
-      if (deptFilter.trim()) params.set("department", deptFilter.trim());
-      return apiFetch<DiscoveryCard[]>(`/api/v1/discovery/feed?${params.toString()}`);
+      if (deptFilter) params.set("department", deptFilter);
+      if (cursor) params.set("cursor", cursor);
+      return apiFetch<DiscoveryPage>(`/api/v1/discovery/collection/${collection}?${params}`);
     },
   });
+  const [label, description] = collections.find(([key]) => key === collection)!.slice(1);
+  const cards = data?.cards ?? [];
+  const currentCard = collection === "most-compatible" ? cards[0] :
+    (cards.find(card => !deferProfiles.includes(card.user_id)) ?? cards[0]);
+  const currentId = currentCard?.user_id;
+  useEffect(() => {
+    if (currentId !== undefined) recent.current = [currentId, ...recent.current.filter(id => id !== currentId)].slice(0, 5);
+  }, [currentId]);
+  useEffect(() => {
+    if (!data?.refresh_at) return;
+    const timer = window.setTimeout(() => {
+      recent.current = [];
+      setDeferProfiles([]);
+      setCursor(null);
+      void queryClient.invalidateQueries({ queryKey: ["discovery"] });
+    }, Math.max(1000, new Date(data.refresh_at).getTime() - Date.now() + 250));
+    return () => window.clearTimeout(timer);
+  }, [data?.refresh_at, queryClient]);
 
-  const currentCard = cards[0];
   const photoIndex = currentCard && photoSelection?.userId === currentCard.user_id
     ? Math.min(photoSelection.index, Math.max(0, currentCard.photos.length - 1))
     : 0;
@@ -67,9 +109,7 @@ export function DiscoverPage() {
     note?: string,
     item?: LikedItem
   ) => {
-    if (actionPending.current ||
-      queryClient.getQueryData<DiscoveryCard[]>(["discovery", intentFilter, deptFilter, music])?.[0]?.user_id !== card.user_id
-    ) return;
+    if (actionPending.current || currentId !== card.user_id) return;
     actionPending.current = true;
     setIsPending(true);
     try {
@@ -80,15 +120,18 @@ export function DiscoverPage() {
         method: "POST",
         body: JSON.stringify({
           target_user_id: card.user_id,
+          collection,
+          daily_period: collection === "most-compatible" ? data?.day : undefined,
+          browse_intent: intentFilter === "friends" || intentFilter === "activity_partner" ? intentFilter : undefined,
           action,
           note: note || null,
           liked_item_type: item?.type,
           liked_item_ref: item?.ref,
         }),
       });
-      queryClient.setQueriesData<DiscoveryCard[]>(
+      queryClient.setQueriesData<DiscoveryPage>(
         { queryKey: ["discovery"] },
-        (previous) => previous?.filter((entry) => entry.user_id !== card.user_id)
+        previous => previous && { ...previous, cards: previous.cards.filter(entry => entry.user_id !== card.user_id) },
       );
       queryClient.invalidateQueries({ queryKey: ["likes"] });
       if (res.new_match && res.match_id) {
@@ -97,6 +140,7 @@ export function DiscoverPage() {
       }
     } catch (err: any) {
       pushToast({ title: "Action failed", body: err.message, tone: "error" });
+      void refetch();
     } finally {
       actionPending.current = false;
       setIsPending(false);
@@ -112,7 +156,7 @@ export function DiscoverPage() {
         event.metaKey || event.shiftKey || filterDialog.current?.open ||
         (event.target instanceof HTMLElement &&
           (event.target.isContentEditable ||
-            event.target.closest("input, textarea, select, audio, dialog")))
+            event.target.closest("input, textarea, select, audio, dialog, .discovery-collections")))
       ) return;
 
       const action = event.key === "ArrowLeft" ? "pass" : event.key === "ArrowRight" ? "like" : null;
@@ -153,17 +197,15 @@ export function DiscoverPage() {
         method: "POST",
       });
       if (card) {
-        const filtered = Boolean(intentFilter || deptFilter || music);
-        if (!filtered) {
-          queryClient.setQueryData<DiscoveryCard[]>(
-            ["discovery", "", ""],
-            (previous = []) => [card, ...previous.filter((entry) => entry.user_id !== card.user_id)]
-          );
+        if (!intentFilter && !deptFilter && !music && collection === "for-you" && !cursor) {
+          setDeferProfiles([]);
+          queryClient.setQueryData<DiscoveryPage>(queryKey, previous => previous && {
+            ...previous, cards: [card, ...previous.cards.filter(entry => entry.user_id !== card.user_id)],
+          });
+        } else {
+          setCursor(null);
+          await queryClient.invalidateQueries({ queryKey: ["discovery"] });
         }
-        await queryClient.invalidateQueries({
-          queryKey: ["discovery"],
-          refetchType: filtered ? "active" : "none",
-        });
         pushToast({ title: `Undid your pass on ${card.display_name}` });
       }
     } catch (err: any) {
@@ -190,7 +232,7 @@ export function DiscoverPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={isPending}
+            disabled={isPending || collection !== "for-you"}
             onClick={handleUndo}
             className="inline-flex items-center gap-1.5 rounded-xl ac-control min-h-10 px-3 py-2 text-sm font-semibold"
             title="Undo last pass"
@@ -220,6 +262,26 @@ export function DiscoverPage() {
         </div>
       </div>
 
+      <nav className="discovery-collections" aria-label="Discovery collections">
+        {collections.map(([key, name]) => <button key={key} type="button"
+          className="interaction-button" aria-pressed={collection === key} disabled={isPending}
+          onClick={() => {
+            if (key !== collection) {
+              setCollection(key);
+              setCursor(null);
+              setDeferProfiles(recent.current);
+            }
+          }}>{name}</button>)}
+      </nav>
+      {collection !== "for-you" && <div className="discovery-collection-header">
+        <h2 className="font-bold">{label}</h2>
+        <p>{currentCard?.compatibility_reasons[0] ?? description}</p>
+        {collection === "most-compatible" && <p>Refreshes at campus midnight.</p>}
+      </div>}
+      {data?.has_dealbreakers && <p className="text-sm text-[var(--ac-muted)]">
+        Your dealbreakers can reduce the number of profiles available. <Link className="underline" to="/profile?section=privacy">Edit matching preferences</Link>
+      </p>}
+
       <dialog
         ref={filterDialog}
         aria-labelledby="discovery-filters"
@@ -232,6 +294,8 @@ export function DiscoverPage() {
             setIntentFilter(draftIntent);
             setDeptFilter(draftDepartment.trim());
             setMusic(draftMusic.trim());
+            setCursor(null);
+            setDeferProfiles([]);
             filterDialog.current?.close();
           }}
         >
@@ -259,6 +323,7 @@ export function DiscoverPage() {
             <input value={draftMusic} maxLength={80} onChange={(event) => setDraftMusic(event.target.value)}
               placeholder="Artist, genre or track" className="ac-control block w-full rounded-xl p-3" />
           </label>
+          <p className="text-sm text-[var(--ac-muted)]">Filters narrow this view. Your dealbreakers still apply.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="ac-control rounded-xl px-4 py-2 text-sm" onClick={() => {
               setDraftIntent("");
@@ -276,13 +341,25 @@ export function DiscoverPage() {
           <div className="flex h-[clamp(13rem,42svh,25rem)] items-center justify-center rounded-3xl ac-panel text-sm text-[var(--ac-muted)]">
             Finding compatible students nearby...
           </div>
+        ) : isError ? (
+          <div className="ac-panel rounded-3xl p-6 text-center">
+            <p role="alert">Couldn’t load this collection.</p>
+            <button className="interaction-button mt-2" onClick={() => void refetch()}>Try again</button>
+          </div>
         ) : !currentCard ? (
-          <div className="flex h-[clamp(13rem,42svh,25rem)] flex-col items-center justify-center rounded-3xl ac-panel p-8 text-center">
-            <Sparkles className="h-10 w-10 text-rose-400" />
-            <h3 className="mt-3 text-lg font-semibold">You're all caught up!</h3>
+          <div className="flex min-h-48 flex-col items-center justify-center rounded-3xl ac-panel p-6 text-center">
+            <Sparkles className="size-8 text-[var(--ac-lavender)]" aria-hidden="true" />
+            <h3 className="mt-3 font-semibold">{data?.next_cursor ? "Ready to see more?" :
+              collection === "most-compatible" ? "No recommendation available today" : "You’re all caught up"}</h3>
             <p className="mt-1 text-sm text-[var(--ac-muted)]">
-              Try clearing your filters, checking Campus Hangouts, or adding a Secret Crush.
+              {data?.next_cursor ? "Continue to the next group of campus profiles." :
+                collection === "most-compatible" ? "Check back after campus midnight, or explore another collection." :
+                collection === "second-chance" ? "Eligible profiles you pass can appear here." :
+                "Try another collection or adjust your Discovery filters."}
             </p>
+            {data?.next_cursor && <button className="interaction-button mt-3" onClick={() => setCursor(data.next_cursor)}>
+              Find more profiles
+            </button>}
           </div>
         ) : (
           <AnimatePresence mode="wait">
@@ -302,7 +379,8 @@ export function DiscoverPage() {
                     void handleSwipe(currentCard, info.offset.x > 0 ? "like" : "pass");
                   }
                 }}
-                className="relative h-[clamp(13rem,42svh,25rem)] w-full touch-pan-y select-none bg-[var(--ac-surface-2)]"
+                className={`relative w-full touch-pan-y select-none bg-[var(--ac-surface-2)] ${collection === "for-you"
+                  ? "h-[clamp(13rem,42svh,25rem)]" : "h-[clamp(11rem,32svh,25rem)] sm:h-[clamp(13rem,42svh,25rem)]"}`}
               >
                 {currentCard.photos[photoIndex] ? (
                   <img

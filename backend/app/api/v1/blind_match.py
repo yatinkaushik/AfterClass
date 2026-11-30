@@ -9,13 +9,15 @@ from app.api.v1.discovery import _available_profile, _pair_match
 from app.api.v1.matches import _chat_write, _get_user_match
 from app.core.database import get_db
 from app.matching.engine import compute_compatibility
+from app.matching.discovery import mutual_preferences
+from app.matching.preferences import public_attributes
 from app.models import BlindMatchMessage, BlindMatchQueue, BlindMatchSession, Block, Match, Message, Notification, Report, Profile, User
 from app.moderation.guardrails import check_text_safety
 from app.schemas import BlindMessageCreate, ReportDetails
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.notifications import add_notification, push_notification
-from app.utils.profile_helpers import calculate_age, discovery_age_range, get_blocked_user_ids, serialize_preview
+from app.utils.profile_helpers import calculate_age, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/blind-match", tags=["blind-match"])
@@ -49,13 +51,8 @@ def _ready(user: User) -> bool:
 def _pair_eligible(db: Session, viewer: User, other: User, blocked: set[int]) -> bool:
     if not (_ready(viewer) and _ready(other) and _available_profile(viewer, other, blocked, False)):
         return False
-    for person, partner in ((viewer, other), (other, viewer)):
-        prefs = person.profile.interested_in_json or ["all"]
-        low, high = discovery_age_range(person.profile)
-        if not low <= calculate_age(partner.birth_date) <= high:
-            return False
-        if "all" not in prefs and partner.profile.gender not in prefs and partner.profile.gender != "prefer_not_to_say":
-            return False
+    if not mutual_preferences(viewer, other):
+        return False
     existing = _pair_match(db, viewer.id, other.id)
     return not existing or existing.is_active
 
@@ -79,15 +76,15 @@ def _require_session(db: Session, user: User, session_id: int, *, revealed: bool
 
 
 def _compatibility(mine: Profile, other: Profile) -> dict:
-    my_interests = {v.strip().casefold() for v in mine.interests_json or []}
-    their_interests = {v.strip().casefold() for v in other.interests_json or []}
+    my_public, their_public = public_attributes(mine), public_attributes(other)
+    my_interests = {v.strip().casefold() for v in my_public.get('hobbies', [])}
+    their_interests = {v.strip().casefold() for v in their_public.get('hobbies', [])}
     shared = sorted(my_interests & their_interests & SHAREABLE_TOPICS)[:4]
     reasons = []
-    if mine.intent == other.intent:
+    if my_public.get('intent') and my_public.get('intent') == their_public.get('intent'):
         reasons.append("You chose similar relationship intentions.")
-    if any(abs((mine.personality_json or {}).get(key, 3) - (other.personality_json or {}).get(key, 3)) <= 1
-           for key in ("social_energy", "spontaneity", "night_owl", "deep_talk", "adventure")):
-        reasons.append("Your personality answers overlap.")
+    if my_public.get('social_energy') and my_public.get('social_energy') == their_public.get('social_energy'):
+        reasons.append("You prefer a similar social pace.")
     if shared:
         reasons.append("You have interests in common to start a conversation.")
     if not reasons:
@@ -98,14 +95,15 @@ def _compatibility(mine: Profile, other: Profile) -> dict:
 def _session_card(db: Session, s: BlindMatchSession, me: User) -> dict:
     first = s.user1_id == me.id
     revealed = s.status == "revealed"
+    other = db.get(User, _partner(s, me.id))
     return {
         "id": s.id, "status": s.status, "my_alias": s.alias1 if first else s.alias2,
         "other_alias": s.alias2 if first else s.alias1,
         "my_reveal_consent": s.user1_reveal_consent if first else s.user2_reveal_consent,
         "other_reveal_consent": s.user2_reveal_consent if first else s.user1_reveal_consent,
-        **(s.compatibility_json or {"compatibility_reasons": [], "shared_interests": []}),
+        **_compatibility(me.profile, other.profile),
         "match_id": s.match_id if revealed else None,
-        "revealed_user": serialize_preview(db.get(User, _partner(s, me.id)).profile) if revealed else None,
+        "revealed_user": serialize_preview(other.profile) if revealed else None,
     }
 
 

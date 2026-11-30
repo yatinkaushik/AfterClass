@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.database import get_db
 from app.models import Match, Message, Notification, Profile, Swipe, User
 from app.matching.engine import shared_music_taste
+from app.matching.preferences import normalize, public_attributes
 from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.security.deps import get_current_verified_user
@@ -90,10 +91,10 @@ def list_matches(
             Swipe.action.in_(("like", "super_note")),
         )}
     result = []
-    mine = {value.strip().casefold() for value in current_user.profile.interests_json or []}
+    mine = normalize(public_attributes(current_user.profile).get('hobbies', []))
     for match, other in available:
         last, unread = summaries.get(match.id, (None, 0))
-        shared = [value for value in other.interests_json or [] if value.strip().casefold() in mine and value.strip()]
+        shared = [value for value in public_attributes(other).get('hobbies', []) if value.strip().casefold() in mine]
         music = []
         if not current_user.profile.is_paused and not other.is_paused and (
             not other.is_incognito or other.user_id in visible_incognito

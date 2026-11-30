@@ -1,7 +1,12 @@
 from uuid import UUID
+from zoneinfo import ZoneInfoNotFoundError
 from datetime import date, datetime
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
+
+
+from app.matching.preferences import Attribute, DiscoveryPreferences
+from app.services.campus_engagement import campus_timezone
 
 
 class CampusOut(BaseModel):
@@ -13,6 +18,7 @@ class CampusOut(BaseModel):
     city: str
     country: str
     spots_json: list[str]
+    timezone_name: str = 'Asia/Kolkata'
     is_active: bool
 
     model_config = {"from_attributes": True}
@@ -25,7 +31,17 @@ class CampusCreate(BaseModel):
     email_domain: str = Field(min_length=4, max_length=120)
     city: str = Field(min_length=2, max_length=80)
     country: str = Field(default="India", max_length=80)
+    timezone_name: str = Field(default='Asia/Kolkata', min_length=1, max_length=64)
     spots_json: list[str] = Field(default_factory=list)
+
+    @field_validator('timezone_name')
+    @classmethod
+    def available_timezone(cls, value: str) -> str:
+        try:
+            campus_timezone(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError('Choose an available IANA timezone.') from error
+        return value
 
 
 class RegisterRequest(BaseModel):
@@ -146,6 +162,7 @@ class DailyAnswerItem(BaseModel):
 
 
 class ProfileOut(BaseModel):
+    discovery_preferences: DiscoveryPreferences = Field(default_factory=DiscoveryPreferences)
     poll: ProfilePoll | None = None
     voice: VoicePrompt | None = None
     user_id: int
@@ -234,6 +251,7 @@ class PhotoOrder(BaseModel):
 
 
 class DiscoveryCardOut(BaseModel):
+    attributes: dict[Attribute, list[str]] = Field(default_factory=dict)
     poll: ProfilePoll | None = None
     voice: VoicePrompt | None = None
     poll_context: PollContext | None = None
@@ -255,7 +273,6 @@ class DiscoveryCardOut(BaseModel):
     photos: list[PhotoItem]
     campus_name: str
     photo_verified: bool = False
-    compatibility_score: int
     compatibility_reasons: list[str]
     shared_interests: list[str] = Field(default_factory=list)
     shared_music: list[str] = Field(default_factory=list)
@@ -280,7 +297,22 @@ class WeeklyPickOut(BaseModel):
     reason: str | None = None
 
 
+Collection = Literal["for-you", "most-compatible", "standouts", "same-frequency",
+                     "common-ground", "new-faces", "second-chance"]
+
+
+class DiscoveryPageOut(BaseModel):
+    cards: list[DiscoveryCardOut] = Field(default_factory=list)
+    next_cursor: str | None = None
+    refresh_at: datetime
+    day: date
+    has_dealbreakers: bool = False
+
+
 class SwipeRequest(BaseModel):
+    collection: Collection | None = None
+    daily_period: date | None = None
+    browse_intent: Literal["friends", "activity_partner"] | None = None
     target_user_id: int
     require_incoming: bool = False
     weekly_period: date | None = None

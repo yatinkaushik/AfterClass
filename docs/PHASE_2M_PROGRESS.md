@@ -3,7 +3,8 @@
 ## Roadmap
 
 - **2M.1 Rich Personality Profiles** — curated prompts, photo storytelling, private poll choices, protected voice and an updated profile presentation.
-- **Later phases** — define scope after reviewing 2M.1. Cloud deployment remains postponed.
+- **2M.2 Advanced Discovery and Matching** — seven discovery collections, a daily recommendation, optional profile details, and strict or flexible matching preferences.
+- **Next task** — review the discovery experience with fictional campus accounts and agree on the scope of 2M.3. Cloud deployment remains postponed.
 
 ## Implementation
 
@@ -36,3 +37,29 @@ The migration stores the voice payload in SQLite, so database snapshots include 
 ## Deferred work
 
 Video prompts were evaluated and deferred. The existing local stack has no sandboxed video decoder or transcoder. A filename, MIME header or container header cannot establish safe decoding, true duration or metadata removal for arbitrary video. A future phase would need a constrained decode and re-encode path with resource limits, isolated execution and bounded private storage. This phase adds no video upload route.
+
+## 2M.2 Advanced Discovery and Matching
+
+Discovery now offers For You, Most Compatible, Standouts, Same Frequency, Common Ground, New Faces and Second Chance in a single collection navigator. Collections reuse profile cards, contextual likes, Super Notes, polls, protected media and the mobile action bar.
+
+Hard eligibility applies before ranking. Collections enforce active campus and account status, completed onboarding, blocks, reports by the viewer, pause and incognito visibility, mutual age preferences, and strict preferences on both sides. Explicit friendship and activity searches keep the existing social-search behavior for gender preferences. Second Chance reads existing passes, excludes reported or blocked accounts, and removes a profile from that collection after a second pass.
+
+Profile attributes and matching preferences have separate controls. An undisclosed or missing attribute contributes no preferred match and does not satisfy a dealbreaker. Explanations use only mutually disclosed details and existing shared music. Discovery cards omit numerical scores. Existing matches keep their legacy stored score for compatibility with their API.
+
+Defaults for `DISCOVERY_RANKING_WEIGHTS` are intent 7, interests 4, music 3, lifestyle 2, preferred matches 3, profile content 1, rotation 4 and freshness 2. Use a JSON object to override individual weights. Matching counts are capped before summing. Standouts also favors distinct written responses and photo stories. Voice works through the original protected playback and carries zero ranking weight. New Faces uses a 30-day profile completion window and omits completion timestamps from responses. Existing profiles without a known completion date remain eligible in other collections.
+
+Most Compatible stores one candidate, or an empty result, per campus-local day. Existing campuses use Asia/Kolkata. Authorized campus creation can specify another available IANA timezone. The daily choice rechecks eligibility on each fetch and swipe. A withdrawn or already actioned choice leaves the slot empty until midnight. Ranking favors choices outside the last five recommendations and avoids the current Weekly Pick when an alternative exists. Weekly Pick retains its independent weekly schedule and decision.
+
+Collection requests use keyset pagination over 36-candidate batches. Daily and weekly selection each rank up to 144 candidates per request. The bounded sample can miss otherwise eligible choices on large campuses. The lead position rotates within a six-profile shortlist, and switching collections defers recently viewed profiles when alternatives are available. Small collections may overlap. No view-based popularity counts are collected.
+
+Migration `d72a9cc80b02` adds settings, campus timezone, completion dates, a Second Chance marker and one daily record per viewer. Development seed enrichment is restricted to the 34 seeded fictional email and avatar pairs. Fresh seeds include the changes. Use `python -m app.scripts.seed --enrich-discovery-demo` from `backend` for an existing development database.
+
+### 2M.2 verification
+
+- Fresh and copied-checkpoint upgrades passed. Legacy column data matched in every existing table, including protected media, polls, matches, messages and swipes.
+- The local database passed its integrity check at the Phase 2M.1 revision after the shutdown. The interrupted browser run and final backend run were restarted with isolated storage.
+- The complete backend suite passed all 53 tests, including applicable Phase 3 and Phase 4A security regressions. New tests cover mutual eligibility, undisclosed preferences, recommendation stability and midnight rotation, visibility changes, pagination query bounds, Second Chance and contextual poll likes.
+- Vitest passed both tests. TypeScript and the production build passed.
+- The normal local database was backed up and migrated. All 16,526 upload hashes matched, and the legacy photo references, voice records, polls, users, matches, chats and interactions were preserved. All 34 fictional profiles were enriched. The restarted local browser verified sign-in, Most Compatible, authenticated photo access and the matching-preference editor.
+- All 48 Playwright tests passed in both serial and two-worker runs, including Weekly Pick and the gesture and contextual-like regression. The latter uses an isolated fixture without seeded reciprocal likes so its Outgoing assertions do not depend on ranking order.
+- Ten screenshots in `frontend/playwright-report/phase-2m2/` cover light and dark at 360×800, 390×844, 430×932, 768×1024 and 1440×900.

@@ -1,25 +1,34 @@
 from datetime import date, datetime, timedelta, timezone
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.matching.engine import compute_compatibility, music_categories, shared_music_taste
+from app.matching.discovery import (
+    POSITIVE_ACTIONS, BrowseFilters, Candidate, available_profile as _available_profile,
+    candidate_page, mutual_preferences, reported,
+)
+from app.matching.engine import compute_compatibility, recommendation_signals
+from app.matching.preferences import allows_dealbreakers, public_attributes
 from app.models import Match, Notification, Profile, Swipe, User, WeeklyPick
+from app.models.models import DailyRecommendation
 from app.moderation.guardrails import check_text_safety
 from app.schemas import (
+    Collection,
     DiscoveryCardOut,
+    DiscoveryPageOut,
     LikeCardOut,
     MusicTaste,
     PhotoItem,
     PromptItem,
     SwipeRequest,
     SwipeResultOut,
+    VoicePrompt,
     WeeklyPickOut,
 )
 from app.security.deps import get_current_verified_user
 from app.services.notifications import add_notification, push_notification
-from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, daily_window, shared_answer
+from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, campus_timezone, daily_window, shared_answer
 from app.security.rate_limit import check_rate_limit
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids, voice_prompt
 from app.websocket.manager import ws_manager
@@ -34,12 +43,19 @@ def _to_card(
     liked_item_type: str | None = None,
     liked_item_ref: str | None = None,
     poll_context: dict[str, str] | None = None,
+    candidate: Candidate | None = None,
 ) -> DiscoveryCardOut:
-    score, reasons = compute_compatibility(me, target_profile)
+    signals = candidate.signals if candidate else recommendation_signals(me, target_profile)
+    public = public_attributes(target_profile)
+    voice = voice_prompt(target_user) if candidate is None else (
+        VoicePrompt(id=candidate.voice_id, url=f"/uploads/voice/{candidate.voice_id}",
+                    duration_ms=candidate.voice_duration_ms) if candidate.voice_id else None
+    )
     return DiscoveryCardOut(
         user_id=target_user.id,
         poll=target_profile.poll_json,
-        voice=voice_prompt(target_user),
+        voice=voice,
+        attributes={key: values for key, values in public.items() if key not in ('hobbies', 'intent')},
         poll_context=poll_context,
         handle=target_profile.handle,
         display_name=target_profile.display_name,
@@ -50,153 +66,101 @@ def _to_card(
         degree_level=target_profile.degree_level,
         graduation_year=None if target_profile.hide_graduation_year else target_profile.graduation_year,
         bio=target_profile.bio,
-        intent=target_profile.intent,
+        intent=next(iter(public.get("intent", [])), ""),
         prompts=[PromptItem(**p) for p in (target_profile.prompts_json or [])],
-        interests=target_profile.interests_json or [],
+        interests=public.get("hobbies", []),
         music_taste=MusicTaste(**(target_profile.music_taste_json or {})),
         daily_answer=shared_answer(target_profile),
         photos=[PhotoItem(**ph) for ph in (target_profile.photos_json or [])],
         campus_name=target_user.campus.short_name,
         photo_verified=target_profile.photo_verified,
-        compatibility_score=score,
-        compatibility_reasons=reasons,
-        shared_interests=sorted({i.strip().casefold() for i in me.interests_json or [] if i.strip()}
-                                & {i.strip().casefold() for i in target_profile.interests_json or [] if i.strip()}),
-        shared_music=list(dict.fromkeys(item for _, item in shared_music_taste(me, target_profile))),
+        compatibility_reasons=signals.reasons,
+        shared_interests=signals.interests,
+        shared_music=list(dict.fromkeys(item for _, item in signals.music)),
         liked_you_note=liked_note,
         liked_item_type=liked_item_type,
         liked_item_ref=liked_item_ref,
     )
 
 
-def _compute_feed(
-    db: Session,
-    current_user: User,
-    intent: str | None = None,
-    department: str | None = None,
-    graduation_year: int | None = None,
-    interest: str | None = None,
-    music: str | None = None,
-    gender: str | None = None,
-    min_age: int | None = None,
-    max_age: int | None = None,
-    limit: int | None = 30,
-    weekly: bool = False,
-    only_user_id: int | None = None,
-    excluded_ids: set[int] | None = None,
-) -> list[DiscoveryCardOut]:
-    my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
-    if not my_profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
-    if my_profile.is_paused or not my_profile.onboarding_completed:
-        return []
-
-    preferred_min, preferred_max = discovery_age_range(my_profile)
-    min_age = min_age if min_age is not None else preferred_min
-    max_age = max_age if max_age is not None else preferred_max
-
-    blocked_ids = get_blocked_user_ids(db, current_user.id)
-    swiped_ids = {
-        s.to_user_id for s in db.query(Swipe).filter(Swipe.from_user_id == current_user.id).all()
-    }
-    incoming_likes = {
-        s.from_user_id: s
-        for s in db.query(Swipe)
-        .filter(Swipe.to_user_id == current_user.id, Swipe.action.in_(["like", "super_note"]))
-        .all()
-    }
-
-    excluded = blocked_ids | swiped_ids | {current_user.id} | (excluded_ids or set())
-
-    candidates = (
-        db.query(User, Profile)
-        .join(Profile, Profile.user_id == User.id)
-        .filter(
-            User.campus_id == current_user.campus_id,
-            User.is_verified == True,  # noqa: E712
-            User.is_active == True,  # noqa: E712
-            User.is_suspended == False,  # noqa: E712
-            Profile.onboarding_completed == True,  # noqa: E712
-            Profile.is_paused == False,  # noqa: E712
-        )
+def _candidate_card(viewer: User, candidate: Candidate) -> DiscoveryCardOut:
+    incoming = candidate.incoming
+    return _to_card(
+        viewer.profile, candidate.user, candidate.user.profile,
+        liked_note=incoming.note if incoming else None,
+        liked_item_type=incoming.liked_item_type if incoming else None,
+        liked_item_ref=incoming.liked_item_ref if incoming else None,
+        poll_context=incoming.poll_context_json if incoming else None,
+        candidate=candidate,
     )
-    if only_user_id is not None:
-        candidates = candidates.filter(User.id == only_user_id)
 
-    my_prefs = set(my_profile.interested_in_json or ["all"])
-    results: list[tuple[bool, int, DiscoveryCardOut]] = []
 
-    for u, p in candidates:
-        if u.id in excluded:
-            continue
-        age = calculate_age(u.birth_date)
-        if age < 18:
-            continue
-        if min_age and age < min_age:
-            continue
-        if max_age and age > max_age:
-            continue
-        if weekly:
-            other_min, other_max = discovery_age_range(p)
-            if not other_min <= calculate_age(current_user.birth_date) <= other_max:
-                continue
-            if my_profile.intent != p.intent and "open_to_anything" not in (my_profile.intent, p.intent):
-                continue
+def _day_window(viewer: User, now: datetime | None = None) -> tuple[date, datetime]:
+    local = (now or datetime.now(timezone.utc)).astimezone(campus_timezone(viewer.campus.timezone_name))
+    day = local.date()
+    refresh = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=local.tzinfo)
+    return day, refresh
 
-        # Department / Year exclusion privacy rules
-        if my_profile.exclude_same_department and p.department.lower() == my_profile.department.lower():
-            continue
-        if my_profile.exclude_same_year and p.graduation_year == my_profile.graduation_year:
-            continue
-        if p.exclude_same_department and p.department.lower() == my_profile.department.lower():
-            continue
-        if p.exclude_same_year and p.graduation_year == my_profile.graduation_year:
-            continue
 
-        # Incognito privacy rule: hidden unless they liked current_user
-        incoming = incoming_likes.get(u.id)
-        liked_me = incoming is not None
-        if p.is_incognito and not liked_me:
-            continue
+def _daily_candidate(db: Session, viewer: User, day: date, refresh: datetime) -> Candidate | None:
+    _start_interaction_write(db)
+    db.expire_all()
+    saved = db.get(DailyRecommendation, viewer.id)
+    if saved and saved.day == day:
+        if saved.candidate_id is None:
+            return None
+        cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(), only=saved.candidate_id)
+        return next(iter(cards), None)
 
-        # Mutual preference filtering (for romantic/general discovery)
-        if intent not in ("friends", "activity_partner"):
-            if gender and p.gender != gender:
-                continue
-            if "all" not in my_prefs and p.gender not in my_prefs and p.gender != "prefer_not_to_say":
-                continue
-            other_prefs = set(p.interested_in_json or ["all"])
-            if "all" not in other_prefs and my_profile.gender not in other_prefs and my_profile.gender != "prefer_not_to_say":
-                continue
+    cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(), size=144)
+    week_start, _ = _week_window()
+    weekly = db.get(WeeklyPick, (viewer.id, week_start))
+    history = saved.recent_ids if saved else []
+    history_order = {user_id: len(history) - index for index, user_id in enumerate(history)}
+    selected = min(cards, key=lambda candidate: (
+        bool(weekly and candidate.user.id == weekly.candidate_id), history_order.get(candidate.user.id, 0),
+    ), default=None)
+    if not saved:
+        saved = DailyRecommendation(user_id=viewer.id)
+        db.add(saved)
+    saved.day = day
+    saved.candidate_id = selected.user.id if selected else None
+    if selected:
+        saved.recent_ids = [selected.user.id, *(other for other in history if other != selected.user.id)][:5]
+    else:
+        saved.recent_ids = history
+    db.commit()
+    return selected
 
-        if intent and p.intent != intent and p.intent != "open_to_anything":
-            continue
-        if department and (not p.show_department or department.lower() not in p.department.lower()):
-            continue
-        if graduation_year and (p.hide_graduation_year or p.graduation_year != graduation_year):
-            continue
-        if interest:
-            p_interests = {i.lower() for i in (p.interests_json or [])}
-            if interest.lower() not in p_interests:
-                continue
 
-        if music and not any(music.strip().casefold() in value.casefold()
-                             for entries in music_categories(p).values() for value in entries):
-            continue
-
-        card = _to_card(
-            my_profile,
-            u,
-            p,
-            liked_note=incoming.note if incoming else None,
-            liked_item_type=incoming.liked_item_type if incoming else None,
-            liked_item_ref=incoming.liked_item_ref if incoming else None,
-            poll_context=incoming.poll_context_json if incoming else None,
-        )
-        results.append((liked_me, card.compatibility_score, card))
-
-    results.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return [r[2] for r in results[:limit]]
+@router.get("/collection/{collection}", response_model=DiscoveryPageOut)
+def get_discovery_collection(
+    collection: Collection,
+    response: Response,
+    cursor: str | None = Query(default=None, pattern=r"^[1-9][0-9]{0,17}:[1-9][0-9]{0,17}$"),
+    intent: str | None = Query(default=None, max_length=32),
+    department: str | None = Query(default=None, max_length=80),
+    music: str | None = Query(default=None, max_length=80),
+    current_user: User = Depends(get_current_verified_user),
+    db: Session = Depends(get_db),
+) -> DiscoveryPageOut:
+    response.headers["Cache-Control"] = "private, no-store"
+    day, refresh = _day_window(current_user)
+    profile = current_user.profile
+    page = DiscoveryPageOut(day=day, refresh_at=refresh)
+    if not profile or not profile.onboarding_completed or profile.is_paused or not current_user.campus.is_active:
+        return page
+    page.has_dealbreakers = any(rule["mode"] == "dealbreaker"
+                                for rule in (profile.discovery_json or {}).get("matching", {}).values())
+    filters = BrowseFilters(intent=intent, department=department, music=music)
+    if collection == "most-compatible":
+        candidate = _daily_candidate(db, current_user, day, refresh)
+        if candidate and filters.includes(candidate.user):
+            page.cards = [_candidate_card(current_user, candidate)]
+        return page
+    candidates, page.next_cursor = candidate_page(db, current_user, day, refresh, collection, filters, cursor=cursor)
+    page.cards = [_candidate_card(current_user, candidate) for candidate in candidates]
+    return page
 
 
 @router.get("/feed", response_model=list[DiscoveryCardOut])
@@ -213,49 +177,16 @@ def get_discovery_feed(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> list[DiscoveryCardOut]:
-    return _compute_feed(
-        db=db,
-        current_user=current_user,
-        intent=intent,
-        department=department,
-        graduation_year=graduation_year,
-        interest=interest,
-        music=music,
-        gender=gender,
-        min_age=min_age,
-        max_age=max_age,
-        limit=limit,
-    )
-
-
-POSITIVE_ACTIONS = ("like", "super_note")
+    day, refresh = _day_window(current_user)
+    filters = BrowseFilters(intent, department, graduation_year, interest, music, gender, min_age, max_age)
+    candidates, _ = candidate_page(db, current_user, day, refresh, "for-you", filters, size=max(96, limit))
+    return [_candidate_card(current_user, candidate) for candidate in candidates[:limit]]
 
 
 def _positive_swipe(db: Session, sender: int, recipient: int) -> Swipe | None:
     return db.query(Swipe).filter_by(from_user_id=sender, to_user_id=recipient).filter(
         Swipe.action.in_(POSITIVE_ACTIONS)
     ).first()
-
-
-def _available_profile(viewer: User, target: User | None, blocked: set[int], liked_viewer: bool) -> bool:
-    if not target or target.id == viewer.id or target.id in blocked:
-        return False
-    profile = target.profile
-    me = viewer.profile
-    if not (
-        me and me.onboarding_completed and calculate_age(viewer.birth_date) >= 18
-        and target.campus_id == viewer.campus_id and target.is_active and target.is_verified
-        and not target.is_suspended and target.age_verified_18_plus and calculate_age(target.birth_date) >= 18
-        and profile and profile.onboarding_completed and not profile.is_paused
-        and (not profile.is_incognito or liked_viewer)
-    ):
-        return False
-    return not (
-        (me.exclude_same_department or profile.exclude_same_department)
-        and me.department.casefold() == profile.department.casefold()
-        or (me.exclude_same_year or profile.exclude_same_year)
-        and me.graduation_year == profile.graduation_year
-    )
 
 
 def _pair_match(db: Session, first: int, second: int) -> Match | None:
@@ -406,6 +337,9 @@ async def swipe_user(
     db: Session = Depends(get_db),
 ) -> SwipeResultOut:
     _start_interaction_write(db)
+    db.expire_all()
+    if payload.weekly_period and (payload.daily_period or payload.collection):
+        raise HTTPException(422, 'Choose one recommendation context.')
     if not current_user.profile or not current_user.profile.onboarding_completed:
         raise HTTPException(status_code=403, detail="Complete onboarding before using Discovery.")
     if payload.target_user_id == current_user.id:
@@ -420,6 +354,14 @@ async def swipe_user(
         raise HTTPException(status_code=404, detail="Student not found.")
     if current_user.profile.is_paused and payload.action != "pass":
         raise HTTPException(status_code=403, detail="Resume Discovery before sending a like.")
+    if not allows_dealbreakers(current_user.profile, target.profile):
+        raise HTTPException(404, "Student not found.")
+    if payload.collection or payload.weekly_period or payload.daily_period:
+        social = payload.browse_intent if not payload.weekly_period and payload.collection != "most-compatible" else None
+        if (not mutual_preferences(current_user, target, social)
+                or reported(db, current_user.id, target.id)
+                or social and not BrowseFilters(intent=social).includes(target)):
+            raise HTTPException(404, "Student not found.")
     if payload.liked_item_type == "daily_answer":
         _engagement_profile(current_user)
         _engagement_profile(target)
@@ -450,8 +392,22 @@ async def swipe_user(
         raise HTTPException(status_code=409, detail="This incoming like is no longer available.")
 
     swipe = db.query(Swipe).filter_by(from_user_id=current_user.id, to_user_id=target.id).first()
+    if payload.collection == "most-compatible" or payload.daily_period is not None:
+        day, refresh = _day_window(current_user)
+        saved = db.get(DailyRecommendation, current_user.id)
+        if (payload.daily_period != day or not saved or saved.day != day or saved.candidate_id != target.id
+                or current_user.profile.is_paused or swipe is not None
+                or not candidate_page(db, current_user, day, refresh, "most-compatible", BrowseFilters(), only=target.id)[0]):
+            raise HTTPException(409, "Refresh Most Compatible to see your current recommendation.")
+    if payload.collection == "second-chance" and (
+        not swipe or swipe.action != "pass" or swipe.second_chance_dismissed
+    ):
+        raise HTTPException(409, "This profile is no longer in Second Chance.")
+    if swipe and swipe.action == "pass" and reported(db, current_user.id, target.id):
+        raise HTTPException(404, "Student not found.")
+    dismiss_second_chance = payload.collection == "second-chance" and payload.action == "pass"
     fields = (payload.action, (payload.note or "").strip() or None, payload.liked_item_type, payload.liked_item_ref)
-    if swipe and (swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref) == fields:
+    if swipe and not dismiss_second_chance and (swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref) == fields:
         if weekly:
             db.commit()
         return SwipeResultOut(matched=False)
@@ -465,6 +421,7 @@ async def swipe_user(
         db.add(swipe)
     swipe.action, swipe.note, swipe.liked_item_type, swipe.liked_item_ref = fields
     swipe.poll_context_json = poll_context
+    swipe.second_chance_dismissed = dismiss_second_chance
     swipe.created_at = datetime.now(timezone.utc)
     swipe.seen_at = None
 
@@ -499,7 +456,8 @@ def undo_last_pass(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> DiscoveryCardOut | None:
-    my_profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
+    _start_interaction_write(db)
+    my_profile = current_user.profile
     last_pass = (
         db.query(Swipe)
         .filter(Swipe.from_user_id == current_user.id, Swipe.action == "pass")
@@ -509,13 +467,14 @@ def undo_last_pass(
     if not last_pass or not my_profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No recent pass to undo.")
 
-    target_user = db.query(User).filter(User.id == last_pass.to_user_id).first()
+    target_user = db.get(User, last_pass.to_user_id)
+    if (my_profile.is_paused or reported(db, current_user.id, last_pass.to_user_id)
+            or not _available_profile(current_user, target_user, get_blocked_user_ids(db, current_user.id),
+                                      bool(_positive_swipe(db, last_pass.to_user_id, current_user.id)))
+            or not mutual_preferences(current_user, target_user)):
+        return None
     db.delete(last_pass)
     db.commit()
-
-    if not _available_profile(current_user, target_user, get_blocked_user_ids(db, current_user.id),
-                              bool(_positive_swipe(db, last_pass.to_user_id, current_user.id))):
-        return None
     return _to_card(my_profile, target_user, target_user.profile)
 
 
@@ -527,13 +486,14 @@ def _week_window(now: datetime | None = None) -> tuple[date, datetime]:
 
 
 def _weekly_cards(db: Session, viewer: User, only_user_id: int | None = None) -> list[DiscoveryCardOut]:
-    matches = db.query(Match).filter(or_(Match.user1_id == viewer.id, Match.user2_id == viewer.id))
-    unavailable = {row.user2_id if row.user1_id == viewer.id else row.user1_id for row in matches}
+    day, refresh = _day_window(viewer)
     rejected = db.query(WeeklyPick.candidate_id).filter(
-        WeeklyPick.user_id == viewer.id, WeeklyPick.decision == "pass", WeeklyPick.candidate_id.is_not(None),
-    )
-    unavailable.update(candidate_id for (candidate_id,) in rejected)
-    return _compute_feed(db, viewer, weekly=True, limit=None, only_user_id=only_user_id, excluded_ids=unavailable)
+        WeeklyPick.user_id == viewer.id, WeeklyPick.decision == "pass",
+        WeeklyPick.candidate_id.is_not(None),
+    ).order_by(WeeklyPick.week_start.desc()).limit(52)
+    cards, _ = candidate_page(db, viewer, day, refresh, "weekly", BrowseFilters(), only=only_user_id,
+                              size=144, excluded={candidate_id for (candidate_id,) in rejected})
+    return [_candidate_card(viewer, candidate) for candidate in cards]
 
 
 @router.get("/weekly-pick", response_model=WeeklyPickOut)
@@ -559,7 +519,10 @@ def get_weekly_pick(
             return result
         earlier = {candidate_id for (candidate_id,) in db.query(WeeklyPick.candidate_id).filter(
             WeeklyPick.user_id == current_user.id,
-        )}
+        ).order_by(WeeklyPick.week_start.desc()).limit(52)}
+        daily = db.get(DailyRecommendation, current_user.id)
+        if daily and daily.day == _day_window(current_user)[0]:
+            earlier.add(daily.candidate_id)
         card = next((candidate for candidate in cards if candidate.user_id not in earlier), cards[0])
         if existing:
             existing.candidate_id = card.user_id
@@ -567,8 +530,7 @@ def get_weekly_pick(
             db.add(WeeklyPick(user_id=current_user.id, week_start=start, candidate_id=card.user_id))
         db.commit()
     result.card = card
-    result.reason = ("You chose the same relationship intention." if current_user.profile.intent == card.intent
-                     else "One of you is open to different kinds of connections.")
+    result.reason = next(iter(card.compatibility_reasons), "A campus profile selected for this week.")
     return result
 
 

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     WEB_CONCURRENCY: int = 1
 
     UPLOAD_DIR: str = str(DEFAULT_STORAGE_DIR / "uploads")
+    DISCOVERY_RANKING_WEIGHTS: dict[str, float] = Field(default_factory=dict)
     PROFILE_VOICE_MAX_BYTES: int = Field(default=960_044, ge=46, le=960_044)
     PROFILE_VOICE_UPLOADS_PER_HOUR: int = Field(default=8, ge=1, le=60)
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")

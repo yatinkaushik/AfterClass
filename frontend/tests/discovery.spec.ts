@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./fixtures/afterclass";
+import { startWorker } from "./fixtures/worker.mjs";
 
 const viewportSizes = [
   { width: 360, height: 800 },
@@ -128,7 +129,9 @@ test("filter drafts apply and clear, and note input isolates arrow keys", async 
 });
 
 test("touch, keyboard and item likes send the expected actions", async ({ browser }) => {
+  const worker = await startWorker();
   const context = await browser.newContext({
+    baseURL: worker.origin,
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -136,9 +139,15 @@ test("touch, keyboard and item likes send the expected actions", async ({ browse
   try {
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
-    await openDiscovery(page, /Aarav Sharma/i);
-    // Mock profile actions to keep their sequence independent of the seed's match order.
-    // Item likes go to FastAPI so the outgoing feed can confirm persistence.
+    // Use a demo account without seeded incoming likes, so contextual likes
+    // remain in Outgoing regardless of the day's recommendation order.
+    const login = await context.request.post("/api/v1/auth/login", { data: {
+      email: "rohan.ai@srmist.edu.in", password: "AfterClass@2026",
+    } });
+    expect(login.ok()).toBeTruthy();
+    await page.goto("/discover");
+    await expect(page.getByTestId("discovery-photo")).toBeVisible();
+    // Virtual skips keep the gesture assertions separate from backend writes.
     const requestBodies: Record<string, string>[] = [];
     await page.route("**/api/v1/discovery/swipe", async (route) => {
       const body = route.request().postDataJSON();
@@ -211,5 +220,6 @@ test("touch, keyboard and item likes send the expected actions", async ({ browse
     await verifyItemLike("prompt", label?.replace("Like prompt: ", ""), () => prompt.click());
   } finally {
     await context.close();
+    await worker.close();
   }
 });

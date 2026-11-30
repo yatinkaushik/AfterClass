@@ -1,6 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 CAMPUS_TIME = timezone(timedelta(hours=5, minutes=30))
+
+def campus_timezone(name: str) -> tzinfo:
+    # The supported Indian campuses work on Windows installations without an IANA database.
+    return CAMPUS_TIME if name == 'Asia/Kolkata' else ZoneInfo(name)
+
 
 QUESTIONS = (
     "What is one tiny campus moment that always improves your day?",
@@ -18,10 +24,10 @@ QUESTIONS = (
 )
 
 
-def daily_window(now: datetime | None = None) -> tuple[str, str, datetime]:
-    local = (now or datetime.now(timezone.utc)).astimezone(CAMPUS_TIME)
+def daily_window(now: datetime | None = None, *, zone: tzinfo = CAMPUS_TIME) -> tuple[str, str, datetime]:
+    local = (now or datetime.now(timezone.utc)).astimezone(zone)
     day = local.date()
-    refresh = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=CAMPUS_TIME)
+    refresh = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=zone)
     return day.isoformat(), QUESTIONS[day.toordinal() % len(QUESTIONS)], refresh
 
 
