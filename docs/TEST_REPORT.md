@@ -27,7 +27,8 @@ Result: **2 passed, 0 failed** (`tests/e2e.spec.ts`)
 - Multi-user independent browser contexts + mobile viewport (`390x844`) layout check.
 
 ## 4. Captured Screenshots
-Located in `docs/screenshots/`:
+
+Historical captures are retained locally in `docs/screenshots/`. Current browser runs save captures under `frontend/playwright-report/`.
 - `01-landing.png`
 - `02-discover.png`
 - `03-secret-crush.png`

@@ -5,30 +5,56 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+env/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+htmlcov/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
 
 # Node / Frontend
 node_modules/
 dist/
 dist-ssr/
 .vite/
+*.tsbuildinfo
 playwright-report/
 test-results/
+blob-report/
+/docs/screenshots/
 
 # Environment & Local Storage
 .env
-storage/.pids.json
-storage/backups/
-storage/uploads/*
-!storage/uploads/.gitkeep
-storage/email_outbox/*
-!storage/email_outbox/.gitkeep
+.env.*
+!.env.example
+!.env.*.example
+*.log
+*.log.*
+*.pid
+*.bak
+/deploy/certs/
+/storage/*
+!/storage/uploads/
+/storage/uploads/*
+!/storage/uploads/.gitkeep
+!/storage/email_outbox/
+/storage/email_outbox/*
+!/storage/email_outbox/.gitkeep
 
 # IDE / OS
 .vscode/
 .idea/
+.vs/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db
