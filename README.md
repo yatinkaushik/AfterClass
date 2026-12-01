@@ -2,80 +2,100 @@
 
 **Something more than attendance.**
 
-AfterClass is a campus-exclusive dating, discovery and social connection platform, initially designed for **SRM Institute of Science and Technology, Kattankulathur**. It is under active development and has not been publicly deployed. The local app uses fictional demo accounts and campus events for development and testing.
+AfterClass is a campus-exclusive dating, discovery and social connection platform designed for verified adult university students. It gives students ways to meet around shared interests and everyday campus life, from comparing profile prompts to finding someone for coffee, a club event or exam revision. Romantic matches, social plans and academic invitations each have their own consent flow.
 
-## Features
-- **Campus accounts for adults** with campus email verification and a local development outbox for signup and recovery codes.
-- **Rich profiles** with curated prompts, photo captions, private poll responses and protected 30-second voice prompts.
-- **Discovery and Likes** with seven collections, a campus-local daily recommendation, permission-aware explanations, Weekly Pick, Daily Question, contextual likes and Super Notes.
-- **Matching preferences** with independent disclosure controls, optional preferences and server-enforced dealbreakers.
-- **Secret Crush and Blind Match** with private participation and mutual reveal.
-- **Campus Hub** with Free After Class availability, moderated events, opt-in event partners, Study Buddy, Hangouts and Campus Date Ideas. Students accept invitations explicitly before opening a separate activity conversation.
-- **Chat and safety** with WebSocket updates, in-app notifications, protected student media, manual photo review, blocking, reports, data export and account deletion.
+**Stack** · `React` `TypeScript` `Vite` `FastAPI` `SQLAlchemy` `SQLite`
 
-## Technology stack
+## What’s implemented
 
-React, TypeScript, Vite and Tailwind CSS on the frontend. FastAPI, SQLAlchemy, Alembic and SQLite on the backend. Testing uses pytest, Vitest and Playwright Chromium.
+| Area | Features |
+| --- | --- |
+| Accounts | Institutional email verification, an 18+ gate, campus-scoped onboarding, and closed-beta registration and invitation controls |
+| Personality profiles | Written prompts, photo captions, photo-specific likes and comments, protected voice prompts, and polls that can accompany a like or note |
+| Discovery | Most Compatible, Standouts, Same Frequency, Common Ground, New Faces and Second Chance alongside For You. Matching preferences support disclosure controls and dealbreakers. Music compatibility uses shared preferences, and Weekly Pick offers a separate recommendation. |
+| Matches and conversations | Incoming and outgoing likes, mutual matching, Secret Crush, Blind Match, real-time messaging, and in-app notifications |
+| Campus life | Hangouts, Free After Class, moderated Campus Events, opt-in event partner discovery, Study Buddy, Daily Question, and campus date ideas |
+| Safety and access | Blocking, reporting, pause and incognito modes, data export and deletion, a campus moderation dashboard, and an installable PWA with an offline fallback |
 
-## Local setup on Windows
+## Product preview
 
-Install Git, Python 3.11 or newer, and Node.js 22 with npm. From the repository root, run these commands in PowerShell.
+All screenshots use isolated fictional demo profiles, illustrated avatars, and fictional campus activity.
+
+![AfterClass landing page in the dark theme](docs/assets/screenshots/landing-dark.webp)
+
+| Discovery | Campus Hub |
+| --- | --- |
+| [Mobile discovery](docs/assets/screenshots/discovery-mobile.webp) · [Rich personality profile](docs/assets/screenshots/rich-profile.webp) · [Most Compatible](docs/assets/screenshots/most-compatible.webp) | [Campus Hub](docs/assets/screenshots/campus-hub.webp) · [Free After Class](docs/assets/screenshots/free-after-class.webp) · [Study Buddy](docs/assets/screenshots/study-buddy.webp) · [Campus Events](docs/assets/screenshots/campus-events.webp) |
+| [Messaging](docs/assets/screenshots/messaging.webp) · [Blind Match](docs/assets/screenshots/blind-match.webp) | [Light theme](docs/assets/screenshots/landing-light.webp) |
+
+## Architecture and stack
+
+- **Client** · React, TypeScript, Vite and Tailwind CSS, with a web app manifest and service worker.
+- **Server** · Python, FastAPI, SQLAlchemy and Alembic. SQLite stores application data. WebSockets deliver chat and notification updates.
+- **Operations** · Docker and Nginx provide production-style container and reverse-proxy templates. The supported local workflow runs directly on loopback.
+- **Tests** · Pytest, Vitest and Playwright Chromium.
+
+The [architecture guide](docs/ARCHITECTURE.md) diagrams the system, authentication, messaging, matching and protected media.
+
+## Local development
+
+Install Git, Python 3.11 or newer, and Node.js 22.12 or newer on the 22 LTS line, or Node.js 24 LTS. In PowerShell, from a fresh clone:
 
 ```powershell
+git clone https://github.com/yatinkaushik/AfterClass.git
+Set-Location AfterClass
 .\scripts\setup.ps1
 .\scripts\start.ps1
 ```
 
-Open [the local app](http://localhost:5173) and choose a fictional demo account, or register a local test account and use **Open local outbox** for the confirmation code. The setup script creates `.env` from `.env.example` if it is absent, installs dependencies, applies migrations and seeds development data. The API runs on port 8000. Use `.\scripts\stop.ps1` to stop the app.
+Setup copies `.env.example` to a local `.env` when absent, creates the Python virtual environment, installs dependencies, applies Alembic migrations, and seeds a fresh SQLite database with fictional accounts and events. Start opens loopback listeners for the [web app](http://localhost:5173) and [development API](http://127.0.0.1:8000/docs). Open the app and select a demo account in the sign-in dialog. For registration testing, use a made-up address on the selected campus domain and read the verification code from the development outbox. The outbox writes to disk. No SMTP account is needed.
 
-## Running tests
+To run the migration and fictional seed commands separately, work from `backend/` after setup:
 
-The test script runs the backend suite, Vitest, TypeScript and the production build. Install Playwright Chromium once from `frontend/` with `npx playwright install chromium` before running browser tests.
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m app.scripts.seed
+Set-Location ..
+```
+
+Stop local servers with `.\scripts\stop.ps1`. Keep runtime configuration and data outside Git. The [development and container guide](docs/DEPLOYMENT.md) includes macOS and Linux commands and describes the closed-beta Docker templates.
+
+## Verification
 
 ```powershell
 .\scripts\test.ps1
-.\scripts\test.ps1 -BrowserWorkers 1
-.\scripts\test.ps1 -BrowserWorkers 2
+Push-Location frontend
+npx playwright install chromium
+npm.cmd run test:e2e -- --workers=1
+npm.cmd run test:e2e -- --workers=2
+Pop-Location
 ```
 
-Backend startup and browser workers use isolated SQLite databases, uploads and outboxes. Browser reports and screenshots are kept locally under `frontend/playwright-report/`.
+The test script runs Pytest, Vitest, TypeScript checks and the Vite production build. Browser workers get separate SQLite databases, upload directories and local outboxes. [Test report](docs/TEST_REPORT.md)
 
-## Project structure
-
-| Path | Purpose |
-| --- | --- |
-| `frontend/src/` | Pages, components, styles and client state |
-| `frontend/tests/` | Vitest and Playwright coverage |
-| `backend/app/` | API, authorization, matching, moderation, notifications and data models |
-| `backend/migrations/` | Additive Alembic migrations |
-| `backend/tests/` | API, migration-adjacent and security regression coverage |
-| `scripts/` | Local setup, startup, testing, backup and read-only media audit |
-| `deploy/` | Container and reverse-proxy configuration for future staging |
-| `docs/` | Product, architecture, security and phase handovers |
+Phase PUB verification passed 59 backend tests, 2 Vitest tests, and all 56 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Publication verification](docs/PUBLICATION.md#verification)
 
 ## Security and privacy
 
-The API checks campus membership and account eligibility server-side. Media requests require authentication and enforce visibility, blocking and suspension rules. Event attendance interest stays private until students opt into partner discovery. Activity conversations require explicit acceptance and stay separate from romantic matching.
+- Session restoration and protected media use scoped HttpOnly, SameSite cookies. Cookie endpoints check request origins, and WebSockets authenticate the session cookie and verify the origin.
+- API authorization enforces campus membership, account state, privacy settings and blocking. Photos and voice recordings are served through authenticated routes.
+- Reporting, manual moderation, account deletion and database-backed rate limits support campus safety.
+- Production rejects the development signing key, requires SMTP configuration, and disables demo sign-in and the local outbox. Closed-beta controls support invitation-only registration, campus allowlists, registration limits and maintenance mode.
 
-The built-in demo password and signing key are development fixtures. Production configuration rejects the default signing key, requires configured mail delivery and disables demo sign-in. Keep real environment settings, databases, media, outboxes and backups in local or separately managed private storage. See [Security and Privacy](docs/SECURITY.md) and [Data Retention](docs/DATA_RETENTION.md).
+[Security and privacy architecture](docs/SECURITY.md) · [Data retention](docs/DATA_RETENTION.md) · [Report a vulnerability](SECURITY.md) · [Third-party notices and asset provenance](THIRD_PARTY_NOTICES.md)
 
-## Development status and roadmap
+## Status and roadmap
 
-Phase 2M.1 delivered rich personality profiles. Phase 2M.2 delivered advanced discovery and matching. Phase 2M.3 delivered Campus Hub and a read-only storage audit. The next planned step is to review Campus Hub with fictional accounts and define the scope of Phase 2M.4. See the [Phase 2M handover](docs/PHASE_2M_PROGRESS.md) for current coverage and limitations.
+AfterClass is under active development. The application has never been publicly deployed. SRMIST is the initial campus context for the prototype. AfterClass is an independent project with no official university affiliation or endorsement. The project makes no claim of student adoption or production traffic. Physical-device testing and final production verification are outstanding.
 
-## Documentation
-- [Product Requirements](docs/PRODUCT_REQUIREMENTS.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [API Reference](docs/API.md)
-- [Database Design](docs/DATABASE.md)
-- [Security & Privacy](docs/SECURITY.md)
-- [Deployment & Cross-Platform](docs/DEPLOYMENT.md)
-- [Test Report](docs/TEST_REPORT.md)
-- [Known Limitations](docs/KNOWN_LIMITATIONS.md)
-- [Local Release Candidate](docs/LOCAL_RELEASE_CANDIDATE.md)
-- [Phase 3 Production Readiness](docs/PRODUCTION_READINESS.md)
-- [Phase 3 Security Review](docs/SECURITY_REVIEW.md)
-- [Deployment Runbook](docs/DEPLOYMENT_RUNBOOK.md)
-- [Moderation Runbook](docs/MODERATION_RUNBOOK.md)
-- [Data Retention Policy](docs/DATA_RETENTION.md)
-- [Beta Launch Checklist](docs/BETA_LAUNCH_CHECKLIST.md)
+| Track | Planned work |
+| --- | --- |
+| Conversations | Enhanced Conversations and Interactive Dating Games |
+| Community | Double Dates and Campus Moments |
+| Experiences | Music and Date Experiences |
+| Release | Product Polishing, Final Production Verification, Cloud Staging, and Invite-only Beta |
+
+[Phase 2M handover](docs/PHASE_2M_PROGRESS.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
+
+AfterClass’s source has no open-source license. Third-party components retain their respective licenses. [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -5,7 +5,7 @@ const shots = "playwright-report/phase-2m3";
 
 async function login(page: Page, handle = "ananya.ece", view = "") {
   const result = await page.request.post("/api/v1/auth/login", {
-    data: { email: handle + "@srmist.edu.in", password: "AfterClass@2026" },
+    data: { email: handle + "@demo.afterclass.example", password: "AfterClass@2026" },
   });
   expect(result.ok()).toBeTruthy();
   const headers = { Authorization: `Bearer ${(await result.json()).access_token}` };

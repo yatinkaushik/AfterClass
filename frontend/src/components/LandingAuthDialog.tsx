@@ -191,7 +191,7 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
         <>
           <form className="landing-form" noValidate onSubmit={loginForm.handleSubmit((values) => submit(async () => enter(await post<Tokens>("login", values))))}>
             <Field label="Institutional email" error={loginForm.formState.errors.email?.message}>
-              <input type="email" autoComplete="username" placeholder="you@srmist.edu.in" {...loginForm.register("email")} />
+              <input type="email" autoComplete="username" placeholder="you@campus.example" {...loginForm.register("email")} />
             </Field>
             <Field label="Password" error={loginForm.formState.errors.password?.message}>
               <input type="password" autoComplete="current-password" {...loginForm.register("password")} />
@@ -241,7 +241,7 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
               </select>
             </Field>
             <Field label="Institutional email" error={errors.email?.message}>
-              <input type="email" autoComplete="email" placeholder="you@srmist.edu.in" {...register("email")} />
+              <input type="email" autoComplete="email" placeholder="you@campus.example" {...register("email")} />
             </Field>
             <div className="landing-form-grid">
               <Field label="Display name" error={errors.display_name?.message}><input autoComplete="nickname" {...register("display_name")} /></Field>

@@ -1,5 +1,13 @@
 # AfterClass Security & Privacy Controls
 
+For responsible disclosure, use the [repository’s security policy](../SECURITY.md).
+
+## Production and test boundaries
+
+Production startup rejects the built-in development signing key, blank keys and the old replacement placeholder. Production requires SMTP configuration and disables both local outbox and demo sign-in routes. The shared demo password is rejected for seeded identities outside development, including identities from older local databases. Fresh demo accounts use a reserved example domain.
+
+Keep populated environment files, protected media, databases, logs and backups outside Git. Pytest and Playwright create separate database and media directories. The read-only storage audit in the [Phase 2M handover](PHASE_2M_PROGRESS.md#upload-storage-audit) can inspect local uploads without moving or deleting files.
+
 ## Campus Hub
 
 Campus listings require an active, verified adult account with a completed profile. Cross-campus users, blocked or reported peers, suspended accounts and profiles in Pause or Incognito are excluded. Dating invitations apply mutual romantic preferences. Study Buddy requires independent visibility from both students and uses a separate invitation and conversation store. An activity invitation cannot create a romantic match.

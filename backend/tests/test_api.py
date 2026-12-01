@@ -132,8 +132,8 @@ def test_registration_18_plus_and_domain_and_outbox_verification(client: TestCli
 
 
 def test_discovery_incognito_and_mutual_match(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
-    ananya_hdr = _login(client, "ananya.ece@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
+    ananya_hdr = _login(client, "ananya.ece@demo.afterclass.example")
 
     # Tara is incognito, but she liked Aarav -> she MUST be visible in likes-received
     likes = client.get("/api/v1/discovery/likes-received", headers=aarav_hdr)
@@ -143,7 +143,7 @@ def test_discovery_incognito_and_mutual_match(client: TestClient):
     assert "ananya.ece" in liked_handles
 
     # Rohan has not liked Tara; Tara must NOT appear in Rohan's discovery feed (incognito privacy)
-    rohan_hdr = _login(client, "rohan.ai@srmist.edu.in")
+    rohan_hdr = _login(client, "rohan.ai@demo.afterclass.example")
     rohan_feed = client.get("/api/v1/discovery/feed", headers=rohan_hdr)
     assert rohan_feed.status_code == 200
     assert "tara.design" not in [c["handle"] for c in rohan_feed.json()]
@@ -161,7 +161,7 @@ def test_discovery_incognito_and_mutual_match(client: TestClient):
 
 
 def test_secret_crush_mutual_reveal(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
 
     # Ananya already has a secret crush on aarav.cse in seed data
     res = client.post(
@@ -176,7 +176,7 @@ def test_secret_crush_mutual_reveal(client: TestClient):
 
 
 def test_photo_upload_and_delete(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
     img = Image.new("RGB", (400, 500), (225, 29, 72))
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
@@ -197,8 +197,8 @@ def test_photo_upload_and_delete(client: TestClient):
 
 
 def test_activities_and_messaging_and_admin(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
-    ananya_hdr = _login(client, "ananya.ece@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
+    ananya_hdr = _login(client, "ananya.ece@demo.afterclass.example")
 
     # Create hangout
     act = client.post(
@@ -248,9 +248,9 @@ def test_activities_and_messaging_and_admin(client: TestClient):
 
 
 def test_security_privacy_and_access_controls(client: TestClient, monkeypatch):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
-    rohan_hdr = _login(client, "rohan.ai@srmist.edu.in")
-    kabir_hdr = _login(client, "kabir.biotech@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
+    rohan_hdr = _login(client, "rohan.ai@demo.afterclass.example")
+    kabir_hdr = _login(client, "kabir.biotech@demo.afterclass.example")
 
     # 1. One-sided Secret Crush remains private
     add_one_sided = client.post(
@@ -260,7 +260,7 @@ def test_security_privacy_and_access_controls(client: TestClient, monkeypatch):
     )
     assert add_one_sided.status_code == 201
     assert add_one_sided.json()["is_revealed"] is False
-    diya_hdr = _login(client, "diya.mba@srmist.edu.in")
+    diya_hdr = _login(client, "diya.mba@demo.afterclass.example")
     assert client.get("/api/v1/secret-crush", headers=diya_hdr).json() == []
 
     # 2. Incognito profile cannot be accessed by handle without authorization
@@ -301,7 +301,7 @@ def test_security_privacy_and_access_controls(client: TestClient, monkeypatch):
 
 
 def test_password_reset_undo_weekly_pick_and_account_deletion(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
 
     # Weekly pick
     wp = client.get("/api/v1/discovery/weekly-pick", headers=aarav_hdr)
@@ -317,27 +317,27 @@ def test_password_reset_undo_weekly_pick_and_account_deletion(client: TestClient
     assert undone.json()["user_id"] == first_id
 
     # Password reset flow via outbox
-    fp = client.post("/api/v1/auth/forgot-password", json={"email": "rohan.ai@srmist.edu.in"})
+    fp = client.post("/api/v1/auth/forgot-password", json={"email": "rohan.ai@demo.afterclass.example"})
     assert fp.status_code == 200
-    outbox = client.get("/api/v1/auth/dev-outbox", params={"email": "rohan.ai@srmist.edu.in"}).json()
+    outbox = client.get("/api/v1/auth/dev-outbox", params={"email": "rohan.ai@demo.afterclass.example"}).json()
     reset_code = outbox[0]["code"]
     rp = client.post(
         "/api/v1/auth/reset-password",
-        json={"email": "rohan.ai@srmist.edu.in", "code": reset_code, "new_password": "NewPassword@2026"},
+        json={"email": "rohan.ai@demo.afterclass.example", "code": reset_code, "new_password": "NewPassword@2026"},
     )
     assert rp.status_code == 200
-    _login(client, "rohan.ai@srmist.edu.in", "NewPassword@2026")
+    _login(client, "rohan.ai@demo.afterclass.example", "NewPassword@2026")
 
     # Account deletion
-    rohan_hdr = _login(client, "rohan.ai@srmist.edu.in", "NewPassword@2026")
+    rohan_hdr = _login(client, "rohan.ai@demo.afterclass.example", "NewPassword@2026")
     del_res = client.delete("/api/v1/profile/me", headers=rohan_hdr)
     assert del_res.status_code == 204
-    assert client.post("/api/v1/auth/login", json={"email": "rohan.ai@srmist.edu.in", "password": "NewPassword@2026"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "rohan.ai@demo.afterclass.example", "password": "NewPassword@2026"}).status_code == 401
 
 
 def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
-    aarav_hdr = _login(client, "aarav.cse@srmist.edu.in")
-    diya_hdr = _login(client, "diya.mba@srmist.edu.in")
+    aarav_hdr = _login(client, "aarav.cse@demo.afterclass.example")
+    diya_hdr = _login(client, "diya.mba@demo.afterclass.example")
 
     # 1. Blind Match: join & verify identity is hidden until mutual reveal
     for student in (aarav_hdr, diya_hdr):
@@ -386,7 +386,7 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     buf.seek(0)
     pv = client.post(
         "/api/v1/profile/photo-verification",
-        headers=_login(client, "rohan.ai@srmist.edu.in"),
+        headers=_login(client, "rohan.ai@demo.afterclass.example"),
         files={"file": ("pose.jpg", buf, "image/jpeg")},
     )
     assert pv.status_code == 201
@@ -407,6 +407,7 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
 
 def test_landing_demo_sign_in_is_development_only(client: TestClient, monkeypatch):
     from app.core.config import settings
+    from app.models import User
 
     monkeypatch.setattr(settings, "APP_ENV", "development")
     demo = client.post("/api/v1/auth/dev-demo/aarav.cse")
@@ -418,9 +419,21 @@ def test_landing_demo_sign_in_is_development_only(client: TestClient, monkeypatc
     assert client.post("/api/v1/auth/dev-demo/aarav.cse").status_code == 404
     assert client.get("/api/v1/auth/dev-outbox").status_code == 404
     assert client.post("/api/v1/auth/login", json={
-        "email": "aarav.cse@srmist.edu.in",
+        "email": "aarav.cse@demo.afterclass.example",
         "password": DEMO_PASSWORD,
     }).status_code == 401
+
+    legacy = "aarav.cse@srmist.edu.in"
+    sessions = app.dependency_overrides[get_db]()
+    try:
+        db = next(sessions)
+        db.query(User).filter_by(email="aarav.cse@demo.afterclass.example").one().email = legacy
+        db.commit()
+    finally:
+        sessions.close()
+    assert client.post("/api/v1/auth/login", json={"email": legacy, "password": DEMO_PASSWORD}).status_code == 401
+    monkeypatch.setattr(settings, "APP_ENV", "development")
+    assert client.post("/api/v1/auth/dev-demo/aarav.cse").status_code == 200
 
 
 
@@ -460,7 +473,7 @@ def test_onboarding_progress_session_and_discovery_gate(client: TestClient):
     assert client.put("/api/v1/profile/me", headers=headers, json={"onboarding_completed": True}).status_code == 400
     assert client.get("/api/v1/discovery/feed", headers=headers).json() == []
 
-    other = _login(client, "ananya.ece@srmist.edu.in")
+    other = _login(client, "ananya.ece@demo.afterclass.example")
     assert client.get("/api/v1/profile/by-handle/onboarding.test", headers=other).status_code == 404
     assert client.post("/api/v1/discovery/swipe", headers=other, json={
         "target_user_id": user_id, "action": "like",
@@ -548,7 +561,7 @@ def test_demo_seed_portraits_diversity_and_discovery_filters(client: TestClient)
     finally:
         session.close()
 
-    headers = _login(client, "rohan.ai@srmist.edu.in")
+    headers = _login(client, "rohan.ai@demo.afterclass.example")
     assert client.post(f"/api/v1/safety/block/{blocked_id}", headers=headers).status_code == 201
     feed = client.get("/api/v1/discovery/feed", headers=headers, params={"limit": 50}).json()
     assert feed and not ({card["handle"] for card in feed} & (excluded_handles | {blocked_handle}))
@@ -569,8 +582,8 @@ def test_secret_crush_private_slot_validation_and_ownership(client: TestClient):
     assert client.post(endpoint, json={"target_handle": "ananya.ece"}).status_code == 401
     assert client.delete(f"{endpoint}/1").status_code == 401
 
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    rohan = _login(client, "rohan.ai@demo.afterclass.example")
     assert client.get(f"{endpoint}/suggestions", headers=aarav).status_code == 404
     assert client.post(endpoint, headers=aarav, json={"target_handle": " @AARAV.CSE "}).status_code == 400
 
@@ -607,8 +620,8 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
     from app.models import Campus, Profile, User
 
     endpoint = "/api/v1/secret-crush"
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    ananya = _login(client, "ananya.ece@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    ananya = _login(client, "ananya.ece@demo.afterclass.example")
     assert client.get(endpoint, headers=aarav).json() == []
     owned = client.get(endpoint, headers=ananya).json()[0]
     assert owned["target_handle"] == "aarav.cse" and owned["match_id"] is None
@@ -680,10 +693,10 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
 
 
 def test_likes_read_accept_pass_and_notifications(client: TestClient):
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    ananya = _login(client, "ananya.ece@srmist.edu.in")
-    tara = _login(client, "tara.design@srmist.edu.in")
-    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    ananya = _login(client, "ananya.ece@demo.afterclass.example")
+    tara = _login(client, "tara.design@demo.afterclass.example")
+    rohan = _login(client, "rohan.ai@demo.afterclass.example")
     endpoint = "/api/v1/discovery"
 
     def cards(category, headers):
@@ -744,9 +757,9 @@ def test_likes_read_accept_pass_and_notifications(client: TestClient):
 
 
 def test_like_item_validation_compliments_withdraw_and_deleted_accounts(client: TestClient):
-    rohan = _login(client, "rohan.ai@srmist.edu.in")
-    kabir = _login(client, "kabir.biotech@srmist.edu.in")
-    tara = _login(client, "tara.design@srmist.edu.in")
+    rohan = _login(client, "rohan.ai@demo.afterclass.example")
+    kabir = _login(client, "kabir.biotech@demo.afterclass.example")
+    tara = _login(client, "tara.design@demo.afterclass.example")
     endpoint = "/api/v1/discovery"
     recipient = client.get("/api/v1/profile/me", headers=kabir).json()
     rohan_id = client.get("/api/v1/profile/me", headers=rohan).json()["user_id"]
@@ -791,8 +804,8 @@ def test_like_item_validation_compliments_withdraw_and_deleted_accounts(client: 
 
 def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):
     from app.models import Campus, Profile
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    ananya = _login(client, "ananya.ece@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    ananya = _login(client, "ananya.ece@demo.afterclass.example")
     endpoint = "/api/v1/discovery"
     dependency = app.dependency_overrides[get_db]()
     db = next(dependency)
@@ -829,9 +842,9 @@ def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):
 def test_chat_idempotent_sends_pagination_receipts_and_blocking(client: TestClient):
     from uuid import uuid4
 
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    meera = _login(client, "meera.arch@srmist.edu.in")
-    outsider = _login(client, "rohan.ai@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    meera = _login(client, "meera.arch@demo.afterclass.example")
+    outsider = _login(client, "rohan.ai@demo.afterclass.example")
     matches = "/api/v1/matches"
     match = next(row for row in client.get(matches, headers=aarav).json()
                  if row["other_user"]["handle"] == "meera.arch")
@@ -885,9 +898,9 @@ def test_websocket_cookie_origin_logout_and_authorized_typing(client: TestClient
 
     endpoint = "/api/v1/auth/ws"
     origin = "http://localhost:5173"
-    aarav = _login(client, "aarav.cse@srmist.edu.in")
-    meera = _login(client, "meera.arch@srmist.edu.in")
-    rohan = _login(client, "rohan.ai@srmist.edu.in")
+    aarav = _login(client, "aarav.cse@demo.afterclass.example")
+    meera = _login(client, "meera.arch@demo.afterclass.example")
+    rohan = _login(client, "rohan.ai@demo.afterclass.example")
     match = next(row for row in client.get("/api/v1/matches", headers=aarav).json()
                  if row["other_user"]["handle"] == "meera.arch")
 
@@ -895,7 +908,7 @@ def test_websocket_cookie_origin_logout_and_authorized_typing(client: TestClient
         return {"origin": request_origin, "cookie": f"afterclass_session={auth['Authorization'].split()[1]}"}
 
     assert "HttpOnly" in client.post("/api/v1/auth/login", json={
-        "email": "aarav.cse@srmist.edu.in", "password": DEMO_PASSWORD,
+        "email": "aarav.cse@demo.afterclass.example", "password": DEMO_PASSWORD,
     }).headers["set-cookie"]
     for path, request_headers in [
         (endpoint, headers(aarav, "https://untrusted.example")),
@@ -927,7 +940,7 @@ def test_websocket_cookie_origin_logout_and_authorized_typing(client: TestClient
 
 
 def test_password_reset_invalidates_browser_socket_and_refresh(client: TestClient):
-    email = "rohan.ai@srmist.edu.in"
+    email = "rohan.ai@demo.afterclass.example"
     login = client.post("/api/v1/auth/login", json={"email": email, "password": DEMO_PASSWORD})
     credentials = login.json()
     assert client.post("/api/v1/auth/forgot-password", json={"email": email}).is_success
@@ -947,9 +960,9 @@ def test_password_reset_invalidates_browser_socket_and_refresh(client: TestClien
 def test_blind_match_anonymity_withdraw_mutual_reveal_and_retry(client: TestClient):
     from uuid import uuid4
 
-    a = _login(client, "aarav.cse@srmist.edu.in")
-    b = _login(client, "diya.mba@srmist.edu.in")
-    outsider = _login(client, "rohan.ai@srmist.edu.in")
+    a = _login(client, "aarav.cse@demo.afterclass.example")
+    b = _login(client, "diya.mba@demo.afterclass.example")
+    outsider = _login(client, "rohan.ai@demo.afterclass.example")
     path = "/api/v1/blind-match"
 
     def status(headers):
@@ -1006,8 +1019,8 @@ def test_blind_match_anonymity_withdraw_mutual_reveal_and_retry(client: TestClie
 
 def test_blind_match_campus_report_block_and_opt_out(client: TestClient):
     from app.models import Campus, Profile, Report
-    a = _login(client, "aarav.cse@srmist.edu.in")
-    b = _login(client, "diya.mba@srmist.edu.in")
+    a = _login(client, "aarav.cse@demo.afterclass.example")
+    b = _login(client, "diya.mba@demo.afterclass.example")
     path = "/api/v1/blind-match"
     for student in (a, b):
         assert client.put(f"{path}/preference", headers=student, json={"enabled": True}).is_success
@@ -1041,8 +1054,8 @@ def test_blind_match_campus_report_block_and_opt_out(client: TestClient):
 
 
 def test_blind_match_respects_profile_privacy_changes(client: TestClient):
-    a = _login(client, "aarav.cse@srmist.edu.in")
-    b = _login(client, "diya.mba@srmist.edu.in")
+    a = _login(client, "aarav.cse@demo.afterclass.example")
+    b = _login(client, "diya.mba@demo.afterclass.example")
     path = "/api/v1/blind-match"
     for student in (a, b):
         assert client.put(f"{path}/preference", headers=student, json={"enabled": True}).is_success
@@ -1062,9 +1075,9 @@ def test_blind_match_respects_profile_privacy_changes(client: TestClient):
 
 def test_hangout_lifecycle_capacity_privacy_and_host_controls(client: TestClient):
     from app.models import Activity, Campus, Profile
-    host = _login(client, "aarav.cse@srmist.edu.in")
-    first = _login(client, "ananya.ece@srmist.edu.in")
-    second = _login(client, "diya.mba@srmist.edu.in")
+    host = _login(client, "aarav.cse@demo.afterclass.example")
+    first = _login(client, "ananya.ece@demo.afterclass.example")
+    second = _login(client, "diya.mba@demo.afterclass.example")
     path = "/api/v1/activities"
     plan = {"title": "Weekend sketch club", "description": "Bring a notebook for a sketching session.",
             "category": "creative", "spot": "Java Green", "max_participants": 2,
@@ -1134,7 +1147,7 @@ def test_weekly_pick_stability_eligibility_and_refresh(client: TestClient, monke
     from app.api.v1 import discovery
     from app.models import Profile
 
-    headers = _login(client, "aarav.cse@srmist.edu.in")
+    headers = _login(client, "aarav.cse@demo.afterclass.example")
     endpoint = "/api/v1/discovery/weekly-pick"
     swipe = "/api/v1/discovery/swipe"
     window = discovery._week_window
@@ -1184,10 +1197,10 @@ def test_weekly_pick_stability_eligibility_and_refresh(client: TestClient, monke
 
 
 def test_weekly_pick_uses_existing_mutual_match_path(client: TestClient):
-    viewer = _login(client, "aarav.cse@srmist.edu.in")
+    viewer = _login(client, "aarav.cse@demo.afterclass.example")
     pick = client.get("/api/v1/discovery/weekly-pick", headers=viewer).json()
     assert pick["card"]["handle"] in ("ananya.ece", "tara.design")
-    partner = _login(client, f"{pick['card']['handle']}@srmist.edu.in")
+    partner = _login(client, f"{pick['card']['handle']}@demo.afterclass.example")
     body = {"target_user_id": pick["card"]["user_id"], "action": "like", "weekly_period": pick["week_start"]}
     swipe = "/api/v1/discovery/swipe"
     first = client.post(swipe, headers=viewer, json=body).json()
@@ -1212,8 +1225,8 @@ def _private_image() -> bytes:
 def test_protected_media_rechecks_session_and_visibility(client: TestClient):
     from app.models import Campus, Profile, User
 
-    viewer = _login(client, "ananya.ece@srmist.edu.in")
-    owner = _login(client, "aarav.cse@srmist.edu.in")
+    viewer = _login(client, "ananya.ece@demo.afterclass.example")
+    owner = _login(client, "aarav.cse@demo.afterclass.example")
     protected = "/api/v1/profile"
     files = {"file": ("photo.jpg", _private_image(), "image/jpeg")}
     response = client.post(protected + "/photos", headers=owner, files=files)
@@ -1272,7 +1285,7 @@ def test_protected_media_rechecks_session_and_visibility(client: TestClient):
     assert client.get(current_url).status_code == 401
     assert client.get(current_url, headers={"Cookie": f"afterclass_media={stale_cookie}"}).status_code == 401
     assert client.get(current_url, headers=owner).status_code == 401
-    owner = _login(client, "aarav.cse@srmist.edu.in")
+    owner = _login(client, "aarav.cse@demo.afterclass.example")
     assert client.get(current_url, headers=viewer).status_code == 200
     assert client.delete(protected + "/me", headers=owner).status_code == 204
     assert client.get(current_url, headers=viewer).status_code == 404
@@ -1292,9 +1305,9 @@ def test_protected_media_rechecks_session_and_visibility(client: TestClient):
 
 
 def test_image_validation_and_manual_verification(client: TestClient):
-    admin = _login(client, "aarav.cse@srmist.edu.in")
-    owner = _login(client, "rohan.ai@srmist.edu.in")
-    peer = _login(client, "diya.mba@srmist.edu.in")
+    admin = _login(client, "aarav.cse@demo.afterclass.example")
+    owner = _login(client, "rohan.ai@demo.afterclass.example")
+    peer = _login(client, "diya.mba@demo.afterclass.example")
     profile_api = "/api/v1/profile"
     verify = profile_api + "/photo-verification"
     admin_api = "/api/v1/admin/verifications"
@@ -1346,8 +1359,8 @@ def test_image_validation_and_manual_verification(client: TestClient):
 
 
 def test_profile_preferences_and_export_stay_private(client: TestClient):
-    owner = _login(client, "ananya.ece@srmist.edu.in")
-    peer = _login(client, "diya.mba@srmist.edu.in")
+    owner = _login(client, "ananya.ece@demo.afterclass.example")
+    peer = _login(client, "diya.mba@demo.afterclass.example")
     endpoint = "/api/v1/profile"
     updated = client.put(endpoint + "/me", headers=owner, json={
         "bio": "I make playlists for the campus shuttle.", "show_department": False, "hide_graduation_year": True,
@@ -1364,7 +1377,7 @@ def test_profile_preferences_and_export_stay_private(client: TestClient):
     export = client.get(endpoint + "/export", headers=owner)
     assert export.headers["cache-control"] == "no-store"
     assert export.json()["profile"]["min_age"] == 19
-    assert export.json()["email"] == "ananya.ece@srmist.edu.in"
+    assert export.json()["email"] == "ananya.ece@demo.afterclass.example"
 
 
 
@@ -1373,8 +1386,8 @@ def test_daily_question_ist_visibility_edits_and_likes(client: TestClient, monke
     from app.models import Campus, Profile
     from app.services.campus_engagement import daily_window
 
-    owner = _login(client, "rohan.ai@srmist.edu.in")
-    peer = _login(client, "vikram.mech@srmist.edu.in")
+    owner = _login(client, "rohan.ai@demo.afterclass.example")
+    peer = _login(client, "vikram.mech@demo.afterclass.example")
     now = [datetime(2026, 11, 29, 18, 29, 59, tzinfo=timezone.utc)]
     monkeypatch.setattr(discovery, "daily_window", lambda: daily_window(now[0]))
     path = "/api/v1/discovery/daily-question"
@@ -1434,8 +1447,8 @@ def test_daily_question_ist_visibility_edits_and_likes(client: TestClient, monke
 
 
 def test_music_insights_and_private_date_idea_bookmarks(client: TestClient):
-    one = _login(client, "aarav.cse@srmist.edu.in")
-    two = _login(client, "meera.arch@srmist.edu.in")
+    one = _login(client, "aarav.cse@demo.afterclass.example")
+    two = _login(client, "meera.arch@demo.afterclass.example")
     for headers, artist, genre, track in ((one, "Public Radio", "Dream Pop", "A Quiet Night"),
                                           (two, "public radio ", "dream pop", "a quiet night")):
         response = client.put("/api/v1/profile/me", headers=headers, json={
@@ -1463,8 +1476,8 @@ def test_music_insights_and_private_date_idea_bookmarks(client: TestClient):
 def test_notification_preferences_and_private_deduplicated_notices(client: TestClient):
     from uuid import uuid4
 
-    sender = _login(client, "aarav.cse@srmist.edu.in")
-    receiver = _login(client, "meera.arch@srmist.edu.in")
+    sender = _login(client, "aarav.cse@demo.afterclass.example")
+    receiver = _login(client, "meera.arch@demo.afterclass.example")
     match = client.get("/api/v1/matches", headers=sender).json()[0]["id"]
     endpoint = f"/api/v1/matches/{match}/messages"
     inbox = "/api/v1/notifications"
@@ -1493,7 +1506,7 @@ def test_notification_preferences_and_private_deduplicated_notices(client: TestC
 def test_match_list_batches_message_summaries(client: TestClient):
     from app.models import Match, Message, Profile
 
-    headers = _login(client, "aarav.cse@srmist.edu.in")
+    headers = _login(client, "aarav.cse@demo.afterclass.example")
     dependency = app.dependency_overrides[get_db]()
     db = next(dependency)
     queries = []

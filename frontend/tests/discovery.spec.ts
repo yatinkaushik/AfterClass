@@ -142,7 +142,7 @@ test("touch, keyboard and item likes send the expected actions", async ({ browse
     // Use a demo account without seeded incoming likes, so contextual likes
     // remain in Outgoing regardless of the day's recommendation order.
     const login = await context.request.post("/api/v1/auth/login", { data: {
-      email: "rohan.ai@srmist.edu.in", password: "AfterClass@2026",
+      email: "rohan.ai@demo.afterclass.example", password: "AfterClass@2026",
     } });
     expect(login.ok()).toBeTruthy();
     await page.goto("/discover");

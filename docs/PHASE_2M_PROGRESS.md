@@ -7,6 +7,8 @@
 - **2M.3 Campus Availability and Events** — Free After Class, campus events and partners, Study Buddy, and scoped activity conversations.
 - **Next task** — review the Campus Hub with fictional accounts and agree on the scope of 2M.4. Cloud deployment remains postponed.
 
+Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
+
 ## Implementation
 
 Work started from `28f3aac`. The profile editor and onboarding share 60 prompts across 12 categories. Profiles still support up to four written prompts and display existing custom questions. The editor supports selecting, replacing, reordering and removing them.

@@ -135,7 +135,8 @@ def validate_production_settings(cfg: Settings | None = None) -> None:
     errors: list[str] = []
     if target.DEBUG:
         errors.append("DEBUG must be false in production.")
-    if not target.SECRET_KEY or target.SECRET_KEY == DEV_DEFAULT_SECRET or len(target.SECRET_KEY) < 32:
+    secret = target.SECRET_KEY.strip()
+    if len(secret) < 32 or secret == DEV_DEFAULT_SECRET or secret.startswith("REPLACE_"):
         errors.append("SECRET_KEY must be a non-default secret of at least 32 characters in production.")
     if not target.cors_origins_list or "*" in target.cors_origins_list:
         errors.append("CORS_ORIGINS must specify explicit origins without '*' in production.")

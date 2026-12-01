@@ -23,11 +23,13 @@ from app.scripts.seed_campus_hub import seed_campus_hub
 from app.services.media import media_service
 
 DEMO_PASSWORD = "AfterClass@2026"
+DEMO_EMAIL_DOMAIN = "demo.afterclass.example"
+LEGACY_DEMO_EMAIL_DOMAIN = "srmist.edu.in"
 
 # 8 core detailed profiles + 26 additional diverse fictional SRM KTR profiles = 34 total
 CORE_STUDENTS = [
     {
-        "email": "aarav.cse@srmist.edu.in",
+        "email": "aarav.cse@demo.afterclass.example",
         "handle": "aarav.cse",
         "display_name": "Aarav Sharma",
         "pronouns": "he/him",
@@ -52,7 +54,7 @@ CORE_STUDENTS = [
         "photo_verified": True,
     },
     {
-        "email": "ananya.ece@srmist.edu.in",
+        "email": "ananya.ece@demo.afterclass.example",
         "handle": "ananya.ece",
         "display_name": "Ananya Iyer",
         "pronouns": "she/her",
@@ -77,7 +79,7 @@ CORE_STUDENTS = [
         "photo_verified": True,
     },
     {
-        "email": "meera.arch@srmist.edu.in",
+        "email": "meera.arch@demo.afterclass.example",
         "handle": "meera.arch",
         "display_name": "Meera Nair",
         "pronouns": "she/her",
@@ -101,7 +103,7 @@ CORE_STUDENTS = [
         "photo_verified": True,
     },
     {
-        "email": "rohan.ai@srmist.edu.in",
+        "email": "rohan.ai@demo.afterclass.example",
         "handle": "rohan.ai",
         "display_name": "Rohan Kulkarni",
         "pronouns": "he/him",
@@ -125,7 +127,7 @@ CORE_STUDENTS = [
         "photo_verified": False,
     },
     {
-        "email": "diya.mba@srmist.edu.in",
+        "email": "diya.mba@demo.afterclass.example",
         "handle": "diya.mba",
         "display_name": "Diya Menon",
         "pronouns": "she/her",
@@ -149,7 +151,7 @@ CORE_STUDENTS = [
         "photo_verified": True,
     },
     {
-        "email": "kabir.biotech@srmist.edu.in",
+        "email": "kabir.biotech@demo.afterclass.example",
         "handle": "kabir.biotech",
         "display_name": "Kabir Verma",
         "pronouns": "he/him",
@@ -173,7 +175,7 @@ CORE_STUDENTS = [
         "photo_verified": False,
     },
     {
-        "email": "tara.design@srmist.edu.in",
+        "email": "tara.design@demo.afterclass.example",
         "handle": "tara.design",
         "display_name": "Tara Krishnan",
         "pronouns": "she/her",
@@ -197,7 +199,7 @@ CORE_STUDENTS = [
         "photo_verified": True,
     },
     {
-        "email": "vikram.mech@srmist.edu.in",
+        "email": "vikram.mech@demo.afterclass.example",
         "handle": "vikram.mech",
         "display_name": "Vikramaditya Rao",
         "pronouns": "he/him",
@@ -269,10 +271,16 @@ DEMO_PROFILE_STORIES = (
 
 
 def demo_identities():
-    return {
+    identities = {
         **{student["email"]: f'demo_{student["avatar"][0]}_v2' for student in CORE_STUDENTS},
-        **{f'{row[0]}@srmist.edu.in': f'demo_{row[0].replace(".", "_")}_v2' for row in EXTRA_PROFILES},
+        **{f'{row[0]}@{DEMO_EMAIL_DOMAIN}': f'demo_{row[0].replace(".", "_")}_v2' for row in EXTRA_PROFILES},
     }
+    # Existing local demo databases keep their identities, interactions and media.
+    identities.update({
+        f"{email.split('@', 1)[0]}@{LEGACY_DEMO_EMAIL_DOMAIN}": avatar
+        for email, avatar in identities.items()
+    })
+    return identities
 def enrich_demo_profiles(db: Session) -> int:
     updated = 0
     for email, photo_id in demo_identities().items():
@@ -440,7 +448,7 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
             bg_hex, ac_hex, skin_hex, shirt_hex,
         ) = row
         user = User(
-            email=f"{handle}@srmist.edu.in",
+            email=f"{handle}@{DEMO_EMAIL_DOMAIN}",
             password_hash=pw_hash,
             campus_id=srm_ktr.id,
             is_verified=True,

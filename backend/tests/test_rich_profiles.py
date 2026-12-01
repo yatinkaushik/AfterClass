@@ -11,7 +11,7 @@ from test_phase3_security import isolated_client
 
 def login(client, handle):
     response = client.post("/api/v1/auth/login", json={
-        "email": f"{handle}@srmist.edu.in", "password": DEMO_PASSWORD,
+        "email": f"{handle}@demo.afterclass.example", "password": DEMO_PASSWORD,
     })
     assert response.status_code == 200
     client.cookies.clear()
@@ -66,12 +66,12 @@ def test_voice_access_rechecks_visibility_and_invalidates_old_urls(isolated_clie
     assert client.get(url, headers={**viewer, "Range": "bytes=7-3"}).status_code == 416
 
     with sessions.begin() as db:
-        student = db.scalar(select(User).where(User.email == "ananya.ece@srmist.edu.in"))
+        student = db.scalar(select(User).where(User.email == "ananya.ece@demo.afterclass.example"))
         campus = student.campus_id
         student.campus_id = db.scalar(select(Campus.id).where(Campus.slug == "iitm"))
     assert client.get(url, headers=viewer).status_code == 404
     with sessions.begin() as db:
-        student = db.scalar(select(User).where(User.email == "ananya.ece@srmist.edu.in"))
+        student = db.scalar(select(User).where(User.email == "ananya.ece@demo.afterclass.example"))
         student.campus_id = campus
 
     assert client.put("/api/v1/profile/me", headers=owner, json={"is_incognito": True}).is_success

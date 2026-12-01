@@ -84,6 +84,8 @@ def test_production_settings_validation_rejects_unsafe_defaults():
 
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         validate_production_settings(_valid_prod_settings(SECRET_KEY=DEV_DEFAULT_SECRET))
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        validate_production_settings(_valid_prod_settings(SECRET_KEY="REPLACE_WITH_AT_LEAST_64_HEX_CHARS_FROM_SECRETS_TOKEN_HEX_32"))
 
     with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
         validate_production_settings(_valid_prod_settings(CORS_ORIGINS="*"))
@@ -278,7 +280,7 @@ def test_moderator_campus_isolation_and_expanded_report_categories(isolated_clie
         db.close()
 
     # SRM student submits report with new category
-    srm_login = client.post("/api/v1/auth/login", json={"email": "ananya.ece@srmist.edu.in", "password": DEMO_PASSWORD}).json()
+    srm_login = client.post("/api/v1/auth/login", json={"email": "ananya.ece@demo.afterclass.example", "password": DEMO_PASSWORD}).json()
     srm_headers = {"Authorization": f"Bearer {srm_login['access_token']}"}
     target_id = client.get("/api/v1/discovery/feed", headers=srm_headers).json()[0]["user_id"]
     rep = client.post(

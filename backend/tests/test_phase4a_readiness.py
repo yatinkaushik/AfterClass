@@ -61,7 +61,7 @@ def isolated_env(tmp_path, monkeypatch):
 
 def test_csrf_and_proxy_header_spoofing_protection(tmp_path, monkeypatch, isolated_env):
     client, _, _ = isolated_env
-    login = client.post("/api/v1/auth/login", json={"email": "aarav.cse@srmist.edu.in", "password": DEMO_PASSWORD})
+    login = client.post("/api/v1/auth/login", json={"email": "aarav.cse@demo.afterclass.example", "password": DEMO_PASSWORD})
     assert login.status_code == 200
 
     # Cookie-only cross-origin state-changing requests without Bearer token must fail
@@ -119,7 +119,7 @@ def test_atomic_invite_redemption_and_concurrent_beta_cap(isolated_env, monkeypa
     assert register_one(12, "TWICE-CODE") == 403
 
     # Admin can generate and list beta invites
-    admin_tok = client.post("/api/v1/auth/login", json={"email": "aarav.cse@srmist.edu.in", "password": DEMO_PASSWORD}).json()["access_token"]
+    admin_tok = client.post("/api/v1/auth/login", json={"email": "aarav.cse@demo.afterclass.example", "password": DEMO_PASSWORD}).json()["access_token"]
     created = client.post("/api/v1/admin/beta-invites", headers={"Authorization": f"Bearer {admin_tok}"}, json={"max_uses": 3})
     assert created.status_code == 201
     assert created.json()["code"].startswith("AC-")

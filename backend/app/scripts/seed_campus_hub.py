@@ -12,9 +12,10 @@ def seed_campus_hub(db: Session, identities: dict[str, str]) -> int:
     if campus is None:
         return 0
     now = datetime.now(timezone.utc)
-    host = db.query(Profile).join(User).filter(User.campus_id == campus.id,
-                                               User.email == "aarav.cse@srmist.edu.in").first()
-    if not host or not any(photo["id"] == identities["aarav.cse@srmist.edu.in"] for photo in host.photos_json or []):
+    host_avatar = "demo_aarav_v2"
+    host_emails = [email for email, avatar_id in identities.items() if avatar_id == host_avatar]
+    hosts = db.query(Profile).join(User).filter(User.campus_id == campus.id, User.email.in_(host_emails)).all()
+    if not any(photo["id"] == host_avatar for host in hosts for photo in host.photos_json or []):
         return 0
     examples = (
         ("e8300000000000000000000000000001", "Fictional campus music evening", "concert", "published", 2),

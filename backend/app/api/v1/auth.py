@@ -22,7 +22,7 @@ from app.schemas import (
     TokenResponse,
     VerifyEmailRequest,
 )
-from app.scripts.seed import CORE_STUDENTS, DEMO_PASSWORD, EXTRA_PROFILES
+from app.scripts.seed import CORE_STUDENTS, DEMO_PASSWORD, LEGACY_DEMO_EMAIL_DOMAIN, demo_identities
 from app.security.deps import (
     account_generation, authenticate_access_token, bearer_scheme, get_current_user, session_digest,
     session_revoked, token_belongs_to_account,
@@ -41,9 +41,7 @@ DEMO_SIGN_INS = {
     for student in CORE_STUDENTS
     if student["handle"] in {"aarav.cse", "ananya.ece"}
 }
-DEMO_EMAILS = {student["email"] for student in CORE_STUDENTS} | {
-    f"{profile[0]}@srmist.edu.in" for profile in EXTRA_PROFILES
-}
+DEMO_EMAILS = frozenset(demo_identities())
 
 
 
@@ -391,6 +389,8 @@ def dev_demo_login(handle: str, request: Request, response: Response, db: Sessio
     email = DEMO_SIGN_INS.get(handle)
     if settings.APP_ENV != "development" or not email:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo sign-in is unavailable.")
+    if not db.query(User.id).filter(User.email == email).first():
+        email = f"{handle}@{LEGACY_DEMO_EMAIL_DOMAIN}"
     return login(LoginRequest(email=email, password=DEMO_PASSWORD), request, response, db)
 
 

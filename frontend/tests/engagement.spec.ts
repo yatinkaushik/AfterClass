@@ -6,7 +6,7 @@ const shots = "playwright-report/phase-2k";
 
 async function login(page: Page, handle: string) {
   const response = await page.request.post("/api/v1/auth/login", {
-    data: { email: handle + "@srmist.edu.in", password: "AfterClass@2026" },
+    data: { email: handle + "@demo.afterclass.example", password: "AfterClass@2026" },
   });
   expect(response.status()).toBe(200);
   await page.goto("/discover");

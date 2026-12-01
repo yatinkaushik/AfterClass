@@ -48,7 +48,7 @@ test("Blind Match queues independently, stays anonymous, and preserves chat afte
   try {
     const peer = await second.newPage();
     const login = await peer.request.post("/api/v1/auth/login", { data: {
-      email: "diya.mba@srmist.edu.in", password: "AfterClass@2026",
+      email: "diya.mba@demo.afterclass.example", password: "AfterClass@2026",
     } });
     expect(login.ok()).toBe(true);
     await peer.goto("/blind-match");

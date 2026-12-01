@@ -1,7 +1,7 @@
 """Clean production database initialization without fictional demo data.
 
 Usage:
-    python -m app.scripts.init_prod --campus-slug srm-ktr --admin-email admin@srmist.edu.in
+    python -m app.scripts.init_prod --campus-slug campus-demo --campus-name "Example University" --email-domain campus.example --admin-email operator@campus.example
 Password is read from AFTERCLASS_INIT_ADMIN_PASSWORD or prompted interactively.
 """
 

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "./fixtures/afterclass";
 
 async function login(page: Page, handle = "ananya.ece", path = "/discover") {
   const response = await page.request.post("/api/v1/auth/login", { data: {
-    email: handle + "@srmist.edu.in", password: "AfterClass@2026",
+    email: handle + "@demo.afterclass.example", password: "AfterClass@2026",
   } });
   expect(response.ok()).toBeTruthy();
   await page.goto(path);

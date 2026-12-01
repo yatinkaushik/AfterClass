@@ -69,7 +69,7 @@ test("independent accounts exchange messages, see unread counts and retry once a
   try {
     const received = await second.newPage();
     const login = await received.request.post("/api/v1/auth/login", { data: {
-      email: "meera.arch@srmist.edu.in", password: "AfterClass@2026",
+      email: "meera.arch@demo.afterclass.example", password: "AfterClass@2026",
     } });
     expect(login.ok()).toBe(true);
     await received.goto("/chat");

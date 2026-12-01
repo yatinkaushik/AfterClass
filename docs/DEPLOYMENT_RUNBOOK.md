@@ -34,7 +34,7 @@ docker compose -f deploy/docker-compose.prod.yml exec backend alembic upgrade he
 
 # 3. Initialize clean campus & initial administrator (no demo users)
 docker compose -f deploy/docker-compose.prod.yml exec backend \
-  python -m app.scripts.init_prod --campus-slug srm-ktr --admin-email admin@srmist.edu.in
+  python -m app.scripts.init_prod --campus-slug campus-demo --campus-name "Example University" --email-domain campus.example --admin-email operator@campus.example
 
 # 4. Verify health and database readiness
 curl -fsS https://your-domain/health

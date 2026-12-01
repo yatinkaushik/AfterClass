@@ -26,11 +26,15 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 &
 
 # Frontend
 cd ../frontend
-npm install
+npm ci
 npm run dev
 ```
 
 ## Future Production Upgrades
 1. **PostgreSQL**: Set `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/afterclass` in `.env` and run `alembic upgrade head`.
-2. **SMTP / SES**: Implement `EmailService` in `backend/app/services/email_outbox.py` and disable `DEBUG` so `/api/v1/auth/dev-outbox` is disabled.
-3. **Object Storage**: Implement `MediaStorageService` in `backend/app/services/media.py` for S3/R2.
+2. **Transactional email**: The production configuration uses the existing SMTP implementation. The development outbox is restricted to `APP_ENV=development`.
+3. **Object storage**: A future object-storage adapter must preserve the authorization checks on every media request.
+
+## Docker and Nginx
+
+`deploy/docker-compose.prod.yml` is a closed-beta template. It requires a populated, untracked environment file, TLS certificates and SMTP settings. For an isolated configuration check, point `docker compose` at a temporary copy with fictional environment values and run `docker compose -f deploy/docker-compose.prod.yml config --quiet`. Build the services without starting listeners with `docker compose -f deploy/docker-compose.prod.yml build`. The local PowerShell and shell walkthroughs above run without certificates or email credentials. [Deployment runbook](DEPLOYMENT_RUNBOOK.md)
