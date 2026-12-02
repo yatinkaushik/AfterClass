@@ -644,8 +644,10 @@ def seed_database(db: Session, *, include_demo: bool = True, include_game_exampl
     seed_campus_hub(db, demo_identities())
     if include_game_examples:
         from app.scripts.seed_games import seed_game_examples
+        from app.scripts.seed_double_dates import seed_double_date_examples
 
         seed_game_examples(db, archived_demo, now)
+        seed_double_date_examples(db, users_by_handle, now)
     db.commit()
 
 

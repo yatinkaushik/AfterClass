@@ -495,6 +495,7 @@ class ReportOut(BaseModel):
     voice_id: str | None = None
     chat_audio: bool = False
     chat_excerpt: str | None = None
+    pair_photo: bool = False
     id: int
     reporter_id: int
     reported_user_id: int
@@ -509,6 +510,7 @@ class ReportOut(BaseModel):
 
 class ReportResolveRequest(BaseModel):
     remove_voice: bool = False
+    remove_pair_photo: bool = False
     status: Literal["reviewed", "action_taken", "dismissed"]
     suspend_user: bool = False
     admin_notes: Optional[str] = Field(default=None, max_length=500)

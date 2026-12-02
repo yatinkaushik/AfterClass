@@ -24,6 +24,9 @@ from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections, export_campus_data
 from app.services.chat import export_chat, utcnow
 from app.services.games import end_games, export_games, game_participant, game_peers, revoke_game_notices
+from app.services.double_dates import (
+    account_exit, export_double_dates, hide_account, invalidate_pair_reviews, signals as double_date_signals,
+)
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
     DISCOVERY_MAX_AGE, DISCOVERY_MIN_AGE, ONBOARDING_STEP,
@@ -168,15 +171,18 @@ async def update_my_profile(
             **(profile.personality_json or {}), DISCOVERY_MIN_AGE: minimum, DISCOVERY_MAX_AGE: maximum,
         }
     game_partners = []
+    double_date_people = set()
     if payload.is_paused is True or payload.is_incognito is True:
         now = datetime.now(timezone.utc)
         game_partners = game_peers(db, current_user.id)
         close_connections(db, current_user.id, now=now)
         end_games(db, and_(Game.campus_request_id.is_not(None), game_participant(current_user.id)), now)
+        double_date_people = hide_account(db, current_user.id, now)
     affected = end_blind_activity(db, current_user.id) if leave_blind else []
     db.commit()
     await notify_blind_change(*affected)
     await ws_manager.revoke_game_views(game_partners)
+    await double_date_signals(double_date_people, revoke=True)
     return serialize_profile(current_user, profile)
 
 
@@ -261,7 +267,7 @@ def save_onboarding(
 
 
 @router.put("/discovery-preferences", response_model=ProfileOut)
-def update_discovery_preferences(payload: DiscoveryPreferences, user: User = Depends(get_current_verified_user),
+async def update_discovery_preferences(payload: DiscoveryPreferences, user: User = Depends(get_current_verified_user),
                                  db: Session = Depends(get_db)) -> ProfileOut:
     for entries in (payload.attributes, payload.matching):
         for entry in entries.values():
@@ -269,8 +275,11 @@ def update_discovery_preferences(payload: DiscoveryPreferences, user: User = Dep
                 safe_profile_text(value)
     _chat_write(db)
     profile = own_profile(db, user)
-    profile.discovery_json = payload.model_dump()
+    revised = payload.model_dump()
+    changed = invalidate_pair_reviews(db, user.id, utcnow()) if revised != profile.discovery_json else set()
+    profile.discovery_json = revised
     db.commit()
+    await double_date_signals(changed, revoke=True)
     return serialize_profile(user, profile)
 
 
@@ -493,6 +502,8 @@ async def delete_my_account(
     affected = end_blind_activity(db, user_id)
     game_partners = game_peers(db, user_id)
     revoke_game_notices(db, user_id)
+    double_date_people = account_exit(db, user_id, utcnow(), deleting=True)
+    db.flush()
     db.delete(current_user)
     db.commit()
     for photo_id in photo_ids:
@@ -500,6 +511,7 @@ async def delete_my_account(
     for image_id in evidence_ids:
         remove_photo(image_id, evidence=True)
     await ws_manager.close_invalid(user_id)
+    await double_date_signals(double_date_people - {user_id}, revoke=True)
     await ws_manager.revoke_game_views(game_partners)
     await notify_blind_change(*affected)
 
@@ -521,6 +533,7 @@ def export_my_data(
         "campus_hub": export_campus_data(db, current_user.id),
         "chat": export_chat(db, current_user),
         "games": export_games(db, current_user, utcnow()),
+        "double_dates": export_double_dates(db, current_user.id),
         "sent_poll_interactions": [
             {"target_user_id": swipe.to_user_id, "response": swipe.poll_context_json, "note": swipe.note}
             for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id, liked_item_type="poll")

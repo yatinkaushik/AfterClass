@@ -87,6 +87,7 @@ export function AdminPage() {
     status: "reviewed" | "action_taken" | "dismissed",
     suspendUser: boolean,
     removeVoice = false,
+    removePairPhoto = false,
   ) => {
     try {
       await apiFetch(`/api/v1/admin/reports/${reportId}/resolve`, {
@@ -95,6 +96,7 @@ export function AdminPage() {
           status,
           suspend_user: suspendUser,
           remove_voice: removeVoice,
+          remove_pair_photo: removePairPhoto,
           admin_notes: suspendUser ? "Suspended by campus moderation." : "Reviewed by admin.",
         }),
       });
@@ -208,12 +210,16 @@ export function AdminPage() {
                   {r.voice_id && r.status === "pending" && <VoicePlayback url={`/uploads/voice-review/${r.id}`} title="Reported recording" />}
                   {r.chat_excerpt && <blockquote className="chat-quote">{r.chat_excerpt}</blockquote>}
                   {r.chat_audio && r.status === "pending" && <VoicePlayback url={`/uploads/chat-report/${r.id}`} title="Reported message recording" chat />}
+                  {r.pair_photo && r.status === "pending" && <img className="mt-2 max-h-44 rounded-xl object-contain"
+                    src={`/uploads/double-dates/reported-photo/${r.id}`} alt="Reported group photograph" loading="lazy" />}
                 </div>
 
                 {r.status === "pending" && (
                   <div className="flex flex-wrap gap-2">
                     {(r.voice_id || r.chat_audio) && <button type="button" className="interaction-button"
                       onClick={() => void resolveReport(r.id, "action_taken", false, true)}>Remove reported recording</button>}
+                    {r.pair_photo && <button type="button" className="interaction-button"
+                      onClick={() => void resolveReport(r.id, "action_taken", false, false, true)}>Remove reported group photo</button>}
                     <button
                       onClick={() => resolveReport(r.id, "dismissed", false)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[var(--ac-border)] px-3 py-1.5 text-xs text-[var(--ac-text)] hover:bg-white/5"

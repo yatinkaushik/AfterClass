@@ -19,6 +19,7 @@ from app.security.rate_limit import check_rate_limit
 from app.services.notifications import add_notification, push_notification
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
+from app.services.double_dates import block_pair, signals as double_date_signals
 
 router = APIRouter(prefix="/blind-match", tags=["blind-match"])
 
@@ -322,12 +323,14 @@ async def block_partner(session_id: int, current_user: User = Depends(get_curren
     s = _require_session(db, current_user, session_id)
     other_id = _partner(s, current_user.id)
     db.add(Block(blocker_id=current_user.id, blocked_id=other_id, anonymous=True))
+    double_date_people = block_pair(db, current_user.id, other_id, datetime.now(timezone.utc))
     match = _pair_match(db, current_user.id, other_id)
     if match:
         match.is_active = False
     s.status = "left"
     db.commit()
     await notify_blind_change(other_id)
+    await double_date_signals(double_date_people, revoke=True)
     if match:
         await ws_manager.send_to_user(other_id, "conversations_changed", {})
 

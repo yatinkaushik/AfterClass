@@ -13,6 +13,7 @@ from app.matching.preferences import normalize, public_attributes
 from app.models import Block, Match, Message, Notification, Profile, Swipe, User
 from app.models.campus_hub import CampusEvent, EventInterest
 from app.models.chat import ChatPreferences, ChatReportEvidence, ChatVoice, ConversationSettings, HiddenMessage, MessageReaction
+from app.models.double_dates import GroupVoice
 from app.schemas.schemas import MessageOut, MessageQuote
 from app.services.campus_engagement import campus_timezone, daily_window, shared_answer
 from app.services.campus_hub import agrees, pair_allowed, visible as campus_visible
@@ -22,6 +23,16 @@ from app.utils.profile_helpers import calculate_age
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def stored_voice_bytes(db: Session, user_id: int, now: datetime) -> int:
+    romantic = db.query(func.sum(ChatVoice.byte_count)).filter(
+        ChatVoice.sender_id == user_id, ChatVoice.expires_at > now,
+    ).scalar() or 0
+    groups = db.query(func.sum(GroupVoice.byte_count)).filter(
+        GroupVoice.uploader_id == user_id, GroupVoice.expires_at > now,
+    ).scalar() or 0
+    return romantic + groups
 
 
 def aware(value: datetime) -> datetime:

@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     GAME_INVITE_HOURS: int = Field(default=72, ge=1, le=168)
     GAME_ACTIVE_DAYS: int = Field(default=14, ge=1, le=30)
     GAME_HISTORY_DAYS: int = Field(default=90, ge=1, le=365)
+    DOUBLE_DATE_INVITE_HOURS: int = Field(default=48, ge=1, le=168)
+    DOUBLE_DATE_INVITES_PER_HOUR: int = Field(default=4, ge=1, le=12)
+    DOUBLE_DATE_CONFIRM_HOURS: int = Field(default=72, ge=1, le=168)
+    DOUBLE_DATE_MAX_GROUPS: int = Field(default=5, ge=1, le=12)
+    DOUBLE_DATE_RETENTION_DAYS: int = Field(default=90, ge=1, le=365)
+    DOUBLE_DATE_PHOTO_QUOTA_BYTES: int = Field(default=8_000_000, ge=750_000, le=32_000_000)
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")
 
     # Email delivery

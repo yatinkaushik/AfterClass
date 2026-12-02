@@ -15,6 +15,7 @@ AfterClass is a campus-exclusive dating, discovery and social connection platfor
 | Discovery | Most Compatible, Standouts, Same Frequency, Common Ground, New Faces and Second Chance alongside For You. Matching preferences support disclosure controls and dealbreakers. Music compatibility uses shared preferences, and Weekly Pick offers a separate recommendation. |
 | Matches and conversations | Incoming and outgoing likes, mutual matching, Secret Crush, Blind Match, private Opening Moves and Match Notes, voice messages, reactions, contextual replies, editing, withdrawal, message search, and opt-in reminders |
 | Conversation games | Vibe Check, Two Truths and a Lie, Build a Date, Rapid Fire, Would You Rather, and Guess My Favourite, with private answers, mutual reveal and replay |
+| Double Dates | Private friend codes, jointly approved pair profiles, pair discovery, four-person consent, protected group chat, Group Vibe Check, and jointly approved date plans |
 | Campus life | Hangouts, Free After Class, moderated Campus Events, opt-in event partner discovery, Study Buddy, Daily Question, and campus date ideas |
 | Safety and access | Blocking, reporting, pause and incognito modes, data export and deletion, a campus moderation dashboard, and an installable PWA with an offline fallback |
 
@@ -75,7 +76,7 @@ Pop-Location
 
 The test script runs Pytest, Vitest, TypeScript checks and the Vite production build. Browser workers get separate SQLite databases, upload directories and local outboxes. [Test report](docs/TEST_REPORT.md)
 
-Phase 2M.5 verification passed 80 backend tests, 2 Vitest tests, and all 63 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Interactive Dating Games verification](docs/PHASE_2M_PROGRESS.md#2m5-verification)
+Phase 2M.6 verification passed 93 backend tests, 2 Vitest tests, and all 67 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Double Dates verification](docs/PHASE_2M_PROGRESS.md#2m6-verification)
 
 ## Security and privacy
 
@@ -92,7 +93,7 @@ AfterClass is under active development. The application has never been publicly 
 
 | Track | Planned work |
 | --- | --- |
-| Community | Double Dates and Campus Moments |
+| Community | Campus Moments |
 | Experiences | Music and Date Experiences |
 | Release | Product Polishing, Final Production Verification, Cloud Staging, and Invite-only Beta |
 

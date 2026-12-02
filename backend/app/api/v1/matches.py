@@ -22,7 +22,7 @@ from app.security.deps import authenticate_access_token, get_current_verified_us
 from app.security.rate_limit import check_rate_limit
 from app.services.chat import (
     aware, can_edit, can_withdraw, chat_enabled, chat_starters, eligible_matches, is_hidden, message_outputs, message_preview,
-    private_intro, schedule_reminder, send_digest, settings_output, utcnow, visible_message,
+    private_intro, schedule_reminder, send_digest, settings_output, stored_voice_bytes, utcnow, visible_message,
 )
 from app.services.chat import chat_write as _chat_write
 from app.services.chat import get_user_match as _get_user_match
@@ -422,7 +422,7 @@ async def send_voice(
     _reply_target(db, match, current_user, reply_to_id)
     now = utcnow()
     db.query(ChatVoice).filter(ChatVoice.sender_id == viewer_id, ChatVoice.expires_at <= now).delete()
-    total = db.query(func.sum(ChatVoice.byte_count)).filter_by(sender_id=viewer_id).scalar() or 0
+    total = stored_voice_bytes(db, viewer_id, now)
     if total + len(audio) > settings.CHAT_VOICE_TOTAL_BYTES:
         raise HTTPException(413, "Your stored voice messages have reached their limit.")
     check_rate_limit(db, f"chat-voice:{viewer_id}", max_requests=settings.CHAT_VOICE_UPLOADS_PER_HOUR,

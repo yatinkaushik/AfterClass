@@ -7,7 +7,7 @@ import "@/styles/engagement.css";
 
 const path = "/api/v1/notifications";
 const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity",
-  conversation_reminder: "Conversation reminders", game: "Conversation games" };
+  conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates" };
 type Category = keyof typeof labels;
 export function NotificationList({ rows, onNavigate, compact = false }: {
   rows: NotificationItem[]; onNavigate?: () => void; compact?: boolean;
@@ -38,7 +38,8 @@ export function NotificationList({ rows, onNavigate, compact = false }: {
     {dismiss.error && <p className="campus-error" role="alert">{dismiss.error.message}</p>}
     {!filtered.length && <p className="campus-muted">{view === "all" ? "No notifications yet." : "You’re caught up."}</p>}
     <ul className="engagement-notices">{filtered.map((row) => {
-      const href = row.link && /^\/(?:chat\/\d+|likes|activities|secret-crush|campus\?view=requests)$/.test(row.link) ? row.link : undefined;
+      const href = row.link && /^\/(?:chat\/\d+|likes|activities|secret-crush|campus\?view=requests|double-dates(?:\?tab=groups&room=[a-f0-9]{32})?)$/.test(row.link)
+        ? row.link : undefined;
       return <li key={row.id} className={row.is_read ? "" : "engagement-unread"}>
         <div><small>{labels[row.type as Category] ?? "AfterClass"} · {row.is_read ? "Read" : "Unread"}</small>
           <p><strong>{row.title}</strong></p><p>{row.body}</p>

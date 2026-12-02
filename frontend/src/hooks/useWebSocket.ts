@@ -38,14 +38,14 @@ export function useRealtimeSocket() {
         if (stopped) return;
         attempt = 0;
         if (connectedBefore) {
-          for (const key of ["messages", "message-search", "chat-context", "games"]) {
+          for (const key of ["messages", "message-search", "chat-context", "games", "double-dates"]) {
             void queryClient.resetQueries({ queryKey: [key] });
           }
         }
         connectedBefore = true;
         setConnection("connected");
         invalidate("matches", "messages", "match-summary", "message-search", "chat-context",
-          "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub");
+          "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub", "double-dates");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
           if (Date.now() - lastPong > 45_000) current.close();
@@ -74,6 +74,11 @@ export function useRealtimeSocket() {
             }
             case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes", "games"); break;
             case "games_changed": invalidate("games"); break;
+            case "double_dates_changed": invalidate("double-dates"); break;
+            case "double_dates_access_changed":
+              void queryClient.resetQueries({ queryKey: ["double-dates"] });
+              invalidate("notifications");
+              break;
             case "game_access_changed":
               void queryClient.resetQueries({ queryKey: ["games"] });
               invalidate("campus-hub", "notifications");

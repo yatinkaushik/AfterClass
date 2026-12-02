@@ -99,6 +99,28 @@ flowchart TD
 
 Most Compatible keeps a daily campus-local choice. Weekly Pick uses an independent schedule. Explanations use disclosed traits. Study Buddy and event partner discovery use separate opt-in rules.
 
+## Double Dates
+
+```mermaid
+flowchart TD
+    Code["One-time friend code and separate acceptance"]
+    Pair["Two-person pair with one seat per user"]
+    Revision["Both friends approve the shared profile revision"]
+    Browse["Bounded campus feed checks all four accounts and cross-pair preferences"]
+    Interest["Each pair completes two approvals"]
+    Review["Reciprocal interest pins the two profile revisions and four participants"]
+    Group["Fourth confirmation opens the private group in the same transaction"]
+    Content["Group chat, Vibe Check and date plans"]
+    Close["Neutral closure and revocation"]
+    Code --> Pair --> Revision --> Browse --> Interest --> Review --> Group --> Content
+    Review -->|"Decline, expiry or invalidation"| Close
+    Group -->|"Leave, block or loss of access"| Close
+```
+
+The SQLite write reservation and unique pair seats serialize invite acceptance. Pair approvals and interest decisions are separate from group confirmations. A unique active group key covers the canonical pair combination. Group membership has exactly four fixed seats, created together for review. Active group messages, media and activities use this roster and their own tables. Romantic and Campus Hub messaging retain separate scopes.
+
+Group Vibe Check stores independent submissions against a question snapshot. The fourth submission and reveal share a transaction. The planner stores personal choices separately from shared plan revisions and their approvals. The API returns the viewer’s own pending decisions. Real-time updates send content-free invalidation hints to existing session-checked sockets. Participants fetch the state they can see over authenticated HTTP.
+
 ## Protected media
 
 ```mermaid

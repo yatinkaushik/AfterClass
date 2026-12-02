@@ -1,6 +1,6 @@
 # AfterClass Test Report
 
-The current test counts and verification details are in the [Phase 2M.5 verification report](PHASE_2M_PROGRESS.md#2m5-verification). The records below document earlier checkpoints.
+The current test counts and verification details are in the [Phase 2M.6 verification report](PHASE_2M_PROGRESS.md#2m6-verification). The records below document earlier checkpoints.
 
 ## 1. Backend Automated Tests (`pytest`)
 Command: `backend\.venv\Scripts\pytest.exe -v`  

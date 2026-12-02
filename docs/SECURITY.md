@@ -26,6 +26,18 @@ Production startup rejects the built-in development signing key, blank keys and 
 
 Keep populated environment files, protected media, databases, logs and backups outside Git. Pytest and Playwright create separate database and media directories. The read-only storage audit in the [Phase 2M handover](PHASE_2M_PROGRESS.md#upload-storage-audit) can inspect local uploads without moving or deleting files.
 
+## Double Dates
+
+Only active adult campus accounts with visible profiles can pair, discover or join groups. One-time friend codes use 32 cryptographically random bytes and are stored as SHA-256 digests. Claiming requires a verified session, scopes the invitation to that recipient and discloses no profile details. Acceptance consumes the code. Unqualified, expired, wrong-campus, withdrawn and reused codes receive the same unavailable response. Code lookups charge quota even when the lookup fails.
+
+Pair discovery applies same-campus, block, report, account and visibility checks across all four people. All cross-pair comparisons respect the existing strict preferences. Pair profile review and pending group confirmation bind to exact revision numbers. The server derives the actor from the session. A group stays pending until four distinct users confirm. An approved profile and a confirmed group are separate decisions.
+
+Room access checks both pairs, all four immutable seats, current account and campus eligibility, and every blocking relationship. Group message and reply queries also require the same group and respect each viewer’s hides. Search and quoted previews filter removed content. Media routes apply these checks to full, HEAD and range requests. Voice messages share the existing WAV format, duration, rate and storage limits. Group photos use canonical WebP and protect both uploaded group photos and member thumbnails. Moderators use the existing scoped queue and pending evidence endpoints.
+
+Group WebSocket and notification events carry no private selections, names, content or reasons for closure. The browser clears affected data on revocation and loads authorized state again on reconnect. Vibe Check seals choices until the fourth submission. The planner exposes aggregate suggestions and each participant’s own preferences and approval. Firm conflicts prevent agreement. A changed suggestion removes all prior approvals.
+
+Leaving a group or dissolving a pair removes the corresponding group’s ordinary content for everyone. Blocking and loss of account eligibility use the same neutral closure. A pair-only discovery pause invalidates pending proposals and leaves confirmed groups accessible. An individual profile pause or Incognito closes affected groups. Groups never continue with three participants. Existing downloads or screenshots remain outside server control. [Double Dates retention](DATA_RETENTION.md#double-dates)
+
 ## Campus Hub
 
 Campus listings require an active, verified adult account with a completed profile. Cross-campus users, blocked or reported peers, suspended accounts and profiles in Pause or Incognito are excluded. Dating invitations apply mutual romantic preferences. Study Buddy requires independent visibility from both students and uses a separate invitation and conversation store. An activity invitation cannot create a romantic match.

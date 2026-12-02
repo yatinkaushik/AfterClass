@@ -7,7 +7,8 @@
 - **2M.3 Campus Availability and Events** — Free After Class, campus events and partners, Study Buddy, and scoped activity conversations.
 - **2M.4 Enhanced Conversations** — private conversation introductions, voice messages, message interactions, search, and reminders.
 - **2M.5 Interactive Dating Games** — six asynchronous games, conversation invitations, private progress, mutual reveal and replay.
-- **Next task** — Double Dates. Cloud deployment remains postponed.
+- **2M.6 Double Dates** — friend pairing, shared profiles, four-person consent, group chat, icebreakers and date planning.
+- **Next task** — Campus Moments. Cloud deployment remains postponed.
 
 Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
 
@@ -160,3 +161,27 @@ Fresh development seeds include eight game examples between two existing fiction
 - Chromium verification covered light and dark at 360×800, 390×844, 430×932, 768×1024 and 1440×900. Fourteen screenshots stay in the ignored `frontend/playwright-report/phase-2m5/` directory. Physical-device testing remains outstanding.
 - Fresh and legacy-database upgrades passed integrity and foreign-key checks. The normal SQLite upgrade preserved 195 rows across all 35 existing tables and all 16,526 upload hashes, including the historical test files. The restarted loopback frontend and database passed readiness, and guest game requests returned 401 with private no-store caching.
 - npm audit and pip-audit reported no known vulnerabilities. Docker Compose configuration passed with example settings. Container runtime tests remain outstanding because the Docker engine was unavailable.
+
+## 2M.6 Double Dates
+
+Double Dates opens from Discovery. Friends pair using a 256-bit one-use code shared directly. A signed-in, eligible campus peer claims the code and reviews the invitation before accepting. A shared profile goes live when both friends approve the same revision. Either can pause discovery or dissolve the pair. A draft can be reviewed while the previous approved version remains visible. Publishing changes invalidates outstanding pair interest and pending group confirmations.
+
+Pair discovery loads bounded campus pages and checks all four accounts and all cross-pair preferences before presenting a card. It ranks eligible cards within a page using disclosed interests and activity overlap. Saves and passes belong to the person who chose them. One friend can propose interest, and both friends must approve before the other pair sees it. Reciprocal completed interest creates a proposal with four independent confirmations. A decline closes the proposal quietly. The chat opens atomically after the fourth current confirmation.
+
+Confirmed groups have a private text and voice conversation with search, replies, reactions, time-limited edits and withdrawal, private hides, unread indicators, mute, archive, reporting and departure. Group typing signals and individual read receipts are omitted. Existing two-person conversations keep their own permissions and behavior. The group uses the existing recording controls, WAV validation, range playback, upload quota and moderation queue. Optional pair photographs are re-encoded with metadata removed. Both types of media recheck access on every request.
+
+The group hub includes 32 original conversation starters and optional suggestions based on disclosed shared interests. A five-question Group Vibe Check reveals once all four people answer or skip. Group planning collects six private categories, presents options that honor firm preferences, and supports a participant-entered public venue name. Every revision needs four new approvals. Agreed plans can be saved, shared in chat or cancelled. An agreed plan records the group’s choice of activity. Participants arrange any meeting themselves.
+
+Blocking, departure, pair dissolution, suspension or account deletion can revoke the whole group. The normal closure removes ordinary group content and retains separately scoped moderation evidence. A pair-only pause stops discovery and pending decisions while leaving already confirmed groups available. Pausing an individual profile or entering Incognito closes its groups and pauses its pair. Notifications are generic. WebSocket updates contain no profiles, messages, answers or votes. [Double Dates architecture](ARCHITECTURE.md#double-dates) · [Security](SECURITY.md#double-dates) · [Retention](DATA_RETENTION.md#double-dates)
+
+Migration `c3674c5fae11` adds 23 tables and keeps the existing user, match, chat, game and activity schemas. Fresh development fixtures use only existing fictional accounts and approved procedural avatars. The fixtures include a claimed invitation, published profiles, an interest awaiting approval, proposed and confirmed groups, messages, a Vibe Check and saved and proposed plans. The normal local database is upgraded without seeding those examples.
+
+The Phase 2M.5 two-player game engine remains scoped to two participants. Group Vibe Check uses its own four-person state and reveal rules. A broader multiplayer conversion is deferred.
+
+### 2M.6 verification
+
+- Pytest passed 93 tests, including existing two-person conversations and production security regressions. New tests exercise one-use friend codes, concurrency, pinned profile and consent revisions, four-person eligibility, group media, withdrawal and search privacy, WebSocket payloads, sealed Vibe Check choices, plan conflicts, blocking and departure, account deletion and retention.
+- Both Vitest tests, TypeScript, and the production build passed. The isolated Chromium runs covered both themes at 360×800, 390×844, 430×932, 768×1024 and 1440×900. The 24 local screenshots in `frontend/playwright-report/phase-2m6/` include pair discovery, four-person review, group chat, Vibe Check and the planner. Physical devices and microphones remain untested.
+- All 67 Playwright tests passed with one worker and with two workers. One intermediate parallel run timed out in the existing 360×800 Rich Profile test. The full two-worker rerun passed.
+- Fresh and copied-database upgrades passed integrity and foreign-key checks. The normal upgrade preserved 195 rows across all 41 existing tables and all 16,526 upload hashes. The restarted local frontend and database passed readiness. Guest Double Dates API and group voice requests returned 401 with private no-store caching.
+- npm audit and pip-audit reported no known vulnerabilities. The Docker Compose template passed configuration validation with example settings. The Docker engine was unavailable for container runtime tests.

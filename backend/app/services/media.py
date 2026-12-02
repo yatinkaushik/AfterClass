@@ -17,6 +17,32 @@ MAX_IMAGE_PIXELS = 22_000_000
 IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 
+def decode_photo(raw_bytes: bytes) -> Image.Image:
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image exceeds 8 MB limit",
+        )
+    try:
+        with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
+            width, height = source.size
+            if max(width, height) > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
+                raise ValueError("Image dimensions exceed the limit")
+            if getattr(source, "is_animated", False):
+                raise ValueError("Animated images are unsupported")
+            source.verify()
+        with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
+            img = ImageOps.exif_transpose(source).convert("RGB")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, OverflowError,
+            IndexError, TypeError, struct.error):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a valid still JPEG, PNG, or WebP image up to 6000 pixels per side and 22 megapixels.",
+        )
+
+    return img
+
+
 class MediaStorageService(ABC):
     """Abstract media storage interface (local filesystem now, S3/R2 later)."""
 
@@ -37,27 +63,7 @@ class LocalImageService(MediaStorageService):
         self.upload_dir.mkdir(parents=True, exist_ok=True)
 
     def save_profile_photo(self, user_id: int, raw_bytes: bytes, *, evidence: bool = False) -> dict[str, Any]:
-        if len(raw_bytes) > MAX_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Image exceeds 8 MB limit",
-            )
-        try:
-            with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
-                width, height = source.size
-                if max(width, height) > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
-                    raise ValueError("Image dimensions exceed the limit")
-                if getattr(source, "is_animated", False):
-                    raise ValueError("Animated images are unsupported")
-                source.verify()
-            with Image.open(io.BytesIO(raw_bytes), formats=list(IMAGE_FORMATS)) as source:
-                img = ImageOps.exif_transpose(source).convert("RGB")
-        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, OverflowError,
-                IndexError, TypeError, struct.error):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Choose a valid still JPEG, PNG, or WebP image up to 6000 pixels per side and 22 megapixels.",
-            )
+        img = decode_photo(raw_bytes)
 
         photo_id = uuid4().hex
         full_name = f"{photo_id}.webp"

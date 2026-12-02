@@ -15,6 +15,7 @@ from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections
 from app.services.games import end_games, game_participant
+from app.services.double_dates import block_pair, signals as double_date_signals
 from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -45,6 +46,7 @@ async def block_user(
     now = datetime.now(timezone.utc)
     close_connections(db, current_user.id, peer_id=target.id, now=now)
     end_games(db, and_(game_participant(current_user.id), game_participant(target.id)), now)
+    double_date_people = block_pair(db, current_user.id, target.id, now)
     u1, u2 = sorted([current_user.id, target_user_id])
     match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
     if match:
@@ -68,6 +70,7 @@ async def block_user(
     else:
         await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
     await ws_manager.revoke_game_views((current_user.id, target_user_id))
+    await double_date_signals(double_date_people | {current_user.id, target_user_id}, revoke=True)
     return {"ok": True, "blocked_user_id": target_user_id}
 
 

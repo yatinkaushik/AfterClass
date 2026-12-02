@@ -260,6 +260,7 @@ export function DiscoverPage() {
               <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
             </div>
           </details>
+          <Link className="interaction-button" to="/double-dates">Double Dates</Link>
         </div>
       </div>
 

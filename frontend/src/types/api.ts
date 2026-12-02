@@ -257,6 +257,7 @@ export interface ReportItem {
   voice_id?: string | null;
     chat_audio?: boolean;
     chat_excerpt?: string | null;
+    pair_photo?: boolean;
   id: number;
   reporter_id: number;
   reported_user_id: number;

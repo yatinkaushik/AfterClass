@@ -6,6 +6,7 @@
 - **Account & Verification Data:** Institutional email address, hashed password (Argon2id), self-declared birth date (18+ gate), and campus affiliation.
 - **Profile & Preferences:** Display name, handle, pronouns, department, graduation year, bio, prompts, interests, music taste, and uploaded photographs (with EXIF/GPS metadata stripped).
 - **Interactions:** Likes, passes, Super Notes, Secret Crush handles (private unless mutual), Blind Match anonymous sessions, match messages, Hangout participation, and safety reports.
+- **Double Dates:** Friend invitation status, shared pair profiles, individual approval decisions, group messages, game choices, and date preferences. Invitation codes are kept as digests. Pair profiles and group activity are visible only within their authorized campus scopes.
 
 ## 2. How Data Is Used
 - Strictly to operate campus-exclusive discovery, matching, messaging, safety moderation, and abuse prevention.
@@ -15,6 +16,7 @@
 - Students control Incognito mode, Discovery pause, department/graduation-year visibility, same-department/year exclusions, read receipts, and notification preferences.
 - Profile photos are served only to authorized, verified, non-blocked peers at the same campus (`Cache-Control: private, no-store`).
 - Manual pose-verification selfies are visible only to the owner and campus moderators during review and are deleted upon approval or rejection.
+- Double Date profile revisions require both friends’ approval. A group opens only after everyone confirms. Pending votes and game choices are private. Departure, blocking or loss of eligibility can close the whole group. Group voice recordings and photos use the same authenticated media boundary as other private media.
 
 ## 4. Export, Deletion & Retention
 - Students can export their account/profile JSON or delete their account at any time from **Profile -> Privacy & safety**.
