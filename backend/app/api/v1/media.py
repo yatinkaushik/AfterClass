@@ -9,8 +9,10 @@ from app.api.v1.auth import MEDIA_COOKIE, MEDIA_PATH
 from app.api.v1.discovery import _available_profile, _positive_swipe
 from app.core.database import get_db
 from app.models import PhotoVerificationRequest, Profile, Report, User
+from app.models.chat import ChatReportEvidence, ChatVoice
 from app.models.models import ProfileVoice
 from app.security.deps import authenticate_access_token, bearer_scheme
+from app.services.chat import get_user_match, utcnow, visible_message
 from app.services.media import media_service
 from app.utils.profile_helpers import calculate_age, get_blocked_user_ids
 
@@ -74,6 +76,10 @@ def review_reference(request_id: int, request: Request, credentials=Depends(bear
 
 def _voice_file(db: Session, voice_id: str, request: Request) -> Response:
     audio = db.scalar(select(ProfileVoice.audio).where(ProfileVoice.id == voice_id))
+    return _wav_response(audio, request)
+
+
+def _wav_response(audio: bytes | None, request: Request) -> Response:
     if audio is None:
         return Response(status_code=404, headers=HEADERS)
 
@@ -96,6 +102,37 @@ def _voice_file(db: Session, voice_id: str, request: Request) -> Response:
         headers.update({"Content-Range": f"bytes {start}-{stop - 1}/{length}", "Content-Length": str(stop - start)})
         return Response(audio[start:stop], status_code=206, media_type="audio/wav", headers=headers)
     return Response(audio, media_type="audio/wav", headers=headers)
+
+
+@router.api_route(MEDIA_PATH + "/chat-voice/{match_id:int}/{message_id:int}", methods=["GET", "HEAD"], include_in_schema=False)
+def protected_chat_voice(match_id: int, message_id: int, request: Request, credentials=Depends(bearer_scheme),
+                         db: Session = Depends(get_db)) -> Response:
+    try:
+        viewer = _media_viewer(request, credentials, db)
+        get_user_match(db, match_id, viewer.id)
+        message = visible_message(db, match_id, message_id, viewer.id)
+        audio = db.scalar(select(ChatVoice.audio).where(
+            ChatVoice.message_id == message.id, ChatVoice.expires_at > utcnow(),
+        )) if message.message_type == "voice" and not message.withdrawn_at else None
+        return _wav_response(audio, request)
+    except HTTPException as error:
+        return Response(status_code=error.status_code, headers=HEADERS)
+
+
+@router.api_route(MEDIA_PATH + "/chat-report/{report_id:int}", methods=["GET", "HEAD"], include_in_schema=False)
+def protected_chat_report(report_id: int, request: Request, credentials=Depends(bearer_scheme),
+                          db: Session = Depends(get_db)) -> Response:
+    try:
+        viewer = _media_viewer(request, credentials, db)
+    except HTTPException as error:
+        return Response(status_code=error.status_code, headers=HEADERS)
+    audio = None
+    if viewer.is_admin and 0 < report_id < 2**63:
+        audio = db.scalar(select(ChatReportEvidence.audio).join(Report, Report.id == ChatReportEvidence.report_id)
+                          .join(User, User.id == Report.reported_user_id)
+                          .where(Report.id == report_id, Report.status == "pending", User.campus_id == viewer.campus_id,
+                                 ChatReportEvidence.expires_at > utcnow()))
+    return _wav_response(audio, request)
 
 
 @router.api_route(MEDIA_PATH + "/voice/{voice_id}", methods=["GET", "HEAD"], include_in_schema=False)

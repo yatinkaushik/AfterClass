@@ -287,9 +287,17 @@ class ActivityParticipant(Base):
 
 class Message(Base):
     __tablename__ = "messages"
-    __table_args__ = (Index("uq_message_client_id", "match_id", "sender_id", "client_id", unique=True),)
+    __table_args__ = (
+        Index("uq_message_client_id", "match_id", "sender_id", "client_id", unique=True),
+        Index("ix_messages_match_page", "match_id", "id"),
+    )
 
     client_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    send_digest: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reply_to_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    opening_question: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    edited_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    withdrawn_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     receipt_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -303,6 +311,8 @@ class Message(Base):
 
 class Notification(Base):
     __tablename__ = "notifications"
+
+    chat_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -332,6 +342,7 @@ class Report(Base):
     __table_args__ = (Index("ix_reports_reporter_target", "reporter_id", "reported_user_id"),)
 
     voice_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    chat_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)

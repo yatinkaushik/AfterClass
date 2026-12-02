@@ -45,6 +45,7 @@ async def block_user(
     match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
     if match:
         match.is_active = False
+    match_id = match.id if match else None
 
     ended = db.query(BlindMatchSession).filter(
         BlindMatchSession.status == "active",
@@ -57,7 +58,11 @@ async def block_user(
     if ended:
         await ws_manager.send_to_user(target_user_id, "blind_match_changed", {})
         await ws_manager.send_to_user(current_user.id, "blind_match_changed", {})
-    await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
+    if match_id:
+        for user_id in (target_user_id, current_user.id):
+            await ws_manager.send_to_user(user_id, "conversation_closed", {"match_id": match_id})
+    else:
+        await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
     return {"ok": True, "blocked_user_id": target_user_id}
 
 

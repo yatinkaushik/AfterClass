@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type RefObject } from "react";
+import { useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Send } from "lucide-react";
 
 export function messageDate(value: string) {
@@ -14,17 +14,21 @@ export function ChatAvatar({ name, photo }: { name: string; photo?: string }) {
   </span>;
 }
 
-export function MessageBubble({ content, time, mine, status, retry }: {
-  content: string;
+export function MessageBubble({ content, time, mine, status, retry, children, actions }: {
+  content?: string;
   time?: string;
   mine: boolean;
   status?: string;
   retry?: () => void;
+  children?: ReactNode;
+  actions?: ReactNode;
 }) {
   return <li className={`chat-message ${mine ? "mine" : ""}`}>
     <div>
-      <p>{content}</p>
+      {content && <p>{content}</p>}
+      {children}
       <footer>
+        {actions}
         {time && <time dateTime={messageDate(time).toISOString()}>
           {messageDate(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
         </time>}

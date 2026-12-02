@@ -8,11 +8,12 @@ interface SafetyModalProps {
   targetName: string;
   voiceId?: string;
   reportPath?: string;
+  reportTitle?: string;
   onClose: () => void;
   onActionComplete?: (action: "block" | "report") => void;
 }
 
-export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, onClose, onActionComplete }: SafetyModalProps) {
+export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, reportTitle, onClose, onActionComplete }: SafetyModalProps) {
   const pushToast = useAuthStore((state) => state.pushToast);
   const [category, setCategory] = useState(voiceId ? "inappropriate_content" : "harassment");
   const [details, setDetails] = useState("");
@@ -43,7 +44,7 @@ export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, onC
     }
   }
 
-  return <InteractionDialog title={confirmBlock ? `Block ${targetName}?` : voiceId ? "Report voice prompt" : "Safety & Moderation"}
+  return <InteractionDialog title={confirmBlock ? `Block ${targetName}?` : reportTitle ?? (voiceId ? "Report voice prompt" : "Safety & Moderation")}
     onClose={onClose} closeable={!submitting}>
     {confirmBlock ? <>
       <p>Blocking closes your conversation and prevents future contact through Discovery.</p>
@@ -52,7 +53,7 @@ export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, onC
         <button className="interaction-button primary" disabled={submitting} onClick={() => void submit("block")}>Confirm block</button>
       </div>
     </> : <>
-      {!voiceId && <button type="button" className="interaction-button" onClick={() => setConfirmBlock(true)}>Block {targetName}</button>}
+      {!voiceId && !reportTitle && <button type="button" className="interaction-button" onClick={() => setConfirmBlock(true)}>Block {targetName}</button>}
       <form className="chat-report" onSubmit={(event) => {
         event.preventDefault();
         if (details.trim().length >= 5) void submit("report");

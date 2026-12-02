@@ -1,6 +1,6 @@
 import { VoicePlayback } from "@/components/ProfileVoice";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
@@ -67,10 +67,15 @@ export function AdminPage() {
     queryFn: () => apiFetch<AdminStats>("/api/v1/admin/stats"),
   });
 
-  const { data: reports = [] } = useQuery({
+  const reportQueue = useInfiniteQuery({
     queryKey: ["admin-reports"],
-    queryFn: () => apiFetch<ReportItem[]>("/api/v1/admin/reports"),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => apiFetch<ReportItem[]>(
+      "/api/v1/admin/reports?limit=100" + (pageParam ? "&before_id=" + pageParam : ""), { signal },
+    ),
+    getNextPageParam: (page) => page.length === 100 ? page.at(-1)?.id : undefined,
   });
+  const reports = reportQueue.data?.pages.flat() ?? [];
 
   const { data: campuses = [] } = useQuery({
     queryKey: ["admin-campuses"],
@@ -201,11 +206,13 @@ export function AdminPage() {
                   </div>
                   <p className="mt-1 text-xs text-[var(--ac-muted)]">{r.details}</p>
                   {r.voice_id && r.status === "pending" && <VoicePlayback url={`/uploads/voice-review/${r.id}`} title="Reported recording" />}
+                  {r.chat_excerpt && <blockquote className="chat-quote">{r.chat_excerpt}</blockquote>}
+                  {r.chat_audio && r.status === "pending" && <VoicePlayback url={`/uploads/chat-report/${r.id}`} title="Reported message recording" chat />}
                 </div>
 
                 {r.status === "pending" && (
                   <div className="flex flex-wrap gap-2">
-                    {r.voice_id && <button type="button" className="interaction-button"
+                    {(r.voice_id || r.chat_audio) && <button type="button" className="interaction-button"
                       onClick={() => void resolveReport(r.id, "action_taken", false, true)}>Remove reported recording</button>}
                     <button
                       onClick={() => resolveReport(r.id, "dismissed", false)}
@@ -224,6 +231,11 @@ export function AdminPage() {
               </div>
             ))
           )}
+          {reportQueue.isError && <p role="alert">Couldn’t load reports.
+            <button className="interaction-button" onClick={() => void reportQueue.refetch()}>Try again</button>
+          </p>}
+          {reportQueue.hasNextPage && <button className="interaction-button" disabled={reportQueue.isFetchingNextPage}
+            onClick={() => void reportQueue.fetchNextPage()}>Load earlier reports</button>}
         </div>
       </div>
 

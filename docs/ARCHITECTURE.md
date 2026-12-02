@@ -46,14 +46,14 @@ sequenceDiagram
     participant B as Recipient
     B->>WS: Open socket with origin and session cookie
     WS->>DB: Validate active verified session
-    A->>API: Send message over authenticated HTTP
-    API->>DB: Check match and blocking, persist message
-    API->>WS: Notify recipient after commit
-    WS-->>B: Deliver message update to an authorized socket
-    B->>API: Load conversation history over HTTP
+    A->>API: Send, edit, react, or withdraw over authenticated HTTP
+    API->>DB: Check match and blocking, apply serialized change
+    API->>WS: Notify participants after commit
+    WS-->>B: Send content-free invalidation to an authorized socket
+    B->>API: Reload authorized history or message page
 ```
 
-The in-process WebSocket manager also sends typing events and notification updates, and rechecks account and session validity. The initial topology uses a single backend worker. Campus activity conversations use separate endpoint and storage paths from romantic matches.
+The in-process WebSocket manager also sends typing events and notification updates, and rechecks account and session validity. Reconnecting reloads authorized message data. A withdrawal or participant-only deletion clears affected reply and search caches before refresh. The initial topology uses a single backend worker. Campus activity conversations use separate endpoint and storage paths. Anonymous Blind Match keeps its text-only transport until mutual reveal creates a romantic match.
 
 ## Matching and discovery
 
@@ -76,10 +76,10 @@ Most Compatible keeps a daily campus-local choice. Weekly Pick uses an independe
 
 ```mermaid
 flowchart TD
-    Request["Request a photo, voice clip or verification evidence"]
+    Request["Request a photo, voice prompt, voice message, or evidence"]
     Auth["Authenticate with scoped media cookie or bearer token"]
-    Rights{"Authorized owner, visible peer or eligible reviewer?"}
-    File["Load authorized photo from private storage or voice from SQLite"]
+    Rights{"Authorized current participant, profile viewer, or reviewer?"}
+    File["Load authorized photo from disk or voice from SQLite"]
     Deny["Deny the request"]
     Result["Return private, no-store response"]
     Request --> Auth --> Rights

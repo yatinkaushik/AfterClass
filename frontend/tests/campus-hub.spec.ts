@@ -81,6 +81,7 @@ test("explicit academic acceptance opens a scoped conversation and either studen
     await expect(chat.getByText("Let’s start with a tree traversal.")).toBeVisible();
     await chat.getByRole("button", { name: "Close", exact: true }).click();
     await peer.getByRole("button", { name: "End connection", exact: true }).click();
+    await peer.getByRole("button", { name: "Confirm end connection" }).click();
     await expect(peer.getByText("ended", { exact: true })).toBeVisible();
     await expect(peer.getByRole("button", { name: "Open conversation" })).toHaveCount(0);
   } finally { await second.close(); }

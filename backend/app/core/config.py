@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     DISCOVERY_RANKING_WEIGHTS: dict[str, float] = Field(default_factory=dict)
     PROFILE_VOICE_MAX_BYTES: int = Field(default=960_044, ge=46, le=960_044)
     PROFILE_VOICE_UPLOADS_PER_HOUR: int = Field(default=8, ge=1, le=60)
+    CHAT_VOICE_MAX_BYTES: int = Field(default=1_920_044, ge=46, le=1_920_044)
+    CHAT_VOICE_UPLOADS_PER_HOUR: int = Field(default=12, ge=1, le=60)
+    CHAT_VOICE_TOTAL_BYTES: int = Field(default=32_000_000, ge=46, le=256_000_000)
+    CHAT_VOICE_RETENTION_DAYS: int = Field(default=90, ge=1, le=365)
+    CHAT_REPORT_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
+    CHAT_EDIT_MINUTES: int = Field(default=15, ge=1, le=1440)
+    CHAT_WITHDRAW_HOURS: int = Field(default=24, ge=1, le=168)
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")
 
     # Email delivery

@@ -16,22 +16,30 @@ from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
 from app.scripts.seed import seed_database
 from app.services.campus_hub import cleanup_campus_hub
+from app.services.chat import cleanup_chat, due_reminders
+from app.websocket.manager import ws_manager
 
 logger = logging.getLogger("afterclass.app")
 
 
-def _purge_campus_hub() -> None:
+def _maintain_conversations() -> list[int]:
     try:
-        with SessionLocal.begin() as db:
-            cleanup_campus_hub(db, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            with db.begin():
+                cleanup_campus_hub(db, now)
+                cleanup_chat(db, now)
+            return due_reminders(db, now)
     except SQLAlchemyError:
-        logger.warning("Campus Hub retention cleanup could not run.")
+        logger.warning("Conversation maintenance could not run.")
+        return []
 
 
 async def _campus_retention() -> None:
     while True:
         await asyncio.sleep(3600)
-        await asyncio.to_thread(_purge_campus_hub)
+        for user_id in await asyncio.to_thread(_maintain_conversations):
+            await ws_manager.send_to_user(user_id, "notification", {})
 
 
 @asynccontextmanager
@@ -97,7 +105,8 @@ def create_app() -> FastAPI:
             )
 
         response = await call_next(request)
-        if request.url.path.startswith('/api/v1/campus-hub/'):
+        if request.url.path.startswith(('/api/v1/campus-hub/', '/api/v1/matches', '/api/v1/notifications',
+                                        '/api/v1/admin/reports')):
             response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")

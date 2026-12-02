@@ -24,6 +24,7 @@ from app.models.models import (
 )
 
 from app.models import campus_hub  # register campus hub tables in Base.metadata
+from app.models import chat  # register conversation tables in Base.metadata
 
 __all__ = [
     "Activity",

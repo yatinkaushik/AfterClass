@@ -19,6 +19,7 @@ from app.models import (
     User,
 )
 from app.security.passwords import hash_password
+from app.models.chat import ChatPreferences, ConversationSettings, MessageReaction
 from app.scripts.seed_campus_hub import seed_campus_hub
 from app.services.media import media_service
 
@@ -538,11 +539,26 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
     db.add(match)
     db.flush()
 
+    opening = {"id": str(uuid4()), "category": "college", "question": "What is your most relatable campus hot take?"}
+    db.add(ChatPreferences(user_id=aarav.id, opening_moves=[opening], match_note="I like swapping playlists and finding new coffee spots."))
+    db.add(ChatPreferences(user_id=meera.id, opening_moves=[{
+        "id": str(uuid4()), "category": "music", "question": "What's a song you never skip?",
+    }], match_note="I may reply after studio, but I always make time for a good story."))
+    first = Message(match_id=match.id, sender_id=meera.id,
+                    content="Hey Aarav! Loved your 8 AM lab hot take haha.", opening_question=opening["question"], is_read=True)
+    db.add(first)
+    db.flush()
     db.add_all([
-        Message(match_id=match.id, sender_id=meera.id, content="Hey Aarav! Loved your 8 AM lab hot take haha.", message_type="text", is_read=True),
-        Message(match_id=match.id, sender_id=aarav.id, content="Haha it's pure survival at this point. How's studio going?", message_type="text", is_read=True),
-        Message(match_id=match.id, sender_id=meera.id, content="Surviving on cold coffee! Are you heading to Java Green after 4?", message_type="text", is_read=False),
+        Message(match_id=match.id, sender_id=aarav.id, content="Haha it's pure survival at this point. How's studio going?",
+                reply_to_id=first.id, edited_at=datetime.now(timezone.utc), is_read=True),
+        Message(match_id=match.id, sender_id=meera.id, content="Surviving on cold coffee! Are you heading to Java Green after 4?", is_read=False),
+        MessageReaction(message_id=first.id, user_id=aarav.id, emoji="laugh"),
     ])
+    archived_pair = sorted([kabir.id, users_by_handle["vikram.mech"].id])
+    archived_demo = Match(user1_id=archived_pair[0], user2_id=archived_pair[1], origin="swipe", is_active=True)
+    db.add(archived_demo)
+    db.flush()
+    db.add(ConversationSettings(match_id=archived_demo.id, user_id=kabir.id, archived=True))
 
     # Campus Activities / Hangouts
     now = datetime.now(timezone.utc)

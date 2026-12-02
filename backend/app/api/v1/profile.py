@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.blind_match import end_blind_activity, notify_blind_change
@@ -20,6 +20,7 @@ from app.services.profile_voice import MAX_VOICE_BYTES, voice_duration_ms
 from app.security.deps import authenticate_access_token, bearer_scheme, get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections, export_campus_data
+from app.services.chat import export_chat
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
     DISCOVERY_MAX_AGE, DISCOVERY_MIN_AGE, ONBOARDING_STEP,
@@ -507,11 +508,19 @@ def export_my_data(
         "campus": current_user.campus.name,
         "profile": serialize_profile(current_user, profile).model_dump() if profile else None,
         "campus_hub": export_campus_data(db, current_user.id),
+        "chat": export_chat(db, current_user),
         "sent_poll_interactions": [
             {"target_user_id": swipe.to_user_id, "response": swipe.poll_context_json, "note": swipe.note}
             for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id, liked_item_type="poll")
         ],
     }
+
+
+@router.get("/export/chat")
+def export_chat_page(response: Response, before_id: int | None = Query(default=None, gt=0, le=2**63 - 1),
+                     current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return export_chat(db, current_user, before_id)
 
 
 def _latest_verification(db: Session, user_id: int) -> PhotoVerificationRequest | None:

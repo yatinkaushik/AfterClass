@@ -2,7 +2,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfoNotFoundError
 from datetime import date, datetime
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 from app.matching.preferences import Attribute, DiscoveryPreferences
@@ -350,6 +350,10 @@ class MatchOut(BaseModel):
     unread_count: int = 0
     shared_interests: list[str] = Field(default_factory=list)
     shared_music: list[str] = Field(default_factory=list)
+    muted: bool = False
+    archived: bool = False
+    marked_unread: bool = False
+    reminder_hours: int | None = None
 
 
 class SecretCrushCreate(BaseModel):
@@ -415,6 +419,8 @@ class JoinActivityRequest(BaseModel):
 
 
 class BlindMessageCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     content: str = Field(min_length=1, max_length=1000)
     client_id: UUID | None = None
 
@@ -423,6 +429,15 @@ class MessageCreate(BaseModel):
     client_id: UUID | None = None
     content: str = Field(min_length=1, max_length=2000)
     message_type: Literal["text", "icebreaker"] = "text"
+    reply_to_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
+    opening_move_id: UUID | None = None
+
+
+class MessageQuote(BaseModel):
+    id: int
+    sender_id: int | None = None
+    content: str | None = None
+    message_type: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -434,6 +449,16 @@ class MessageOut(BaseModel):
     message_type: str
     is_read: bool
     created_at: datetime
+    edited_at: datetime | None = None
+    withdrawn: bool = False
+    voice_url: str | None = None
+    duration_ms: int | None = None
+    reply: MessageQuote | None = None
+    opening_question: str | None = None
+    reactions: dict[str, int] = Field(default_factory=dict)
+    my_reaction: str | None = None
+    can_edit: bool = False
+    can_withdraw: bool = False
 
 
 class NotificationOut(BaseModel):
@@ -468,6 +493,8 @@ class ReportCreate(ReportDetails):
 
 class ReportOut(BaseModel):
     voice_id: str | None = None
+    chat_audio: bool = False
+    chat_excerpt: str | None = None
     id: int
     reporter_id: int
     reported_user_id: int

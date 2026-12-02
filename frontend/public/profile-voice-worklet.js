@@ -1,8 +1,10 @@
 class ProfileVoiceRecorder extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
-    this.samples = new Float32Array(30 * sampleRate);
+    const seconds = options.processorOptions?.seconds === 60 ? 60 : 30;
+    this.samples = new Float32Array(seconds * sampleRate);
     this.position = 0;
+    this.frames = 0;
     this.port.onmessage = () => this.finish();
   }
 
@@ -20,6 +22,11 @@ class ProfileVoiceRecorder extends AudioWorkletProcessor {
 
     if (this.position === 0) this.port.postMessage("started");
     const count = Math.min(input.length, this.samples.length - this.position);
+    if (this.frames++ % 32 === 0) {
+      let energy = 0;
+      for (let i = 0; i < count; i++) energy += input[i] * input[i];
+      this.port.postMessage({ level: Math.min(1, Math.sqrt(energy / count) * 3) });
+    }
     this.samples.set(input.subarray(0, count), this.position);
     this.position += count;
     if (this.position === this.samples.length) this.finish();

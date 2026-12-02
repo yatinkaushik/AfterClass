@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import secrets
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -17,6 +18,7 @@ from app.models import (
     User,
 )
 from app.models.models import ProfileVoice
+from app.models.chat import ChatReportEvidence, ChatVoice
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
 from app.services.campus_hub import close_connections
@@ -49,24 +51,32 @@ def get_admin_stats(
 def list_reports(
     admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
+    before_id: int | None = Query(default=None, gt=0, le=2**63 - 1),
+    limit: int = Query(default=100, ge=1, le=100),
 ) -> list[ReportOut]:
-    reports = (
-        db.query(Report)
+    query = (
+        db.query(Report, Profile.handle, ChatReportEvidence.text, ChatReportEvidence.byte_count)
         .join(User, User.id == Report.reported_user_id)
+        .outerjoin(Profile, Profile.user_id == Report.reported_user_id)
+        .outerjoin(ChatReportEvidence, and_(ChatReportEvidence.report_id == Report.id,
+                                          Report.status == "pending",
+                                          ChatReportEvidence.expires_at > datetime.now(timezone.utc)))
         .filter(User.campus_id == admin.campus_id)
-        .order_by(Report.created_at.desc())
-        .all()
     )
+    if before_id is not None:
+        query = query.filter(Report.id < before_id)
+    reports = query.order_by(Report.id.desc()).limit(limit).all()
     out: list[ReportOut] = []
-    for r in reports:
-        prof = db.query(Profile).filter(Profile.user_id == r.reported_user_id).first()
+    for r, handle, excerpt, byte_count in reports:
         out.append(
             ReportOut(
                 id=r.id,
                 voice_id=r.voice_id,
+                chat_excerpt=excerpt,
+                chat_audio=bool(byte_count),
                 reporter_id=r.reporter_id,
                 reported_user_id=r.reported_user_id,
-                reported_handle=prof.handle if prof else f"user_{r.reported_user_id}",
+                reported_handle=handle or f"user_{r.reported_user_id}",
                 category=r.category,
                 details=r.details,
                 status=r.status,
@@ -96,13 +106,18 @@ async def resolve_report(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
 
     if payload.remove_voice:
-        if report.status != "pending" or not report.voice_id or payload.status != "action_taken":
+        if report.status != "pending" or payload.status != "action_taken":
             raise HTTPException(409, "Only a pending voice report can remove a recording.")
-        removed = db.query(ProfileVoice).filter_by(user_id=report.reported_user_id, id=report.voice_id).delete()
+        if report.voice_id:
+            removed = db.query(ProfileVoice).filter_by(user_id=report.reported_user_id, id=report.voice_id).delete()
+        else:
+            removed = db.query(ChatVoice).filter_by(
+                sender_id=report.reported_user_id, message_id=report.chat_message_id,
+            ).delete()
         if not removed:
             raise HTTPException(409, "The reported recording is no longer available.")
         db.add(AdminAuditLog(admin_id=admin.id, action="remove_reported_voice", target_type="report",
-                             target_id=report.id, details=f"voice_id={report.voice_id}"))
+                             target_id=report.id, details="Removed recording referenced by report."))
 
     report.status = payload.status
     report.admin_notes = payload.admin_notes

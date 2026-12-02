@@ -12,19 +12,26 @@ type Invitation = {
 };
 type Message = { id: number; mine: boolean; content: string; created_at: string };
 type MessagePage = { items: Message[]; next_before: number | null };
+const conversationTypes = { availability: "Free After Class", study: "Study Buddy", event: "Campus event connection" };
 
 function Conversation({ invitation, zone, onClose }: { invitation: Invitation; zone?: string; onClose: () => void }) {
   const [draft, setDraft] = useState("");
   const [older, setOlder] = useState<Message[]>([]);
   const [before, setBefore] = useState<number | null>();
   const retry = useRef<{ content: string; id: string } | undefined>(undefined);
+  const input = useRef<HTMLTextAreaElement>(null);
   const path = `/conversations/${invitation.id}/messages`;
   const messages = useHub<MessagePage>(path);
   const history = useHub<MessagePage>(`${path}?before=${before ?? 1}`, !!before);
   const sending = useHubAction<Message>();
   const merged = [...new Map([...older, ...(history.data?.items ?? []), ...(messages.data?.items ?? [])]
     .map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
+  const suggestions = invitation.kind === "study"
+    ? ["What would you like to focus on first?", "Would reviewing one problem together be useful?"]
+    : invitation.kind === "event" ? ["What part of the event are you looking forward to?", "Where should we meet at the public venue?"]
+      : ["What would make this a good plan for you?", "Is there a public campus spot you like?"];
   return <InteractionDialog title={`Campus conversation with ${invitation.peer_name}`} onClose={onClose} closeable={!sending.isPending}>
+    <p className="campus-muted">{conversationTypes[invitation.kind]}</p>
     <QueryState query={messages} label="activity messages" />
     {!messages.isError && messages.data && <>
       {(before ? history.data?.next_before : messages.data.next_before) && <button className="interaction-button"
@@ -39,6 +46,13 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
           <p>{message.content}</p><small>{timeLabel(message.created_at, zone)}</small>
         </li>)}
       </ol> : <p>Say hello or suggest a public campus meeting spot.</p>}
+      <details>
+        <summary>Conversation starters</summary>
+        <div className="campus-hub-actions">{suggestions.map(suggestion =>
+          <button className="interaction-button" key={suggestion} disabled={!!draft.trim()} onClick={() => {
+            setDraft(suggestion); input.current?.focus();
+          }}>{suggestion}</button>)}</div>
+      </details>
       <form className="campus-hub-form" onSubmit={event => {
         event.preventDefault();
         const content = draft.trim();
@@ -48,7 +62,7 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
           onSuccess: () => { retry.current = undefined; setDraft(""); },
         });
       }}>
-        <label>Message<textarea maxLength={1000} rows={2} value={draft} onChange={event => setDraft(event.target.value)} /></label>
+        <label>Message<textarea ref={input} maxLength={1000} rows={2} value={draft} onChange={event => setDraft(event.target.value)} /></label>
         {sending.error && <p role="alert">{sending.error.message}</p>}
         <button className="interaction-button primary" disabled={!draft.trim() || sending.isPending}>Send message</button>
       </form>
@@ -61,13 +75,14 @@ function RequestCard({ row, zone }: { row: Invitation; zone?: string }) {
   const client = useQueryClient();
   const [conversation, setConversation] = useState(false);
   const [safety, setSafety] = useState(false);
+  const [ending, setEnding] = useState(false);
   const send = (verb: string) => action.mutate({ path: `/requests/${row.id}/${verb}`, method: "POST" });
   const topic = row.kind === "availability" ? activityLabels[row.topic as keyof typeof activityLabels]
     : row.kind === "study" ? studyLabels[row.topic as keyof typeof studyLabels] : row.topic;
   return <article className="campus-hub-card">
     <div className="campus-hub-status"><span>{row.is_sender ? "Sent" : "Received"}</span><strong className="capitalize">{row.status}</strong></div>
     <h3>{row.peer_name}</h3>
-    <p>{topic} · {row.kind === "study" ? "Academic study" : intentionLabels[row.intention]}</p>
+    <p>{conversationTypes[row.kind]} · {topic} · {row.kind === "study" ? "Academic study" : intentionLabels[row.intention]}</p>
     {row.intro && <p>{row.intro}</p>}
     {["pending", "accepted"].includes(row.status) && <p>Expires {timeLabel(row.expires_at, zone)}</p>}
     <div className="campus-hub-actions">
@@ -77,11 +92,22 @@ function RequestCard({ row, zone }: { row: Invitation; zone?: string }) {
           <button className="interaction-button" disabled={action.isPending} onClick={() => send("decline")}>Decline</button></>)}
       {row.status === "accepted" && <>
         <button className="interaction-button primary" onClick={() => setConversation(true)}>Open conversation</button>
-        <button className="interaction-button" disabled={action.isPending} onClick={() => send("end")}>End connection</button>
+        <button className="interaction-button" disabled={action.isPending} onClick={() => setEnding(true)}>End connection</button>
       </>}
       <button className="interaction-button" onClick={() => setSafety(true)}>Safety</button>
     </div>
     {conversation && row.status === "accepted" && <Conversation invitation={row} zone={zone} onClose={() => setConversation(false)} />}
+    {ending && <InteractionDialog title="End activity connection?" closeable={!action.isPending} onClose={() => setEnding(false)}>
+      <p>This closes the activity conversation for both participants.</p>
+      {action.error && <p role="alert">{action.error.message}</p>}
+      <div className="campus-hub-actions">
+        <button className="interaction-button" disabled={action.isPending} onClick={() => setEnding(false)}>Cancel</button>
+        <button className="interaction-button primary" disabled={action.isPending} onClick={() =>
+          action.mutate({ path: `/requests/${row.id}/end`, method: "POST" }, {
+            onSuccess: () => { setEnding(false); setConversation(false); },
+          })}>Confirm end connection</button>
+      </div>
+    </InteractionDialog>}
     {safety && <SafetyModal targetUserId={row.peer_id} targetName={row.peer_name} reportPath={`${hub}/reports/${row.id}`}
       onClose={() => setSafety(false)} onActionComplete={() => void client.invalidateQueries({ queryKey: ["campus-hub"] })} />}
   </article>;

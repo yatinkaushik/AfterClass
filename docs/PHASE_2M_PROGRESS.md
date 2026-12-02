@@ -5,7 +5,8 @@
 - **2M.1 Rich Personality Profiles** — curated prompts, photo storytelling, private poll choices, protected voice and an updated profile presentation.
 - **2M.2 Advanced Discovery and Matching** — seven discovery collections, a daily recommendation, optional profile details, and strict or flexible matching preferences.
 - **2M.3 Campus Availability and Events** — Free After Class, campus events and partners, Study Buddy, and scoped activity conversations.
-- **Next task** — review the Campus Hub with fictional accounts and agree on the scope of 2M.4. Cloud deployment remains postponed.
+- **2M.4 Enhanced Conversations** — private conversation introductions, voice messages, message interactions, search, and reminders.
+- **Next task** — scope Interactive Dating Games in a later phase. Cloud deployment remains postponed.
 
 Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
 
@@ -109,3 +110,25 @@ For a cleanup dry run, first take a consistent database and uploads backup and c
 - All 56 Playwright tests passed with one worker and with two workers. Eleven screenshots in `frontend/playwright-report/phase-2m3/` cover both themes at 360×800, 390×844, 430×932, 768×1024 and 1440×900, with an additional mobile availability view.
 
 Activity conversations refresh while open in Campus Hub. They use the original in-app activity notification preference and a separate conversation list in Invitations. Demo announcements and time-limited listings are seeded once, then expire on the same rules as other listings.
+
+## 2M.4 Enhanced Conversations
+
+Romantic chat adds private Match Notes, up to three Opening Moves drawn from nine categories or written by the user, and context-aware starter drafts. A sent answer keeps its question even after the owner changes or removes the original. Suggestions use disclosed interests, shared artists, visible prompts, consented Daily Question posts, and the existing campus event partner eligibility rules. Users choose and edit any suggestion before sending.
+
+The desktop split pane and full-screen mobile thread share the same composer, message options and theme tokens. Options include one reaction per participant, quoted replies, editing, deletion, and message reporting. Old quotes and search hits can open a single authorized message without paging through the whole history. Archived and muted conversations remain active. Search covers visible text within one match or across eligible matches.
+
+The recorder reuses the profile voice worklet and WAV encoder. Voice messages have a 60-second maximum, a timer and audio-level meter, permission fallback, local preview, progress and retry. Playback uses native controls with seek and speed, starts only on request, and pauses any other AfterClass audio. Campus Hub keeps scoped text chat and adds type-specific starter drafts and confirmation when ending a connection. Anonymous Blind Match remains text-only until mutual identity reveal.
+
+The opt-in reminder runs with existing hourly maintenance. It respects the global notification preference and private thread settings, and sends a generic reminder once for eligible incoming activity until there is new activity. Muting, archiving, blocking, suspended or inactive accounts, and a closed conversation prevent an alert. Reminders never set a response deadline.
+
+Migration `4d01b2f851ed` adds six tables for preferences, conversation settings, reactions, hides, live WAVs, and report evidence, plus nullable metadata and a message paging index. It preserves the existing chat and user tables. Defaults allow 12 voice uploads per hour, 32 MB of live voice per sender, and a separate 32 MB evidence cap per reporter. Recordings expire after 90 days by default. Report evidence has a separate 30-day retention and campus moderator scope. Backups already include the additional SQLite tables. [Data inventory and limits](DATA_RETENTION.md#enhanced-conversations)
+
+The WebSocket sends `conversation_updated` on content changes, `message_visibility_changed` on removal, and `conversation_closed` on termination. It sends IDs and flags and leaves the data read to authenticated HTTP. Scoped cache redaction and reconnect refresh remove unavailable previews. Moderators can page through earlier reports, and pending authorized reports can display bounded chat snapshots. Fresh fictional seeds include Opening Moves, private notes, a reply, an edited message, reactions, and an archived conversation. The normal database is upgraded without demo reseeding.
+
+### 2M.4 verification
+
+- Pytest passed all 66 tests, including the enhanced conversation and production security regressions. Coverage includes voice validation and quotas, authorization and revocation, concurrent reactions and withdrawal, idempotent retry, private quotes and search, archive and mute behavior, report evidence, retention, export, and account deletion.
+- Both Vitest tests, the TypeScript check, and the Vite production build passed. All 59 Playwright tests passed with one worker and with two workers. Browser coverage includes synchronization, reconnect, failed upload retry, permission denial, unsupported recording, and playback. The recording tests use simulated input.
+- Light and dark themes passed at 360×800, 390×844, 430×932, 768×1024, and 1440×900. Ten screenshots are stored locally in the ignored `frontend/playwright-report/phase-2m4/` directory. Physical microphone and mobile hardware testing remain outstanding.
+- Fresh and copied-database upgrades passed SQLite integrity and foreign-key checks. The backed-up normal database upgrade preserved every legacy field across 29 tables and all 16,526 upload hashes, including the historical test files. The normal loopback app passed readiness and the chat route rejected guest access.
+- npm audit reported zero vulnerabilities and pip-audit reported no known vulnerabilities in the installed Python environment. Docker Compose validation passed with placeholder settings. The Docker engine was unavailable for container regression runs.

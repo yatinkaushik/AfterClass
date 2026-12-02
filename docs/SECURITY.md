@@ -2,6 +2,16 @@
 
 For responsible disclosure, use the [repository’s security policy](../SECURITY.md).
 
+## Enhanced conversations
+
+Romantic chat routes share the same eligibility check for participants, active match, campus, account standing, age, onboarding, and bidirectional blocks. The server authorizes every message page, individual message, search result, quote, preference view, and voice playback request. Report evidence uses a separate campus moderator route and is available during pending review until its retention deadline. Existing anonymous and activity conversations retain their distinct authorization rules.
+
+Voice messages accept only canonical mono 16 kHz PCM WAV. The server validates the exact RIFF header, byte count and decoded sample duration before insertion. Audio URLs require an active session on every full, HEAD and range request. Responses use private no-store caching. No recorded filename, browser identifier, transcript, or public object URL is stored.
+
+SQLite serializes message writes, limits, edits, reactions, withdrawals, and scoped hides. One reaction per message and user is enforced in the database. Send retries use a client UUID and a keyed digest. Withdrawals clear message content, opening snapshots, audio and reactions and remove its linked notifications. Participant-only hides apply to that user’s timeline, search, quotes, audio and linked notifications. Notification bodies stay generic.
+
+WebSocket frames carry invalidation IDs and flags through existing session validation. Frames never contain message bodies or recordings. The client redacts deleted messages and their quotes from its conversation and search caches, and reloads authorized data after reconnecting. Downloaded content, cached historical backups, screenshots, and recordings made by participants remain subject to the [retention policy](DATA_RETENTION.md).
+
 ## Production and test boundaries
 
 Production startup rejects the built-in development signing key, blank keys and the old replacement placeholder. Production requires SMTP configuration and disables both local outbox and demo sign-in routes. The shared demo password is rejected for seeded identities outside development, including identities from older local databases. Fresh demo accounts use a reserved example domain.

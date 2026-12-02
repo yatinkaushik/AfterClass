@@ -3,13 +3,13 @@ from sqlalchemy.orm import Session
 from app.models import Notification, Profile, User
 from app.websocket.manager import ws_manager
 
-CATEGORIES = ("match", "secret_crush", "message", "activity")
+CATEGORIES = ("match", "secret_crush", "message", "activity", "conversation_reminder")
 PREFERENCES_KEY = "_notification_preferences"
 
 
 def preferences(profile: Profile | None) -> dict[str, bool]:
     stored = (profile.personality_json or {}).get(PREFERENCES_KEY, {}) if profile else {}
-    return {category: stored.get(category, True) for category in CATEGORIES}
+    return {category: stored.get(category, category != "conversation_reminder") for category in CATEGORIES}
 
 
 def add_notification(db: Session, notice: Notification) -> Notification | None:

@@ -13,6 +13,10 @@
 | Secret Crush | DB (`secret_crushes`) | Mutual crush matching | Owner only until mutual reveal |
 | Blind Match | DB (`blind_match_*`) | Anonymous compatibility chat | Participants (anonymous until mutual reveal) |
 | Chat Messages | DB (`messages`) | Matched student messaging | Match participants only |
+| Conversation voice | DB (`chat_voice`) | Voice messages | Active eligible match participants who can still see the message |
+| Conversation preferences and state | DB (`chat_preferences`, `conversation_settings`) | Opening Moves, Match Notes and private conversation settings | Owner. Opening Moves and Match Notes are also visible to eligible romantic matches. |
+| Reactions and participant hides | DB (`message_reactions`, `hidden_messages`) | Reactions and private message visibility | Eligible participants see reaction totals. A hide applies only to its owner. |
+| Report snapshots | DB (`chat_report_evidence`) | Copy of text or audio at the time it was reported | Authorized campus moderators during pending review and before expiry |
 | Reports & Audit Logs | DB (`reports`, `admin_audit_logs`) | Safety & moderation accountability | Campus moderators |
 | Verification Evidence | `storage/uploads/verification/` | Manual pose check | Owner & campus moderators while `pending`; deleted on review |
 | Notifications | DB (`notifications`) | In-app activity alerts | Owner only (latest 40) |
@@ -30,6 +34,14 @@
 Profile voice recordings stay active until their owner deletes or replaces them, a moderator removes them, or the account is deleted. Each action removes the applicable bytes from the live record. Voice reports keep an opaque reference under the existing report lifecycle. Moderators lose playback access if the audio is withdrawn or the report is resolved.
 
 SQLite uses secure deletion on application connections. WAL files and historical database snapshots can still retain earlier recordings. Restrict access to the full database, WAL and backups, and rotate snapshots under the host’s retention policy. A restore can reintroduce previously deleted data, so review applicable deletion requests before returning a restored database to service.
+
+### Enhanced conversations
+
+- Voice messages expire after 90 days by default (`CHAT_VOICE_RETENTION_DAYS`). The media endpoint enforces expiry immediately, and hourly maintenance or the moderator retention action removes expired bytes. The chat can keep a neutral unavailable indicator.
+- The maximum WAV size is 1,920,044 bytes per message, including its 44-byte header and up to 60 seconds of audio. Defaults allow 12 uploads an hour and 32,000,000 bytes of live recordings per sender. A separate 32,000,000-byte cap per reporter bounds retained audio evidence.
+- Deleting for everyone within the configurable 24-hour window clears live content and leaves a neutral placeholder. Deleting for me records a private hide. Editing is available for 15 minutes by default. Edits replace the live text. A snapshot already retained for a report stays available to authorized moderators during pending review for up to 30 days (`CHAT_REPORT_RETENTION_DAYS`). Ordinary chat users have no edit-history view.
+- Account deletion cascades to romantic messages, audio, snapshots tied to that account’s reports, reactions, and private preferences. The account export provides up to 100 visible, own sent messages at a time and includes protected download links for still-authorized audio. `GET /api/v1/profile/export/chat?before_id=…` returns earlier pages.
+- Existing SQLite backups and restores include chat WAVs and report copies. Protect the database, WAL and snapshots as private media. Copies already downloaded or captured by another participant cannot be remotely erased.
 
 ## 3. Export & Account Deletion
 

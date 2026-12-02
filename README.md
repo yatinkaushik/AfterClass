@@ -13,7 +13,7 @@ AfterClass is a campus-exclusive dating, discovery and social connection platfor
 | Accounts | Institutional email verification, an 18+ gate, campus-scoped onboarding, and closed-beta registration and invitation controls |
 | Personality profiles | Written prompts, photo captions, photo-specific likes and comments, protected voice prompts, and polls that can accompany a like or note |
 | Discovery | Most Compatible, Standouts, Same Frequency, Common Ground, New Faces and Second Chance alongside For You. Matching preferences support disclosure controls and dealbreakers. Music compatibility uses shared preferences, and Weekly Pick offers a separate recommendation. |
-| Matches and conversations | Incoming and outgoing likes, mutual matching, Secret Crush, Blind Match, real-time messaging, and in-app notifications |
+| Matches and conversations | Incoming and outgoing likes, mutual matching, Secret Crush, Blind Match, private Opening Moves and Match Notes, voice messages, reactions, contextual replies, editing, withdrawal, message search, and opt-in reminders |
 | Campus life | Hangouts, Free After Class, moderated Campus Events, opt-in event partner discovery, Study Buddy, Daily Question, and campus date ideas |
 | Safety and access | Blocking, reporting, pause and incognito modes, data export and deletion, a campus moderation dashboard, and an installable PWA with an offline fallback |
 
@@ -74,7 +74,7 @@ Pop-Location
 
 The test script runs Pytest, Vitest, TypeScript checks and the Vite production build. Browser workers get separate SQLite databases, upload directories and local outboxes. [Test report](docs/TEST_REPORT.md)
 
-Phase PUB verification passed 59 backend tests, 2 Vitest tests, and all 56 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Publication verification](docs/PUBLICATION.md#verification)
+Phase 2M.4 verification passed 66 backend tests, 2 Vitest tests, and all 59 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Enhanced Conversations verification](docs/PHASE_2M_PROGRESS.md#2m4-verification)
 
 ## Security and privacy
 
@@ -91,7 +91,7 @@ AfterClass is under active development. The application has never been publicly 
 
 | Track | Planned work |
 | --- | --- |
-| Conversations | Enhanced Conversations and Interactive Dating Games |
+| Conversations | Interactive Dating Games |
 | Community | Double Dates and Campus Moments |
 | Experiences | Music and Date Experiences |
 | Release | Product Polishing, Final Production Verification, Cloud Staging, and Invite-only Beta |

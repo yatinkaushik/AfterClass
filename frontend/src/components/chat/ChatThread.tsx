@@ -1,13 +1,17 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ChevronLeft, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ChevronLeft, Ellipsis, Mic, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatAvatar, ChatComposer, MessageBubble, messageDate } from "@/components/chat/ChatElements";
+import { ChatSearch } from "@/components/chat/ChatSearch";
+import { ChatVoiceRecorder } from "@/components/chat/ChatVoiceRecorder";
+import { ConversationMessage, quotedText, reactions } from "@/components/chat/ConversationMessage";
+import { forgetChatContent } from "@/components/chat/chatCache";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
 import type { RealtimeChat } from "@/hooks/useWebSocket";
 import { apiFetch } from "@/lib/api";
-import type { MatchItem, MessageItem } from "@/types/api";
+import type { ConversationContext, MatchItem, MessageItem, OpeningMove, Reaction } from "@/types/api";
 
 const pageSize = 40;
 const starters = [
@@ -25,11 +29,12 @@ const games = [
   ["Perfect afternoon", "Pick three things for the perfect afternoon on campus. I'll go next."],
 ];
 
-type Outgoing = { id: string; content: string; type: "text" | "icebreaker"; error?: string };
+type Outgoing = { id: string; content: string; type: "text" | "icebreaker"; error?: string; replyId?: number; openingId?: string };
 
 export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match: MatchItem; myId: number; realtime: RealtimeChat; initialDraft?: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -43,21 +48,45 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const [outbox, setOutbox] = useState<Outgoing[]>([]);
   const [pending, setPending] = useState(false);
   const [jump, setJump] = useState(false);
-  const [dialog, setDialog] = useState<"safety" | "unmatch">();
+  const [dialog, setDialog] = useState<"safety" | "unmatch" | "settings" | "search" | "actions" | "delete" | "report">();
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const [visible, setVisible] = useState(!document.hidden && document.hasFocus());
+  const [actionId, setActionId] = useState<number>();
+  const [replyId, setReplyId] = useState<number>();
+  const [opening, setOpening] = useState<OpeningMove>();
+  const [editing, setEditing] = useState<{ id: number; previous: string }>();
+  const [recording, setRecording] = useState(false);
+  const [deleteEveryone, setDeleteEveryone] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const thread = `/api/v1/matches/${match.id}`;
   const history = useInfiniteQuery({
     queryKey: ["messages", match.id],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => apiFetch<MessageItem[]>(`${thread}/messages?limit=${pageSize}${pageParam ? `&before_id=${pageParam}` : ""}`),
+    queryFn: ({ pageParam, signal }) => apiFetch<MessageItem[]>(`${thread}/messages?limit=${pageSize}${pageParam ? `&before_id=${pageParam}` : ""}`, { signal }),
     getNextPageParam: (page) => page.length === pageSize ? page[0].id : undefined,
     refetchInterval: realtime.connection === "connected" ? false : 8000,
   });
   const items = history.data?.pages.slice().reverse().flat() ?? [];
+  const anchorId = Number(params.get("message")) || undefined;
+  const anchorInPage = items.find((message) => message.id === anchorId);
+  const anchor = useQuery({
+    queryKey: ["messages", match.id, "anchor", anchorId],
+    enabled: Boolean(anchorId && history.isSuccess && !anchorInPage),
+    queryFn: ({ signal }) => apiFetch<MessageItem>(thread + "/messages/" + anchorId, { signal }),
+    gcTime: 0,
+    retry: false,
+  });
+  const context = useQuery({
+    queryKey: ["chat-context", match.id], enabled: history.isSuccess,
+    queryFn: ({ signal }) => apiFetch<ConversationContext>(thread + "/context", { signal }),
+  });
+  const actionMessage = items.find((message) => message.id === actionId) ?? (anchor.data?.id === actionId ? anchor.data : undefined);
+  const replyMessage = items.find((message) => message.id === replyId) ?? (anchor.data?.id === replyId ? anchor.data : undefined);
   const last = items.at(-1);
-  const lastIncoming = items.slice().reverse().find((message) => message.sender_id !== myId);
+  const lastIncoming = items.slice().reverse().find((message) => message.sender_id !== myId && !message.withdrawn)
+    ?? (match.marked_unread ? last : undefined);
   const pendingItems = outbox.filter((entry) => !items.some((message) => message.client_id === entry.id));
 
   useEffect(() => {
@@ -85,13 +114,20 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   }, [last?.id, items.length, outbox.length, history.isFetchingNextPage]);
 
   useEffect(() => {
-    if (!visible || jump || history.isError || !lastIncoming || lastIncoming.id <= marked.current) return;
+    if (!visible || jump || anchorId || history.isError || !lastIncoming || lastIncoming.id <= marked.current) return;
     const id = lastIncoming.id;
     marked.current = id;
     void apiFetch(`${thread}/read/${id}`, { method: "POST" })
       .then(() => client.invalidateQueries({ queryKey: ["matches"] }))
       .catch(() => { if (marked.current === id) marked.current = 0; });
-  }, [visible, jump, history.isError, lastIncoming?.id, thread, client, realtime.connection]);
+  }, [visible, jump, anchorId, history.isError, lastIncoming?.id, thread, client, realtime.connection]);
+
+  useEffect(() => {
+    if (!anchorId || (!anchorInPage && !anchor.data)) return;
+    const element = document.getElementById("chat-message-" + anchorId);
+    element?.scrollIntoView({ block: "center" });
+    element?.focus({ preventScroll: true });
+  }, [anchorId, Boolean(anchorInPage), Boolean(anchor.data)]);
 
   useEffect(() => {
     const panel = scroll.current;
@@ -104,10 +140,74 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   }, []);
 
   function toLatest() {
+    if (anchorId) setParams({}, { replace: true });
     const panel = scroll.current;
     if (panel) panel.scrollTop = panel.scrollHeight;
     nearEnd.current = true;
     setJump(false);
+  }
+
+  function jumpTo(id: number) {
+    nearEnd.current = false;
+    setParams({ message: String(id) }, { replace: true });
+  }
+
+  function showActions(id: number) {
+    setActionError("");
+    setActionId(id);
+    setDialog("actions");
+  }
+
+  function closeDialog() {
+    setDialog(undefined);
+    setActionError("");
+  }
+
+  async function refresh() {
+    await Promise.all(["messages", "matches", "match-summary", "message-search", "chat-context", "notifications"]
+      .map((key) => client.invalidateQueries({ queryKey: [key] })));
+  }
+
+  async function change(path: string, method: string, body?: unknown, completed?: () => void, removeId?: number) {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      await apiFetch(thread + path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+      if (removeId) await forgetChatContent(client, match.id, removeId, !deleteEveryone);
+      await refresh();
+      completed?.();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Couldn’t update the conversation.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  function edit(message: MessageItem) {
+    setEditing({ id: message.id, previous: draft });
+    setDraft(message.content);
+    setOpening(undefined);
+    setReplyId(undefined);
+    closeDialog();
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function confirmDelete(everyone: boolean) {
+    setDeleteEveryone(everyone);
+    setDialog("delete");
+  }
+
+  function submit() {
+    if (editing) {
+      const previous = editing.previous;
+      void change("/messages/" + editing.id, "PATCH", { content: draft }, () => {
+        setEditing(undefined);
+        setDraft(previous);
+      });
+      return;
+    }
+    void send({ id: crypto.randomUUID(), content: draft.trim(), type: draftType,
+      replyId: replyMessage && !replyMessage.withdrawn ? replyMessage.id : undefined, openingId: opening?.id }, true);
   }
 
   function updateDraft(value: string) {
@@ -133,18 +233,18 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
     if (newDraft) {
       setDraft("");
       setDraftType("text");
+      setReplyId(undefined);
+      setOpening(undefined);
     }
     setOutbox((previous) => [...previous.filter((item) => item.id !== entry.id), { ...entry, error: undefined }]);
     toLatest();
     try {
       await apiFetch(`${thread}/messages`, {
         method: "POST",
-        body: JSON.stringify({ content: entry.content, message_type: entry.type, client_id: entry.id }),
+        body: JSON.stringify({ content: entry.content, message_type: entry.type, client_id: entry.id,
+          reply_to_id: entry.replyId, opening_move_id: entry.openingId }),
       });
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["messages", match.id] }),
-        client.invalidateQueries({ queryKey: ["matches"] }),
-      ]);
+      await refresh();
       setOutbox((previous) => previous.filter((item) => item.id !== entry.id));
     } catch (error) {
       setOutbox((previous) => previous.map((item) => item.id === entry.id
@@ -156,7 +256,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   }
 
   function refreshAfterSafety() {
-    for (const key of ["matches", "messages", "likes", "discovery", "secret-crushes"]) {
+    for (const key of ["matches", "messages", "match-summary", "message-search", "chat-context", "likes", "discovery", "secret-crushes"]) {
       void client.invalidateQueries({ queryKey: [key] });
     }
     navigate("/chat", { replace: true });
@@ -167,6 +267,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
     setRemoveError("");
     try {
       await apiFetch(thread, { method: "DELETE" });
+      await forgetChatContent(client, match.id);
       setDialog(undefined);
       refreshAfterSafety();
     } catch (error) {
@@ -180,17 +281,20 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const interest = match.shared_interests?.[0];
   const music = match.shared_music?.[0];
   const interests = interest ? [`What's your favourite thing about ${interest.toLowerCase()}?`, ...starters] : starters;
-  const suggestions = music ? ["What would you recommend to someone who also likes " + music + "?", ...interests] : interests;
+  const suggestions = context.data?.starters ?? (music ? ["What would you recommend to someone who also likes " + music + "?", ...interests] : interests);
   const unavailable = history.error && "status" in history.error && history.error.status === 404;
   const origin = match.origin === "secret_crush" ? "Secret Crush match"
     : match.origin === "blind_match" ? "Blind Match reveal"
-    : match.origin === "weekly_pick" ? "Weekly Pick match" : "Campus match";
+    : match.origin === "weekly_pick" ? "Weekly Pick match" : "Romantic match";
 
   return <section className="chat-thread" aria-label={`Conversation with ${name}`}>
     <header className="chat-thread-header">
       <Link className="chat-icon" aria-label="Back to conversations" to="/chat"><ChevronLeft aria-hidden="true" size={20} /></Link>
       <ChatAvatar name={name} photo={match.other_user.photos[0]?.thumb_url} />
       <div className="chat-person"><h2 ref={heading} tabIndex={-1}>{name}</h2><p>{origin}</p></div>
+      <button className="chat-icon" aria-label="Conversation options" onClick={() => { setActionError(""); setDialog("settings"); }}>
+        <Ellipsis size={20} aria-hidden="true" />
+      </button>
       <button className="chat-icon" aria-label="Unmatch" onClick={() => { setRemoveError(""); setDialog("unmatch"); }}>
         <UserMinus size={18} aria-hidden="true" />
       </button>
@@ -223,13 +327,29 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
             <h3>You and {name.split(" ")[0]} matched!</h3>
             <p>Say hello or try a conversation starter below.</p>
           </div>}
+          {!!context.data && (context.data.other.match_note || context.data.other.opening_moves.length > 0
+            || context.data.mine.opening_moves.length > 0) && <details className="chat-intro" open={items.length === 0 || undefined}>
+            <summary>Opening Moves{context.data.other.match_note ? " and Match Note" : ""}</summary>
+            {context.data.other.match_note && <blockquote><strong>{name}’s Match Note</strong>{context.data.other.match_note}</blockquote>}
+            {[...context.data.other.opening_moves, ...context.data.mine.opening_moves].map((move) =>
+              <button type="button" className="interaction-button" disabled={!!editing}
+                key={move.id} onClick={() => {
+                  setOpening(move); setReplyId(undefined); setRecording(false); input.current?.focus();
+                }}>{move.question}</button>)}
+          </details>}
+          {anchorId && !anchorInPage && <section className="chat-anchor" aria-label="Earlier message">
+            <button className="interaction-button" onClick={toLatest}>Back to latest</button>
+            {anchor.isPending ? <p role="status">Finding message…</p> : anchor.isError ? <p>Original message unavailable.</p>
+              : anchor.data && <ol><ConversationMessage message={anchor.data} myId={myId} partner={name}
+                onActions={showActions} onJump={jumpTo} /></ol>}
+          </section>}
           <ol className="chat-messages">
             {items.map((message, index) => {
               const day = messageDate(message.created_at).toDateString();
               return <Fragment key={message.id}>
                 {(index === 0 || day !== messageDate(items[index - 1].created_at).toDateString()) &&
                   <li className="chat-day">{messageDate(message.created_at).toLocaleDateString([], { dateStyle: "medium" })}</li>}
-                <MessageBubble content={message.content} time={message.created_at} mine={message.sender_id === myId}
+                <ConversationMessage message={message} myId={myId} partner={name} onActions={showActions} onJump={jumpTo}
                   status={message.sender_id === myId && (message.is_read || message.id === last?.id)
                     ? (message.is_read ? "Read" : "Sent") : undefined} />
               </Fragment>;
@@ -251,8 +371,22 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{label}</button>)}
         </div>
       </details>
-      <ChatComposer draft={draft} onChange={updateDraft} pending={pending} input={input}
-        onSend={() => void send({ id: crypto.randomUUID(), content: draft.trim(), type: draftType }, true)} />
+      {(opening || replyMessage || editing) && <div className="chat-draft-context">
+        <span>{editing ? "Editing your message" : opening ? "Opening Move · " + opening.question
+          : replyMessage ? "Replying to " + (replyMessage.sender_id === myId ? "yourself" : name) + " · " + quotedText(replyMessage) : ""}</span>
+        <button className="interaction-button" onClick={() => {
+          if (editing) { setDraft(editing.previous); setEditing(undefined); }
+          setOpening(undefined); setReplyId(undefined); input.current?.focus();
+        }}>Cancel</button>
+      </div>}
+      {actionError && !dialog && <p role="alert" className="campus-error">{actionError}</p>}
+      {recording && <ChatVoiceRecorder thread={thread} replyId={replyMessage && !replyMessage.withdrawn ? replyMessage.id : undefined}
+        onSent={() => { setRecording(false); setReplyId(undefined); toLatest(); void refresh(); }} />}
+      <div className="chat-compose-row">
+        {!editing && !opening && <button type="button" className="chat-icon" aria-label={recording ? "Close voice recorder" : "Record voice message"}
+          aria-expanded={recording} onClick={() => setRecording(!recording)}><Mic size={18} aria-hidden="true" /></button>}
+        <ChatComposer draft={draft} onChange={updateDraft} pending={pending || actionBusy || recording} input={input} onSend={submit} />
+      </div>
     </div>}
     {dialog === "safety" && <SafetyModal targetUserId={match.other_user.user_id} targetName={name}
       onClose={() => setDialog(undefined)} onActionComplete={(action) => { if (action === "block") refreshAfterSafety(); }} />}
@@ -265,5 +399,65 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
         <button className="interaction-button primary" disabled={removing} onClick={() => void remove()}>Confirm unmatch</button>
       </div>
     </InteractionDialog>}
+    {dialog === "settings" && <InteractionDialog title="Conversation options" closeable={!actionBusy} onClose={closeDialog}>
+      <div className="chat-action-options">
+        <button className="interaction-button" onClick={() => setDialog("search")}>Search this conversation</button>
+        <button className="interaction-button" disabled={actionBusy} onClick={() => void change("/settings", "PATCH", { muted: !match.muted }, closeDialog)}>
+          {match.muted ? "Unmute conversation" : "Mute conversation"}</button>
+        <button className="interaction-button" disabled={actionBusy} onClick={() => void change("/settings", "PATCH", { archived: !match.archived }, () => {
+          closeDialog(); navigate("/chat");
+        })}>{match.archived ? "Unarchive conversation" : "Archive conversation"}</button>
+        <button className="interaction-button" disabled={actionBusy} onClick={() => void change("/settings", "PATCH", { marked_unread: true }, () => {
+          closeDialog(); navigate("/chat");
+        })}>Mark unread</button>
+        <label>Conversation reminder <select value={match.reminder_hours ?? ""} disabled={actionBusy}
+          onChange={(event) => void change("/settings", "PATCH", { reminder_hours: Number(event.target.value) || null })}>
+          <option value="">Off</option><option value={24}>After 1 day</option><option value={48}>After 2 days</option>
+          <option value={72}>After 3 days</option><option value={168}>After 1 week</option>
+        </select></label>
+        <Link to="/notifications">Global reminder preferences</Link>
+        {match.reminder_hours && <button className="interaction-button" disabled={actionBusy}
+          onClick={() => void change("/reminder", "DELETE", undefined, closeDialog)}>Dismiss current reminder</button>}
+      </div>
+      {actionError && <p role="alert">{actionError}</p>}
+    </InteractionDialog>}
+    {dialog === "search" && <ChatSearch matchId={match.id} onClose={closeDialog} onSelect={(_, id) => jumpTo(id)} />}
+    {dialog === "actions" && <InteractionDialog title="Message actions" closeable={!actionBusy} onClose={closeDialog}>
+      {!actionMessage ? <p>Message unavailable.</p> : <>
+        {!actionMessage.withdrawn && <div className="chat-reaction-picker" role="group" aria-label="React to message">
+          {Object.entries(reactions).map(([key, value]) => <button className="interaction-button" type="button" key={key}
+            aria-label={value.name + " reaction"} aria-pressed={actionMessage.my_reaction === key} disabled={actionBusy}
+            onClick={() => void change("/messages/" + actionMessage.id + "/reaction", "PUT",
+              { emoji: actionMessage.my_reaction === key ? null : key as Reaction }, closeDialog)}>{value.emoji}</button>)}
+        </div>}
+        <div className="chat-action-options">
+          {!actionMessage.withdrawn && <button className="interaction-button" onClick={() => {
+            setReplyId(actionMessage.id); setOpening(undefined); setEditing(undefined); closeDialog();
+            requestAnimationFrame(() => input.current?.focus());
+          }}>Reply</button>}
+          {actionMessage.can_edit && <button className="interaction-button" onClick={() => edit(actionMessage)}>Edit message</button>}
+          <button className="interaction-button" onClick={() => confirmDelete(false)}>Delete for me</button>
+          {actionMessage.can_withdraw && <button className="interaction-button" onClick={() => confirmDelete(true)}>Delete for everyone</button>}
+          {!actionMessage.withdrawn && actionMessage.sender_id !== myId &&
+            <button className="interaction-button" onClick={() => setDialog("report")}>
+              {actionMessage.message_type === "voice" ? "Report voice message" : "Report message"}
+            </button>}
+        </div>
+      </>}
+      {actionError && <p role="alert">{actionError}</p>}
+    </InteractionDialog>}
+    {dialog === "delete" && <InteractionDialog title={deleteEveryone ? "Delete for everyone?" : "Delete for me?"}
+      closeable={!actionBusy} onClose={closeDialog}>
+      <p>{deleteEveryone ? "The message will be removed from both conversation views." : "Only your view will hide this message."}</p>
+      {actionError && <p role="alert">{actionError}</p>}
+      <div className="like-actions">
+        <button className="interaction-button" disabled={actionBusy} onClick={closeDialog}>Cancel</button>
+        <button className="interaction-button primary" disabled={actionBusy || !actionId}
+          onClick={() => void change("/messages/" + actionId + (deleteEveryone ? "?everyone=true" : ""), "DELETE", undefined, closeDialog, actionId)}>Confirm delete</button>
+      </div>
+    </InteractionDialog>}
+    {dialog === "report" && actionMessage && <SafetyModal targetUserId={match.other_user.user_id} targetName={name}
+      reportTitle={actionMessage.message_type === "voice" ? "Report voice message" : "Report message"}
+      reportPath={thread + "/messages/" + actionMessage.id + "/report"} onClose={closeDialog} />}
   </section>;
 }

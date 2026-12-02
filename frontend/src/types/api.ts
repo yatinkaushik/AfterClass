@@ -164,6 +164,10 @@ export interface MatchItem {
   unread_count: number;
   shared_interests: string[];
   shared_music?: string[];
+  muted: boolean;
+  archived: boolean;
+  marked_unread: boolean;
+  reminder_hours: number | null;
 }
 
 export interface SecretCrushItem {
@@ -209,7 +213,24 @@ export interface MessageItem {
   message_type: string;
   is_read: boolean;
   created_at: string;
+  edited_at: string | null;
+  withdrawn: boolean;
+  voice_url: string | null;
+  duration_ms: number | null;
+  reply: { id: number; sender_id: number | null; content: string | null; message_type: string | null } | null;
+  opening_question: string | null;
+  reactions: Partial<Record<Reaction, number>>;
+  my_reaction: Reaction | null;
+  can_edit: boolean;
+  can_withdraw: boolean;
 }
+
+export type Reaction = "heart" | "laugh" | "fire" | "surprise" | "sad" | "thumbs_up";
+export type OpeningCategory = "funny" | "personality" | "music" | "college" | "dating"
+  | "hypothetical" | "deep" | "food" | "travel";
+export type OpeningMove = { id: string; question: string; category: OpeningCategory };
+export type ChatPreferences = { opening_moves: OpeningMove[]; match_note: string | null };
+export type ConversationContext = { mine: ChatPreferences; other: ChatPreferences; starters: string[] };
 
 export interface NotificationItem {
   id: number;
@@ -234,6 +255,8 @@ export interface AdminStats {
 
 export interface ReportItem {
   voice_id?: string | null;
+    chat_audio?: boolean;
+    chat_excerpt?: string | null;
   id: number;
   reporter_id: number;
   reported_user_id: number;

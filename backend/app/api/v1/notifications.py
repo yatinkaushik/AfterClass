@@ -2,11 +2,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Notification, User
+from app.models import Match, Message, Notification, User
+from app.models.chat import ConversationSettings
 from app.schemas import NotificationOut
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.notifications import CATEGORIES, PREFERENCES_KEY, preferences
+from app.services.chat import chat_enabled, eligible_matches, is_hidden
 from app.utils.profile_helpers import calculate_age
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -25,7 +27,31 @@ def list_notifications(
         .all()
     )
     result = []
+    chat_links = {row.link for row in rows if row.type == "conversation_reminder"}
+    allowed_reminders = set()
+    allowed_messages = set()
+    message_ids = [row.chat_message_id for row in rows if row.chat_message_id is not None]
+    ready = chat_enabled(current_user)
+    if ready and message_ids:
+        eligible = eligible_matches(db, current_user).with_entities(Match.id)
+        allowed_messages = {row.id for row in db.query(Message.id).filter(
+            Message.id.in_(message_ids), Message.match_id.in_(eligible), Message.withdrawn_at.is_(None),
+            ~is_hidden(current_user.id),
+        )}
+    if chat_links and ready and preferences(current_user.profile)["conversation_reminder"]:
+        ids = [int(link.rsplit("/", 1)[1]) for link in chat_links if link and link.startswith("/chat/")
+               and link.rsplit("/", 1)[1].isdigit() and len(link.rsplit("/", 1)[1]) < 19]
+        eligible = eligible_matches(db, current_user).with_entities(Match.id).filter(Match.id.in_(ids))
+        allowed_reminders = {f"/chat/{row.match_id}" for row in db.query(ConversationSettings).filter(
+            ConversationSettings.user_id == current_user.id, ConversationSettings.match_id.in_(eligible),
+            ConversationSettings.muted.is_(False), ConversationSettings.archived.is_(False),
+            ConversationSettings.reminder_hours.is_not(None),
+        )}
     for row in rows:
+        if row.chat_message_id is not None and row.chat_message_id not in allowed_messages:
+            continue
+        if row.type == "conversation_reminder" and row.link not in allowed_reminders:
+            continue
         message = row.type == "message" or row.title.casefold().startswith("new message from ")
         result.append(NotificationOut(
             id=row.id, type="message" if message else row.type,
@@ -62,8 +88,19 @@ def update_preferences(
     check_rate_limit(db, f"notification-preferences:{current_user.id}", max_requests=30, commit=False)
     updated = {**preferences(profile), **changes}
     profile.personality_json = {**(profile.personality_json or {}), PREFERENCES_KEY: updated}
+    if changes.get("conversation_reminder") is False:
+        db.query(Notification).filter_by(user_id=current_user.id, type="conversation_reminder").delete()
     db.commit()
     return updated
+
+
+@router.delete("/{notif_id}/reminder", status_code=204)
+def dismiss_reminder(notif_id: int, current_user: User = Depends(get_current_verified_user),
+                     db: Session = Depends(get_db)) -> None:
+    if 0 < notif_id < 2**63:
+        db.query(Notification).filter_by(id=notif_id, user_id=current_user.id,
+                                         type="conversation_reminder").delete()
+        db.commit()
 
 
 @router.post("/read-all")

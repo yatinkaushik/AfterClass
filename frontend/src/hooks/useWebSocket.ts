@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/authStore";
+import { forgetChatContent } from "@/components/chat/chatCache";
 
 export function useRealtimeSocket() {
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -20,6 +21,7 @@ export function useRealtimeSocket() {
     const url = `${scheme}//${location.host}/api/v1/auth/ws`;
     let stopped = false;
     let attempt = 0;
+    let connectedBefore = false;
     let retry: number | undefined;
     let typingTimer: number | undefined;
     let heartbeat: number | undefined;
@@ -35,8 +37,15 @@ export function useRealtimeSocket() {
       current.onopen = () => {
         if (stopped) return;
         attempt = 0;
+        if (connectedBefore) {
+          for (const key of ["messages", "message-search", "chat-context"]) {
+            void queryClient.resetQueries({ queryKey: [key] });
+          }
+        }
+        connectedBefore = true;
         setConnection("connected");
-        invalidate("matches", "messages", "notifications", "likes", "secret-crushes", "blind-match");
+        invalidate("matches", "messages", "match-summary", "message-search", "chat-context",
+          "notifications", "likes", "secret-crushes", "blind-match");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
           if (Date.now() - lastPong > 45_000) current.close();
@@ -50,10 +59,19 @@ export function useRealtimeSocket() {
           switch (event.type) {
             case "pong": lastPong = Date.now(); break;
             case "conversation_updated":
-              invalidate("matches");
+              invalidate("matches", "match-summary", "message-search", "notifications");
               void queryClient.invalidateQueries({ queryKey: ["messages", event.payload.match_id] });
               break;
-            case "conversations_changed": invalidate("matches", "messages", "likes"); break;
+            case "conversation_closed":
+            case "message_visibility_changed": {
+              const { match_id, message_id, hidden } = event.payload;
+              if (!Number.isSafeInteger(match_id)) break;
+              if (event.type === "message_visibility_changed" && !Number.isSafeInteger(message_id)) break;
+              void forgetChatContent(queryClient, match_id, message_id, hidden === true).then(() =>
+                invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "notifications"));
+              break;
+            }
+            case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes"); break;
             case "typing":
               setTyping(event.payload.match_id);
               window.clearTimeout(typingTimer);

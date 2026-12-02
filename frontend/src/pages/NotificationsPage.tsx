@@ -6,7 +6,8 @@ import { EngagementPage, Retry } from "@/pages/EngagementPages";
 import type { NotificationItem } from "@/types/api";
 
 const path = "/api/v1/notifications";
-const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity" };
+const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity",
+  conversation_reminder: "Conversation reminders" };
 type Category = keyof typeof labels;
 type Preferences = Record<Category, boolean>;
 
