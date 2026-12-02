@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ChevronLeft, Ellipsis, Mic, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
+import { ArrowDown, ChevronLeft, Ellipsis, Gamepad2, Mic, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatAvatar, ChatComposer, MessageBubble, messageDate } from "@/components/chat/ChatElements";
 import { ChatSearch } from "@/components/chat/ChatSearch";
 import { ChatVoiceRecorder } from "@/components/chat/ChatVoiceRecorder";
 import { ConversationMessage, quotedText, reactions } from "@/components/chat/ConversationMessage";
 import { forgetChatContent } from "@/components/chat/chatCache";
+import { GameShelf, GamesHub } from "@/components/games/GamesHub";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
 import type { RealtimeChat } from "@/hooks/useWebSocket";
@@ -21,9 +22,7 @@ const starters = [
   "What's your ideal AfterClass plan?",
   "Coffee after lectures?",
 ];
-const games = [
-  ["Two truths and a lie", "Two truths and a lie: can you guess which one is made up?"],
-  ["Would you rather", "Would you rather have an 8 am lab or a three-hour Saturday seminar?"],
+const quickStarters = [
   ["Campus picks", "Quick campus pick: Java Green coffee or Estancia chai?"],
   ["Playlist swap", "Playlist swap: send me one song you would play on the way to class."],
   ["Perfect afternoon", "Pick three things for the perfect afternoon on campus. I'll go next."],
@@ -60,6 +59,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const [deleteEveryone, setDeleteEveryone] = useState(false);
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+  const [games, setGames] = useState<string | true>();
   const thread = `/api/v1/matches/${match.id}`;
   const history = useInfiniteQuery({
     queryKey: ["messages", match.id],
@@ -292,6 +292,8 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
       <Link className="chat-icon" aria-label="Back to conversations" to="/chat"><ChevronLeft aria-hidden="true" size={20} /></Link>
       <ChatAvatar name={name} photo={match.other_user.photos[0]?.thumb_url} />
       <div className="chat-person"><h2 ref={heading} tabIndex={-1}>{name}</h2><p>{origin}</p></div>
+      {!unavailable && <button className="chat-icon chat-games-button" aria-label="Open conversation games"
+        title="Conversation games" onClick={() => setGames(true)}><Gamepad2 size={21} aria-hidden="true" /></button>}
       <button className="chat-icon" aria-label="Conversation options" onClick={() => { setActionError(""); setDialog("settings"); }}>
         <Ellipsis size={20} aria-hidden="true" />
       </button>
@@ -356,6 +358,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
             })}
             {pendingItems.map((entry) => <MessageBubble key={entry.id} content={entry.content} mine
               status={entry.error ? `Failed: ${entry.error}` : "Sending…"} retry={entry.error && !pending ? () => void send(entry) : undefined} />)}
+            <li className="game-thread-slot"><GameShelf scope="match" conversationId={match.id} onSelect={setGames} /></li>
           </ol>
         </>}
     </div>
@@ -367,7 +370,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
         <div>
           {suggestions.map((value) => <button key={value} type="button" disabled={!!draft.trim()}
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{value}</button>)}
-          {games.map(([label, value]) => <button key={label} type="button" disabled={!!draft.trim()}
+          {quickStarters.map(([label, value]) => <button key={label} type="button" disabled={!!draft.trim()}
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{label}</button>)}
         </div>
       </details>
@@ -388,6 +391,9 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
         <ChatComposer draft={draft} onChange={updateDraft} pending={pending || actionBusy || recording} input={input} onSend={submit} />
       </div>
     </div>}
+    {games && !unavailable && <GamesHub scope="match" conversationId={match.id} partner={name} partnerId={match.other_user.user_id}
+      initialGame={typeof games === "string" ? games : undefined} onClose={() => setGames(undefined)}
+      onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
     {dialog === "safety" && <SafetyModal targetUserId={match.other_user.user_id} targetName={name}
       onClose={() => setDialog(undefined)} onActionComplete={(action) => { if (action === "block") refreshAfterSafety(); }} />}
     {dialog === "unmatch" && <InteractionDialog title={`Unmatch ${name}?`} closeable={!removing}

@@ -347,7 +347,7 @@ def enrich_demo_discovery(db: Session) -> int:
     return updated
 
 
-def seed_database(db: Session, *, include_demo: bool = True) -> None:
+def seed_database(db: Session, *, include_demo: bool = True, include_game_examples: bool = False) -> None:
     """Idempotently seed SRM KTR, secondary campuses, 34 fictional students, hangouts, and sample data."""
     if db.query(Campus).count() > 0:
         return
@@ -642,6 +642,10 @@ def seed_database(db: Session, *, include_demo: bool = True) -> None:
     enrich_demo_profiles(db)
     enrich_demo_discovery(db)
     seed_campus_hub(db, demo_identities())
+    if include_game_examples:
+        from app.scripts.seed_games import seed_game_examples
+
+        seed_game_examples(db, archived_demo, now)
     db.commit()
 
 
@@ -656,7 +660,7 @@ def main() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_database(db, include_demo=settings.APP_ENV == "development")
+        seed_database(db, include_demo=settings.is_development, include_game_examples=settings.is_development)
         if args.enrich_rich_demo:
             print(f"Enriched {enrich_demo_profiles(db)} existing fictional profiles.")
             db.commit()

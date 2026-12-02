@@ -101,6 +101,26 @@ def state(row: CampusRequest, now: datetime) -> str:
     return "expired" if row.status in ACTIVE_REQUESTS and utc(row.expires_at) <= now else row.status
 
 
+def authorized_request(db: Session, request_id: str, viewer: User) -> tuple[CampusRequest, User]:
+    row = db.query(CampusRequest).filter(
+        CampusRequest.id == request_id,
+        or_(CampusRequest.sender_id == viewer.id, CampusRequest.recipient_id == viewer.id),
+    ).first()
+    peer = db.get(User, row.recipient_id if viewer.id == row.sender_id else row.sender_id) if row else None
+    if not row or not pair_allowed(db, viewer, peer, row.intention):
+        raise HTTPException(404, "Campus invitation not found.")
+    return row, peer
+
+
+def accepted_request(db: Session, request_id: str, viewer: User) -> tuple[CampusRequest, User]:
+    row, peer = authorized_request(db, request_id, viewer)
+    now = datetime.now(timezone.utc)
+    event = db.get(CampusEvent, row.event_id) if row.event_id else None
+    if state(row, now) != "accepted" or row.event_id and (not event or not event_open(event, now)):
+        raise HTTPException(404, "Campus conversation not found.")
+    return row, peer
+
+
 def close_connections(db: Session, user_id: int, *, now: datetime, peer_id: int | None = None,
                       kind: str | None = None, event_id: str | None = None, pending_only: bool = False) -> None:
     query = db.query(CampusRequest).filter(

@@ -12,6 +12,14 @@ SQLite serializes message writes, limits, edits, reactions, withdrawals, and sco
 
 WebSocket frames carry invalidation IDs and flags through existing session validation. Frames never contain message bodies or recordings. The client redacts deleted messages and their quotes from its conversation and search caches, and reloads authorized data after reconnecting. Downloaded content, cached historical backups, screenshots, and recordings made by participants remain subject to the [retention policy](DATA_RETENTION.md).
 
+## Conversation games
+
+Game endpoints require bearer authentication and reuse the existing romantic or accepted Campus conversation authorization. Each game is scoped to the exact conversation and both participants. Blocking, suspension, account deletion, ended connections and cancelled events revoke access. Campus pause and Incognito rules still apply. Campus and Study Buddy expose only the non-romantic Rapid Fire and Would You Rather questions. Anonymous Blind Match has no game scope.
+
+The response builder emits only the current viewer’s own unrevealed answer and the public information needed for their turn. Mutual survey and date choices require both submissions and a reveal. The lie, its explanation, and the favourite remain private until their round is revealed. A custom favourite’s guess is visible only to its author during judging. The app uses private no-store game responses and clears game caches on revocation and reconnection. The existing session- and origin-checked WebSocket sends empty game invalidations. The in-app inbox links to the authorized conversation and keeps its game notices generic. Global preferences, mute and archive settings apply.
+
+Game writes use the existing local rate limiter and text safety checks. They validate the submitting actor, turn and game state. Unique keys and transactional updates handle retries, simultaneous submissions and plan confirmations. A game report places the reporter’s description and any already-visible counterpart content in the existing campus moderation queue. Report evidence is bounded and restricted to pending authorized review. [Game data retention](DATA_RETENTION.md#conversation-games)
+
 ## Production and test boundaries
 
 Production startup rejects the built-in development signing key, blank keys and the old replacement placeholder. Production requires SMTP configuration and disables both local outbox and demo sign-in routes. The shared demo password is rejected for seeded identities outside development, including identities from older local databases. Fresh demo accounts use a reserved example domain.

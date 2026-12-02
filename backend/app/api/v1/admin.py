@@ -22,6 +22,7 @@ from app.models.chat import ChatReportEvidence, ChatVoice
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
 from app.services.campus_hub import close_connections
+from app.services.games import end_games, game_participant, game_peers
 from app.services.retention import run_retention_cleanup
 from app.api.v1.matches import _chat_write
 from app.api.v1.profile import remove_photo
@@ -125,11 +126,15 @@ async def resolve_report(
     report.resolved_at = datetime.now(timezone.utc)
 
     suspended_user_id: int | None = None
+    game_partners: list[int] = []
     if payload.suspend_user:
         target = db.query(User).filter(User.id == report.reported_user_id, User.campus_id == admin.campus_id).first()
         if target and not target.is_admin:
             target.is_suspended = True
-            close_connections(db, target.id, now=datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            game_partners = game_peers(db, target.id)
+            close_connections(db, target.id, now=now)
+            end_games(db, game_participant(target.id), now, active_only=True)
             target.session_version += 1
             target.suspension_reason = payload.admin_notes or f"Suspended following {report.category} report."
             suspended_user_id = target.id
@@ -138,6 +143,7 @@ async def resolve_report(
     db.commit()
     if suspended_user_id is not None:
         await ws_manager.close_invalid(suspended_user_id)
+        await ws_manager.revoke_game_views(game_partners)
     db.refresh(report)
     prof = db.query(Profile).filter(Profile.user_id == report.reported_user_id).first()
     return ReportOut(
@@ -305,14 +311,19 @@ async def admin_toggle_suspend(
     if not target or target.is_admin:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
     target.is_suspended = not target.is_suspended
+    game_partners = []
     if target.is_suspended:
-        close_connections(db, target.id, now=datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        game_partners = game_peers(db, target.id)
+        close_connections(db, target.id, now=now)
+        end_games(db, game_participant(target.id), now, active_only=True)
     target.session_version += 1
     target.suspension_reason = "Suspended by campus moderation." if target.is_suspended else None
     db.add(AdminAuditLog(admin_id=admin.id, action="toggle_suspend", target_type="user", target_id=target.id, details=f"suspended={target.is_suspended}"))
     db.commit()
     if target.is_suspended:
         await ws_manager.close_invalid(target.id)
+        await ws_manager.revoke_game_views(game_partners)
     return {"id": target.id, "is_suspended": target.is_suspended}
 
 

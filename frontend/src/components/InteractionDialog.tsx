@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
-export function InteractionDialog({ title, onClose, children, closeable = true }: {
+export function InteractionDialog({ title, onClose, children, closeable = true, className = "" }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   closeable?: boolean;
+  className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -23,7 +24,7 @@ export function InteractionDialog({ title, onClose, children, closeable = true }
   }
 
   return (
-    <dialog ref={dialog} className="interaction-dialog" aria-labelledby={id}
+    <dialog ref={dialog} className={`interaction-dialog ${className}`} aria-labelledby={id}
       onCancel={(event) => { event.preventDefault(); if (closeable) close(); }}>
       <header className="interaction-dialog-header">
         <h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>

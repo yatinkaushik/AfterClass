@@ -3,7 +3,7 @@ import re
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
+from sqlalchemy import and_, or_, select, union
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.activities import _validate_text as validate_hangout_text
@@ -11,6 +11,7 @@ from app.api.v1.matches import _chat_write
 from app.core.database import get_db
 from app.models import Notification, Report, User
 from app.models.campus_hub import CampusEvent, CampusListing, CampusMessage, CampusRequest, EventInterest
+from app.models.games import Game
 from app.schemas import ReportDetails
 from app.schemas.campus_hub import (
     ActivityName, AvailabilityDraft, CampusMessageDraft, EventCategory, EventDraft, InterestDraft, Intention,
@@ -19,11 +20,13 @@ from app.schemas.campus_hub import (
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import (
-    ACTIVE_REQUESTS, active_listing, agrees, availability_window, close_connections, event_open, pair_allowed,
-    pair_key, require_campus, shared_interests, state, utc, visible,
+    ACTIVE_REQUESTS, accepted_request, active_listing, agrees, authorized_request, availability_window,
+    close_connections, event_open, pair_allowed, pair_key, require_campus, shared_interests, state, utc, visible,
 )
 from app.services.notifications import add_notification, push_notification
+from app.services.games import end_games, game_participant
 from app.utils.profile_helpers import get_blocked_user_ids
+from app.websocket.manager import ws_manager
 
 router = APIRouter(prefix="/campus-hub", tags=["campus hub"])
 PRIVATE_PLANS = re.compile(
@@ -315,15 +318,22 @@ async def cancel_event(event_id: str, user: User = Depends(student), db: Session
     event = manage_event(db, event_id, user)
     now = now_utc()
     alerts = []
+    game_players = []
     if event.status not in ("cancelled", "rejected"):
         alerts = interest_notices(db, event, "Campus event cancelled", "Open Campus Events to review the cancellation.")
         event.status = "rejected" if event.status == "draft" else "cancelled"
+        event_games = Game.campus_request_id.in_(select(CampusRequest.id).where(CampusRequest.event_id == event.id))
+        game_players = list(db.scalars(union(
+            select(Game.inviter_id).where(event_games), select(Game.invitee_id).where(event_games),
+        )))
+        end_games(db, event_games, now)
         db.query(CampusRequest).filter(
             CampusRequest.event_id == event.id, CampusRequest.status.in_(ACTIVE_REQUESTS),
         ).update({CampusRequest.status: "ended", CampusRequest.updated_at: now}, synchronize_session=False)
         db.commit()
     for item in alerts:
         await push_notification(item)
+    await ws_manager.revoke_game_views(game_players)
     return event_out(event, None, now)
 
 
@@ -453,14 +463,6 @@ def participants(user_id: int):
     return or_(CampusRequest.sender_id == user_id, CampusRequest.recipient_id == user_id)
 
 
-def authorized_request(db: Session, request_id: str, viewer: User) -> tuple[CampusRequest, User]:
-    row = db.query(CampusRequest).filter(CampusRequest.id == request_id, participants(viewer.id)).first()
-    peer = db.get(User, row.recipient_id if viewer.id == row.sender_id else row.sender_id) if row else None
-    if not row or not pair_allowed(db, viewer, peer, row.intention):
-        raise HTTPException(404, "Campus invitation not found.")
-    return row, peer
-
-
 @router.get("/requests")
 def requests(user: User = Depends(student), db: Session = Depends(get_db)):
     now = now_utc()
@@ -495,6 +497,7 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
         row.status = "withdrawn"
     elif action == "end" and current == "accepted":
         row.status = "ended"
+        end_games(db, Game.campus_request_id == row.id, now)
     else:
         raise HTTPException(409, "This invitation can no longer take that action.")
     row.updated_at = now
@@ -502,12 +505,14 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
     for alert in alerts:
         if alert:
             await push_notification(alert)
+    if action == "end":
+        await ws_manager.revoke_game_views((user.id, peer.id))
     return request_out(row, user, peer, now)
 
 
 @router.post("/reports/{request_id}", status_code=204)
-def report_connection(request_id: str, payload: ReportDetails, user: User = Depends(student),
-                      db: Session = Depends(get_db)):
+async def report_connection(request_id: str, payload: ReportDetails, user: User = Depends(student),
+                            db: Session = Depends(get_db)):
     write(db, user)
     _, peer = authorized_request(db, request_id, user)
     if len(payload.details.strip()) < 5:
@@ -515,17 +520,11 @@ def report_connection(request_id: str, payload: ReportDetails, user: User = Depe
     check_rate_limit(db, f"campus-reports:{user.id}", max_requests=5, commit=False)
     db.add(Report(reporter_id=user.id, reported_user_id=peer.id, category=payload.category,
                   details=f"Campus invitation {request_id}: {payload.details.strip()}"))
-    close_connections(db, user.id, now=now_utc(), peer_id=peer.id)
-    db.commit()
-
-
-def accepted_request(db: Session, request_id: str, user: User) -> tuple[CampusRequest, User]:
-    row, peer = authorized_request(db, request_id, user)
     now = now_utc()
-    event = db.get(CampusEvent, row.event_id) if row.event_id else None
-    if state(row, now) != "accepted" or row.event_id and (not event or not event_open(event, now)):
-        raise HTTPException(404, "Campus conversation not found.")
-    return row, peer
+    close_connections(db, user.id, now=now, peer_id=peer.id)
+    end_games(db, and_(Game.campus_request_id.is_not(None), game_participant(user.id), game_participant(peer.id)), now)
+    db.commit()
+    await ws_manager.revoke_game_views((user.id, peer.id))
 
 
 def message_out(row: CampusMessage, user: User) -> dict:

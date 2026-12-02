@@ -55,6 +55,33 @@ sequenceDiagram
 
 The in-process WebSocket manager also sends typing events and notification updates, and rechecks account and session validity. Reconnecting reloads authorized message data. A withdrawal or participant-only deletion clears affected reply and search caches before refresh. The initial topology uses a single backend worker. Campus activity conversations use separate endpoint and storage paths. Anonymous Blind Match keeps its text-only transport until mutual reveal creates a romantic match.
 
+## Conversation games
+
+The Games hub reads scoped game cards and participant views from authenticated HTTP. The game service uses the existing match or Campus conversation check before every read and action. SQLite serializes game creation, submissions, reveals and closing operations. Unique live keys prevent overlapping invitations for the same game and conversation. Per-player action UUIDs let the client safely retry a request. Invitation role, turn, submitted fields, deadlines and plan revisions are validated server-side.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: Invite
+    Pending --> Accepted: Invitee accepts
+    Pending --> Declined: Invitee declines
+    Pending --> Withdrawn: Inviter withdraws
+    Accepted --> Active: Either player starts
+    Active --> Ready: Required answers are saved
+    Ready --> Active: Reveal another round or refine a date
+    Ready --> Completed: Reveal final results
+    Active --> Completed: Agree on a plan or finish planning
+    Accepted --> Cancelled: Leave
+    Active --> Cancelled: Leave
+    Ready --> Cancelled: Leave
+    Pending --> Expired: Invitation expires
+    Accepted --> Expired: Session expires
+    Active --> Expired: Session expires
+    Ready --> Expired: Session expires
+    Completed --> Pending: Replay creates a new invitation
+```
+
+Every game keeps its own content snapshot. Survey answers and Build a Date choices stay private until both players finish and one chooses Reveal. The guessing games expose only the statements or category and options needed for the current turn. A custom favourite is revealed after the author reviews the guess. The server sends `games_changed` or `game_access_changed` after commit with empty payloads. The latter clears cached game views on revocation. Reconnects reload authorized state. Game cards and notifications stay separate from message search and previews.
+
 ## Matching and discovery
 
 ```mermaid

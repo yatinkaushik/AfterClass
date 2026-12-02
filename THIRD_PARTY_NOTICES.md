@@ -14,6 +14,7 @@ AfterClass has no open-source license for its own source or artwork. The reposit
 | Fonts | Operating-system font stacks | The repository distributes no font files. |
 | Campus references | Campus names and publicly named venues used as plain text | No campus photograph, seal or university logo ships with the source. AfterClass is independent and does not imply university endorsement. |
 | Voice and music | Local microphone input for voice, textual music preferences for discovery | The repository publishes no voice recordings or music files. |
+| Conversation games | Original questions and interface text authored for AfterClass. Existing Lucide icons and plain-text names of artists and works in curated choices. | The repository publishes no commercial game packs, recordings, lyrics or film assets. The Lucide notice continues to apply. |
 | `docs/assets/screenshots/` | AfterClass UI captured on an isolated local instance with fictional seed data and procedural illustrations | Curated for project documentation. The same UI icon notices apply. No account credentials, uploads or browser chrome are included. |
 | Historical screenshots and generated output | Early documentation renders, test media and TypeScript cache | Excluded from the proposed public history. The untouched historical Git bundle and local runtime artifacts stay private. |
 

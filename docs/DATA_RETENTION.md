@@ -16,6 +16,7 @@
 | Conversation voice | DB (`chat_voice`) | Voice messages | Active eligible match participants who can still see the message |
 | Conversation preferences and state | DB (`chat_preferences`, `conversation_settings`) | Opening Moves, Match Notes and private conversation settings | Owner. Opening Moves and Match Notes are also visible to eligible romantic matches. |
 | Reactions and participant hides | DB (`message_reactions`, `hidden_messages`) | Reactions and private message visibility | Eligible participants see reaction totals. A hide applies only to its owner. |
+| Conversation games | DB (`games`, `game_submissions`, `game_operations`, `hidden_games`, `game_notices`, `muted_campus_games`) | Invitations, progress, revealed results, saved date suggestions and participant preferences | Eligible participants see only their authorized game state. A hide applies only to its owner. |
 | Report snapshots | DB (`chat_report_evidence`) | Copy of text or audio at the time it was reported | Authorized campus moderators during pending review and before expiry |
 | Reports & Audit Logs | DB (`reports`, `admin_audit_logs`) | Safety & moderation accountability | Campus moderators |
 | Verification Evidence | `storage/uploads/verification/` | Manual pose check | Owner & campus moderators while `pending`; deleted on review |
@@ -42,6 +43,13 @@ SQLite uses secure deletion on application connections. WAL files and historical
 - Deleting for everyone within the configurable 24-hour window clears live content and leaves a neutral placeholder. Deleting for me records a private hide. Editing is available for 15 minutes by default. Edits replace the live text. A snapshot already retained for a report stays available to authorized moderators during pending review for up to 30 days (`CHAT_REPORT_RETENTION_DAYS`). Ordinary chat users have no edit-history view.
 - Account deletion cascades to romantic messages, audio, snapshots tied to that account’s reports, reactions, and private preferences. The account export provides up to 100 visible, own sent messages at a time and includes protected download links for still-authorized audio. `GET /api/v1/profile/export/chat?before_id=…` returns earlier pages.
 - Existing SQLite backups and restores include chat WAVs and report copies. Protect the database, WAL and snapshots as private media. Copies already downloaded or captured by another participant cannot be remotely erased.
+
+### Conversation games
+
+- Defaults allow six live games per participant (`GAME_MAX_ACTIVE`) and five new invitations per sender per hour (`GAME_INVITES_PER_HOUR`). Pending invitations expire after 72 hours (`GAME_INVITE_HOURS`). Accepted games expire after 14 days (`GAME_ACTIVE_DAYS`). A Campus conversation’s earlier deadline takes precedence.
+- Completed history and closed metadata have a default 90-day retention (`GAME_HISTORY_DAYS`), with earlier Campus conversation pruning where applicable. Hourly maintenance and the moderator retention action delete expired submissions, action digests and notices, and prune old sessions in bounded batches. Access checks enforce expiry immediately. Leaving a game or ending its conversation clears its live answers and plans and preserves any independently authorized report evidence for its existing retention window.
+- Account deletion cascades to game data for both participants and clears associated notices. Export includes the owner’s retained submissions, question snapshots and session state. `GET /api/v1/profile/export/games?before=…` returns earlier pages of up to 50 games. Hidden history and the other participant’s submissions are excluded.
+- Game data consists of bounded text, options and short state records in SQLite. No game files or new backup service are required. Use the existing database backup and restoration procedures, protect SQLite snapshots and the WAL, and reapply outstanding deletion requests after restoration.
 
 ## 3. Export & Account Deletion
 

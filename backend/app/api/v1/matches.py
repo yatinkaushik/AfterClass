@@ -13,6 +13,7 @@ from app.matching.engine import shared_music_taste
 from app.matching.preferences import normalize, public_attributes
 from app.models import Match, Message, Notification, Report, Swipe, User
 from app.models.chat import ChatPreferences, ChatReportEvidence, ChatVoice, ConversationSettings, HiddenMessage, MessageReaction
+from app.models.games import Game
 from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.schemas.chat import ChatPreferencesDraft, ConversationUpdate, MessageEdit, ReactionUpdate
@@ -26,6 +27,7 @@ from app.services.chat import (
 from app.services.chat import chat_write as _chat_write
 from app.services.chat import get_user_match as _get_user_match
 from app.services.chat import partner_id as _partner
+from app.services.games import delete_game_notices, end_games
 from app.services.notifications import add_notification, push_notification
 from app.services.profile_voice import voice_duration_ms
 from app.utils.profile_helpers import serialize_preview
@@ -198,6 +200,8 @@ async def update_settings(match_id: int, payload: ConversationUpdate,
         state.reminder_due_at = utcnow() + timedelta(hours=state.reminder_hours)
     if state.muted or state.archived or "reminder_hours" in payload.model_fields_set:
         _clear_reminders(db, match.id, current_user.id)
+    if state.muted or state.archived:
+        delete_game_notices(db, db.query(Game.seq).filter_by(match_id=match.id).statement, current_user.id)
     db.add(state)
     result = settings_output(state)
     db.commit()
@@ -233,6 +237,7 @@ async def unmatch(match_id: int, current_user: User = Depends(get_current_verifi
     users = (match.user1_id, match.user2_id)
     match.is_active = False
     _clear_reminders(db, match.id)
+    end_games(db, Game.match_id == match.id, utcnow())
     db.commit()
     for user_id in users:
         await ws_manager.send_to_user(user_id, "conversation_closed", {"match_id": match_id})

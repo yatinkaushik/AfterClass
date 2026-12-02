@@ -14,6 +14,7 @@ AfterClass is a campus-exclusive dating, discovery and social connection platfor
 | Personality profiles | Written prompts, photo captions, photo-specific likes and comments, protected voice prompts, and polls that can accompany a like or note |
 | Discovery | Most Compatible, Standouts, Same Frequency, Common Ground, New Faces and Second Chance alongside For You. Matching preferences support disclosure controls and dealbreakers. Music compatibility uses shared preferences, and Weekly Pick offers a separate recommendation. |
 | Matches and conversations | Incoming and outgoing likes, mutual matching, Secret Crush, Blind Match, private Opening Moves and Match Notes, voice messages, reactions, contextual replies, editing, withdrawal, message search, and opt-in reminders |
+| Conversation games | Vibe Check, Two Truths and a Lie, Build a Date, Rapid Fire, Would You Rather, and Guess My Favourite, with private answers, mutual reveal and replay |
 | Campus life | Hangouts, Free After Class, moderated Campus Events, opt-in event partner discovery, Study Buddy, Daily Question, and campus date ideas |
 | Safety and access | Blocking, reporting, pause and incognito modes, data export and deletion, a campus moderation dashboard, and an installable PWA with an offline fallback |
 
@@ -48,7 +49,7 @@ Set-Location AfterClass
 .\scripts\start.ps1
 ```
 
-Setup copies `.env.example` to a local `.env` when absent, creates the Python virtual environment, installs dependencies, applies Alembic migrations, and seeds a fresh SQLite database with fictional accounts and events. Start opens loopback listeners for the [web app](http://localhost:5173) and [development API](http://127.0.0.1:8000/docs). Open the app and select a demo account in the sign-in dialog. For registration testing, use a made-up address on the selected campus domain and read the verification code from the development outbox. The outbox writes to disk. No SMTP account is needed.
+Setup copies `.env.example` to a local `.env` when absent, creates the Python virtual environment, installs dependencies, applies Alembic migrations, and seeds a fresh SQLite database with fictional accounts, games and events. Start opens loopback listeners for the [web app](http://localhost:5173) and [development API](http://127.0.0.1:8000/docs). Open the app and select a demo account in the sign-in dialog. For registration testing, use a made-up address on the selected campus domain and read the verification code from the development outbox. The outbox writes to disk. No SMTP account is needed.
 
 To run the migration and fictional seed commands separately, work from `backend/` after setup:
 
@@ -74,7 +75,7 @@ Pop-Location
 
 The test script runs Pytest, Vitest, TypeScript checks and the Vite production build. Browser workers get separate SQLite databases, upload directories and local outboxes. [Test report](docs/TEST_REPORT.md)
 
-Phase 2M.4 verification passed 66 backend tests, 2 Vitest tests, and all 59 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Enhanced Conversations verification](docs/PHASE_2M_PROGRESS.md#2m4-verification)
+Phase 2M.5 verification passed 80 backend tests, 2 Vitest tests, and all 63 Playwright tests with each of one and two workers. TypeScript and the production build also passed. [Interactive Dating Games verification](docs/PHASE_2M_PROGRESS.md#2m5-verification)
 
 ## Security and privacy
 
@@ -91,7 +92,6 @@ AfterClass is under active development. The application has never been publicly 
 
 | Track | Planned work |
 | --- | --- |
-| Conversations | Interactive Dating Games |
 | Community | Double Dates and Campus Moments |
 | Experiences | Music and Date Experiences |
 | Release | Product Polishing, Final Production Verification, Cloud Staging, and Invite-only Beta |

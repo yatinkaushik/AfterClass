@@ -49,5 +49,11 @@ class ConnectionManager:
             except (RuntimeError, WebSocketDisconnect):
                 self.disconnect(user_id, socket)
 
+    async def revoke_game_views(self, user_ids) -> None:
+        for user_id in user_ids:
+            if user_id in self._connections:
+                await self.send_to_user(user_id, "game_access_changed", {})
+                await self.send_to_user(user_id, "notification", {})
+
 
 ws_manager = ConnectionManager()

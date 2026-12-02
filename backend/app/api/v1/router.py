@@ -8,6 +8,7 @@ from app.api.v1 import (
     campus_hub,
     campuses,
     discovery,
+    games,
     matches,
     notifications,
     profile,
@@ -25,6 +26,7 @@ api_router.include_router(blind_match.router)
 api_router.include_router(activities.router)
 api_router.include_router(campus_hub.router)
 api_router.include_router(matches.router)
+api_router.include_router(games.router)
 api_router.include_router(notifications.router)
 api_router.include_router(safety.router)
 api_router.include_router(admin.router)

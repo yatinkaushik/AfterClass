@@ -6,7 +6,8 @@
 - **2M.2 Advanced Discovery and Matching** — seven discovery collections, a daily recommendation, optional profile details, and strict or flexible matching preferences.
 - **2M.3 Campus Availability and Events** — Free After Class, campus events and partners, Study Buddy, and scoped activity conversations.
 - **2M.4 Enhanced Conversations** — private conversation introductions, voice messages, message interactions, search, and reminders.
-- **Next task** — scope Interactive Dating Games in a later phase. Cloud deployment remains postponed.
+- **2M.5 Interactive Dating Games** — six asynchronous games, conversation invitations, private progress, mutual reveal and replay.
+- **Next task** — Double Dates. Cloud deployment remains postponed.
 
 Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
 
@@ -132,3 +133,30 @@ The WebSocket sends `conversation_updated` on content changes, `message_visibili
 - Light and dark themes passed at 360×800, 390×844, 430×932, 768×1024, and 1440×900. Ten screenshots are stored locally in the ignored `frontend/playwright-report/phase-2m4/` directory. Physical microphone and mobile hardware testing remain outstanding.
 - Fresh and copied-database upgrades passed SQLite integrity and foreign-key checks. The backed-up normal database upgrade preserved every legacy field across 29 tables and all 16,526 upload hashes, including the historical test files. The normal loopback app passed readiness and the chat route rejected guest access.
 - npm audit reported zero vulnerabilities and pip-audit reported no known vulnerabilities in the installed Python environment. Docker Compose validation passed with placeholder settings. The Docker engine was unavailable for container regression runs.
+
+## 2M.5 Interactive Dating Games
+
+Chat and accepted Campus Hub conversations share one Games hub. Romantic matches can invite a partner to any of six games. Campus and Study Buddy conversations get Rapid Fire and Would You Rather with non-romantic question categories. Games use their own cards and history inside the conversation. Players can decline, withdraw, leave, hide their history or return to chat at any time. Anonymous Blind Match keeps its existing functionality until mutual identity reveal.
+
+| Game | How it plays |
+| --- | --- |
+| Vibe Check | 60 questions across 10 categories. Choose or skip five or ten prompts, then compare only the questions both players answered. |
+| Two Truths and a Lie | Alternate authors over two or four rounds. The author writes three statements and privately identifies the invented one. The guesser gets the statements. The reveal includes the answer and optional explanation. |
+| Build a Date | Pick private preferences in seven categories and reveal a joint suggestion. Firm conflicts require a revision or an optional finish without agreement. A revision invalidates both confirmations. Both players confirm the same revision before the plan can be saved and shared into chat. |
+| Rapid Fire | 52 short-text and choice prompts across eight categories. Five- and ten-question rounds reveal after both players answer or skip every question. |
+| Would You Rather | 56 original choices. Answer independently over five or ten questions and compare shared and different choices. |
+| Guess My Favourite | Alternate authors over two or four rounds across ten categories. Pick a curated option or write a custom favourite. The author judges free-text guesses as correct, close or different before the reveal. |
+
+The v1 content library uses stable question IDs and stores a question and option snapshot per game. New survey rounds prefer questions outside the eight most recent games of that kind in the conversation. Results are factual comparisons and include optional discussion starters. Build a Date uses generic activity options and explicit mutual confirmation. Players arrange any actual meeting themselves.
+
+Migration `9cc6ea3d51b7` adds six tables for sessions, submissions, action retries, history hides, notification links and private Campus game-notification settings. Serialized SQLite writes and uniqueness constraints prevent duplicate live invitations and submissions. The server checks scope, turn, expiry and plan revision. Its WebSocket events refresh authorized HTTP state and omit game answers. The notification center uses generic invitation, turn, reveal and completion notices, with the existing romantic mute and archive settings and a Campus conversation toggle. [Game architecture](ARCHITECTURE.md#conversation-games) · [Game authorization](SECURITY.md#conversation-games) · [Limits and retention](DATA_RETENTION.md#conversation-games)
+
+Fresh development seeds include eight game examples between two existing fictional accounts. The normal database receives the additive schema upgrade and keeps its existing content. Games store text and identifiers in SQLite and use its existing backup process.
+
+### 2M.5 verification
+
+- Pytest passed all 80 tests, including the existing production security regressions. Game coverage includes all six rulesets, concurrent final answers and reveal, replay, invitation quotas and expiry, answer secrecy in HTTP and real WebSocket frames, plan revisions, campus isolation, activity consent, lifecycle revocation, moderation, export, deletion and retention.
+- Both Vitest tests, TypeScript and the production bundle passed. All 63 Playwright tests passed with one worker and with two workers. Browser coverage includes resuming after refresh and reconnect, retrying a failed submission, mutual plan confirmation, private hides, keyboard focus and the Study Buddy catalogue.
+- Chromium verification covered light and dark at 360×800, 390×844, 430×932, 768×1024 and 1440×900. Fourteen screenshots stay in the ignored `frontend/playwright-report/phase-2m5/` directory. Physical-device testing remains outstanding.
+- Fresh and legacy-database upgrades passed integrity and foreign-key checks. The normal SQLite upgrade preserved 195 rows across all 35 existing tables and all 16,526 upload hashes, including the historical test files. The restarted loopback frontend and database passed readiness, and guest game requests returned 401 with private no-store caching.
+- npm audit and pip-audit reported no known vulnerabilities. Docker Compose configuration passed with example settings. Container runtime tests remain outstanding because the Docker engine was unavailable.

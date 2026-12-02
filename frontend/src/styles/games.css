@@ -1,0 +1,172 @@
+.interaction-dialog.game-dialog {
+  width: min(100%, 45rem);
+  max-height: min(94dvh, 52rem);
+}
+.game-dialog .interaction-dialog-header {
+  position: sticky;
+  top: -1rem;
+  z-index: 1;
+  min-height: 54px;
+  padding: .4rem 0;
+  background: var(--ac-surface);
+}
+.game-dialog .interaction-dialog-header h2 { font-size: clamp(1.3rem, 3.5vw, 1.65rem); }
+.game-description, .game-notification-row, .game-catalogue-card small { color: var(--ac-muted); }
+.game-stack { display: grid; min-width: 0; gap: .85rem; }
+.game-actions, .game-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.game-tabs button[aria-pressed="true"], .game-notification-row button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ac-rose) 50%, var(--ac-border));
+  color: var(--ac-rose-ink);
+  background: color-mix(in srgb, var(--ac-rose) 13%, var(--ac-surface));
+}
+.game-catalogue {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .65rem;
+}
+.game-catalogue-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: .55rem;
+  border: 1px solid var(--ac-border);
+  border-radius: 1rem;
+  padding: .8rem;
+  background: color-mix(in srgb, var(--ac-surface-2) 70%, var(--ac-surface));
+}
+.game-catalogue-heading, .game-room-heading {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-width: 0;
+}
+.game-room-heading h3, .game-catalogue-heading h3 { font-weight: 800; }
+.game-room-heading h3 { font-size: 1.28rem; margin-bottom: 0 !important; }
+.game-catalogue-card p { font-size: .9rem; }
+.game-catalogue-card small { font-size: .77rem; }
+.game-tile {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--ac-lavender);
+  background: color-mix(in srgb, var(--ac-lavender) 15%, var(--ac-surface));
+  border-radius: .85rem;
+}
+.game-tile[data-game="date"], .game-tile[data-game="truths"] {
+  color: var(--ac-rose-ink);
+  background: color-mix(in srgb, var(--ac-rose) 15%, var(--ac-surface));
+}
+.game-thread-slot:empty { display: none; }
+.game-shelf, .game-list { display: grid; gap: .45rem; min-width: 0; }
+.game-shelf { margin-top: .35rem; max-width: min(100%, 26rem); }
+.game-thread-card {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .65rem;
+  padding: .6rem .8rem;
+  min-height: 52px;
+  width: 100%;
+  text-align: left;
+  color: var(--ac-lavender);
+  border: 1px solid color-mix(in srgb, var(--ac-lavender) 32%, var(--ac-border));
+  border-radius: .85rem;
+  background: color-mix(in srgb, var(--ac-lavender) 8%, var(--ac-surface));
+}
+.game-thread-card strong, .game-thread-card small { display: block; white-space: normal; }
+.game-thread-card strong { color: var(--ac-text); }
+.game-thread-card small { color: var(--ac-muted); }
+.chat-games-button { color: var(--ac-lavender); }
+.chat-thread-header .chat-games-button { width: 44px; }
+.game-back, .game-campus-entry { justify-self: start; }
+.game-round { padding: .9rem; border: 1px solid var(--ac-border); background: var(--ac-surface-2); border-radius: 1rem; }
+.game-round h3 { font-size: 1.15rem; }
+.game-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .3rem;
+  font-size: .84rem;
+  color: var(--ac-muted);
+}
+.game-progress progress { width: 100%; grid-column: 1 / -1; height: .5rem; accent-color: var(--ac-rose); }
+.game-options { border: 0; min-width: 0; padding: 0; display: grid; gap: .45rem; }
+.game-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  text-align: left;
+  min-height: 48px;
+  padding: .6rem .8rem;
+  border: 1px solid var(--ac-border);
+  border-radius: .75rem;
+  color: var(--ac-text);
+  background: var(--ac-surface);
+}
+.game-choice[aria-pressed="true"] {
+  border-color: var(--ac-rose);
+  color: var(--ac-rose-ink);
+  background: color-mix(in srgb, var(--ac-rose) 11%, var(--ac-surface));
+}
+.game-dialog label { display: grid; gap: .3rem; font-size: .9rem; }
+.game-dialog :is(select, textarea, input:not([type="checkbox"])) {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+  color: var(--ac-text);
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  border-radius: .65rem;
+  padding: .4rem .55rem;
+}
+.game-dialog .game-catalogue-card select { flex: 1 1 7rem; min-width: 0; width: auto; max-width: 11rem; }
+.game-dialog :is(select, textarea, input, summary):focus-visible {
+  outline: 2px solid var(--ac-lavender);
+  outline-offset: 2px;
+}
+.game-dialog summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
+.game-dialog .game-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.game-check input { accent-color: var(--ac-rose); width: 1.1rem; height: 1.1rem; }
+.game-waiting, .game-starter, .game-confirm {
+  background: color-mix(in srgb, var(--ac-lavender) 8%, var(--ac-surface-2));
+  border-radius: .85rem;
+  padding: .75rem;
+}
+.game-starter, .game-notification-row p { display: flex; align-items: center; gap: .45rem; }
+.game-starter svg { flex-shrink: 0; color: var(--ac-lavender); }
+.game-result-lead { font-weight: 750; }
+.game-results, .game-date-inputs { display: grid; gap: .45rem; }
+.game-results > li, .game-date-field {
+  min-width: 0;
+  display: grid;
+  gap: .35rem;
+  border: 1px solid var(--ac-border);
+  border-radius: .85rem;
+  padding: .65rem .75rem;
+  background: var(--ac-surface-2);
+}
+.game-results small { color: var(--ac-muted); }
+.game-results dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  margin: 0;
+}
+.game-results dt { font-size: .8rem; color: var(--ac-muted); }
+.game-results dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.game-results ul { display: grid; gap: .25rem; }
+.game-marker { font-size: .8rem; color: var(--ac-rose-ink); margin-inline-start: .3rem; }
+.game-room-footer { border-top: 1px solid var(--ac-border); padding-top: .7rem; }
+.game-notification-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .9rem; }
+.game-quiet { color: var(--ac-muted); }
+@media (min-width: 660px) {
+  .game-dialog .interaction-dialog-header { top: -1.25rem; }
+  .game-date-inputs, .game-date-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-choice { transition: background-color var(--ac-dur-fast), border-color var(--ac-dur-fast); }
+  .game-room [data-testid="game-reveal"], .game-room [data-testid="date-plan"] { animation: game-arrive var(--ac-dur-normal) ease-out; }
+  @keyframes game-arrive { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+}

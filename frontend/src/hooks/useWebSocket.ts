@@ -38,14 +38,14 @@ export function useRealtimeSocket() {
         if (stopped) return;
         attempt = 0;
         if (connectedBefore) {
-          for (const key of ["messages", "message-search", "chat-context"]) {
+          for (const key of ["messages", "message-search", "chat-context", "games"]) {
             void queryClient.resetQueries({ queryKey: [key] });
           }
         }
         connectedBefore = true;
         setConnection("connected");
         invalidate("matches", "messages", "match-summary", "message-search", "chat-context",
-          "notifications", "likes", "secret-crushes", "blind-match");
+          "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
           if (Date.now() - lastPong > 45_000) current.close();
@@ -66,12 +66,18 @@ export function useRealtimeSocket() {
             case "message_visibility_changed": {
               const { match_id, message_id, hidden } = event.payload;
               if (!Number.isSafeInteger(match_id)) break;
+              if (event.type === "conversation_closed") void queryClient.resetQueries({ queryKey: ["games", "match", match_id] });
               if (event.type === "message_visibility_changed" && !Number.isSafeInteger(message_id)) break;
               void forgetChatContent(queryClient, match_id, message_id, hidden === true).then(() =>
                 invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "notifications"));
               break;
             }
-            case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes"); break;
+            case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes", "games"); break;
+            case "games_changed": invalidate("games"); break;
+            case "game_access_changed":
+              void queryClient.resetQueries({ queryKey: ["games"] });
+              invalidate("campus-hub", "notifications");
+              break;
             case "typing":
               setTyping(event.payload.match_id);
               window.clearTimeout(typingTimer);

@@ -8,7 +8,8 @@ from app.schemas import NotificationOut
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.notifications import CATEGORIES, PREFERENCES_KEY, preferences
-from app.services.chat import chat_enabled, eligible_matches, is_hidden
+from app.services.chat import chat_enabled, eligible_matches, is_hidden, utcnow
+from app.services.games import allowed_game_notices
 from app.utils.profile_helpers import calculate_age
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -47,7 +48,10 @@ def list_notifications(
             ConversationSettings.muted.is_(False), ConversationSettings.archived.is_(False),
             ConversationSettings.reminder_hours.is_not(None),
         )}
+    game_notices = allowed_game_notices(db, current_user, [row.id for row in rows if row.type == "game"], utcnow())
     for row in rows:
+        if row.type == "game" and row.id not in game_notices:
+            continue
         if row.chat_message_id is not None and row.chat_message_id not in allowed_messages:
             continue
         if row.type == "conversation_reminder" and row.link not in allowed_reminders:
@@ -90,6 +94,8 @@ def update_preferences(
     profile.personality_json = {**(profile.personality_json or {}), PREFERENCES_KEY: updated}
     if changes.get("conversation_reminder") is False:
         db.query(Notification).filter_by(user_id=current_user.id, type="conversation_reminder").delete()
+    if changes.get("game") is False:
+        db.query(Notification).filter_by(user_id=current_user.id, type="game").delete()
     db.commit()
     return updated
 

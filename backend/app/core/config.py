@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     CHAT_REPORT_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
     CHAT_EDIT_MINUTES: int = Field(default=15, ge=1, le=1440)
     CHAT_WITHDRAW_HOURS: int = Field(default=24, ge=1, le=168)
+    GAME_MAX_ACTIVE: int = Field(default=6, ge=1, le=16)
+    GAME_INVITES_PER_HOUR: int = Field(default=5, ge=1, le=20)
+    GAME_INVITE_HOURS: int = Field(default=72, ge=1, le=168)
+    GAME_ACTIVE_DAYS: int = Field(default=14, ge=1, le=30)
+    GAME_HISTORY_DAYS: int = Field(default=90, ge=1, le=365)
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")
 
     # Email delivery

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.api.v1.blind_match import end_blind_activity, notify_blind_change
@@ -12,6 +13,7 @@ from app.core.config import settings
 from app.matching.preferences import DiscoveryPreferences
 from app.core.database import get_db
 from app.models import PhotoVerificationRequest, Profile, Swipe, User
+from app.models.games import Game
 from app.models.models import ProfileVoice
 from app.moderation.guardrails import check_text_safety
 from app.schemas import DiscoveryCardOut, OnboardingOut, OnboardingUpdate, PhotoOrder, ProfileOut, ProfileUpdate
@@ -20,7 +22,8 @@ from app.services.profile_voice import MAX_VOICE_BYTES, voice_duration_ms
 from app.security.deps import authenticate_access_token, bearer_scheme, get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections, export_campus_data
-from app.services.chat import export_chat
+from app.services.chat import export_chat, utcnow
+from app.services.games import end_games, export_games, game_participant, game_peers, revoke_game_notices
 from app.services.media import MAX_UPLOAD_BYTES, media_service
 from app.utils.profile_helpers import (
     DISCOVERY_MAX_AGE, DISCOVERY_MIN_AGE, ONBOARDING_STEP,
@@ -164,11 +167,16 @@ async def update_my_profile(
         profile.personality_json = {
             **(profile.personality_json or {}), DISCOVERY_MIN_AGE: minimum, DISCOVERY_MAX_AGE: maximum,
         }
+    game_partners = []
     if payload.is_paused is True or payload.is_incognito is True:
-        close_connections(db, current_user.id, now=datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        game_partners = game_peers(db, current_user.id)
+        close_connections(db, current_user.id, now=now)
+        end_games(db, and_(Game.campus_request_id.is_not(None), game_participant(current_user.id)), now)
     affected = end_blind_activity(db, current_user.id) if leave_blind else []
     db.commit()
     await notify_blind_change(*affected)
+    await ws_manager.revoke_game_views(game_partners)
     return serialize_profile(current_user, profile)
 
 
@@ -483,6 +491,8 @@ async def delete_my_account(
     photo_ids = [photo["id"] for photo in profile.photos_json or []] if profile else []
     evidence_ids = db.scalars(db.query(PhotoVerificationRequest.image_id).filter_by(user_id=user_id).statement).all()
     affected = end_blind_activity(db, user_id)
+    game_partners = game_peers(db, user_id)
+    revoke_game_notices(db, user_id)
     db.delete(current_user)
     db.commit()
     for photo_id in photo_ids:
@@ -490,6 +500,7 @@ async def delete_my_account(
     for image_id in evidence_ids:
         remove_photo(image_id, evidence=True)
     await ws_manager.close_invalid(user_id)
+    await ws_manager.revoke_game_views(game_partners)
     await notify_blind_change(*affected)
 
 
@@ -509,6 +520,7 @@ def export_my_data(
         "profile": serialize_profile(current_user, profile).model_dump() if profile else None,
         "campus_hub": export_campus_data(db, current_user.id),
         "chat": export_chat(db, current_user),
+        "games": export_games(db, current_user, utcnow()),
         "sent_poll_interactions": [
             {"target_user_id": swipe.to_user_id, "response": swipe.poll_context_json, "note": swipe.note}
             for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id, liked_item_type="poll")
@@ -521,6 +533,13 @@ def export_chat_page(response: Response, before_id: int | None = Query(default=N
                      current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     return export_chat(db, current_user, before_id)
+
+
+@router.get("/export/games")
+def export_games_page(response: Response, before: int | None = Query(default=None, gt=0, le=2**63 - 1),
+                      current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return export_games(db, current_user, utcnow(), before)
 
 
 def _latest_verification(db: Session, user_id: int) -> PhotoVerificationRequest | None:

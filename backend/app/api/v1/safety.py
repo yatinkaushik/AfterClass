@@ -1,18 +1,20 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.api.v1.discovery import _available_profile, _positive_swipe
 from app.api.v1.matches import _chat_write
 from app.core.database import get_db
 from app.models import BlindMatchSession, Block, Match, Profile, Report, User
+from app.models.games import Game
 from app.models.models import ProfileVoice
 from app.schemas import MatchUserPreview, ReportCreate
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections
+from app.services.games import end_games, game_participant
 from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -40,7 +42,9 @@ async def block_user(
     if not existing:
         db.add(Block(blocker_id=current_user.id, blocked_id=target_user_id))
 
-    close_connections(db, current_user.id, peer_id=target.id, now=datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    close_connections(db, current_user.id, peer_id=target.id, now=now)
+    end_games(db, and_(game_participant(current_user.id), game_participant(target.id)), now)
     u1, u2 = sorted([current_user.id, target_user_id])
     match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
     if match:
@@ -63,6 +67,7 @@ async def block_user(
             await ws_manager.send_to_user(user_id, "conversation_closed", {"match_id": match_id})
     else:
         await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
+    await ws_manager.revoke_game_views((current_user.id, target_user_id))
     return {"ok": True, "blocked_user_id": target_user_id}
 
 

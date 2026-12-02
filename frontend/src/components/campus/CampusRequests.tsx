@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Gamepad2 } from "lucide-react";
 import { InteractionDialog } from "@/components/InteractionDialog";
+import { GameShelf, GamesHub } from "@/components/games/GamesHub";
 import { SafetyModal } from "@/components/SafetyModal";
 import { activityLabels, intentionLabels, studyLabels, timeLabel, QueryState, useHub, useHubAction, hub } from "@/components/campus/HubControls";
 import { apiFetch } from "@/lib/api";
@@ -16,6 +18,7 @@ const conversationTypes = { availability: "Free After Class", study: "Study Budd
 
 function Conversation({ invitation, zone, onClose }: { invitation: Invitation; zone?: string; onClose: () => void }) {
   const [draft, setDraft] = useState("");
+  const [games, setGames] = useState<string | true>();
   const [older, setOlder] = useState<Message[]>([]);
   const [before, setBefore] = useState<number | null>();
   const retry = useRef<{ content: string; id: string } | undefined>(undefined);
@@ -46,6 +49,10 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
           <p>{message.content}</p><small>{timeLabel(message.created_at, zone)}</small>
         </li>)}
       </ol> : <p>Say hello or suggest a public campus meeting spot.</p>}
+      <GameShelf scope="campus" conversationId={invitation.id} onSelect={setGames} />
+      <button className="interaction-button game-campus-entry" onClick={() => setGames(true)}>
+        <Gamepad2 size={18} aria-hidden="true" /> Conversation games
+      </button>
       <details>
         <summary>Conversation starters</summary>
         <div className="campus-hub-actions">{suggestions.map(suggestion =>
@@ -67,6 +74,10 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
         <button className="interaction-button primary" disabled={!draft.trim() || sending.isPending}>Send message</button>
       </form>
     </>}
+    {games && !messages.isError && <GamesHub scope="campus" conversationId={invitation.id} partner={invitation.peer_name}
+      partnerId={invitation.peer_id} initialGame={typeof games === "string" ? games : undefined}
+      onClose={() => setGames(undefined)}
+      onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
   </InteractionDialog>;
 }
 

@@ -16,7 +16,8 @@ from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
 from app.scripts.seed import seed_database
 from app.services.campus_hub import cleanup_campus_hub
-from app.services.chat import cleanup_chat, due_reminders
+from app.services.chat import chat_write, cleanup_chat, due_reminders
+from app.services.games import cleanup_games
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger("afterclass.app")
@@ -27,6 +28,8 @@ def _maintain_conversations() -> list[int]:
         now = datetime.now(timezone.utc)
         with SessionLocal() as db:
             with db.begin():
+                chat_write(db)
+                cleanup_games(db, now)
                 cleanup_campus_hub(db, now)
                 cleanup_chat(db, now)
             return due_reminders(db, now)
@@ -51,7 +54,7 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         if not settings.is_production:
-            seed_database(db, include_demo=settings.APP_ENV == "development")
+            seed_database(db, include_demo=settings.is_development, include_game_examples=settings.is_development)
     finally:
         db.close()
     retention = asyncio.create_task(_campus_retention())
@@ -106,7 +109,7 @@ def create_app() -> FastAPI:
 
         response = await call_next(request)
         if request.url.path.startswith(('/api/v1/campus-hub/', '/api/v1/matches', '/api/v1/notifications',
-                                        '/api/v1/admin/reports')):
+                                        '/api/v1/admin/reports', '/api/v1/games/')):
             response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
