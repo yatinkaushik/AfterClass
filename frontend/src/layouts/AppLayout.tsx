@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,8 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { clearMomentDrafts } from "@/lib/momentDrafts";
+import { useVisibleDeadline } from "@/hooks/useVisibleDeadline";
 import { NotificationList } from "@/components/NotificationList";
 import "@/styles/likes.css";
 import { BrandMark } from "@/components/BrandMark";
@@ -38,6 +40,8 @@ export function AppLayout() {
     queryKey: ["me"],
     queryFn: () => apiFetch<Profile>("/api/v1/profile/me"),
   });
+  const userId = profile?.user_id;
+  useEffect(() => { if (userId) clearMomentDrafts(userId); }, [userId]);
 
   const inbox = useQuery({
     queryKey: ["notifications"],
@@ -45,7 +49,8 @@ export function AppLayout() {
     refetchInterval: 30000,
   });
 
-  const notifications = inbox.data ?? [];
+  const now = useVisibleDeadline((inbox.data ?? []).map(row => row.expires_at));
+  const notifications = (inbox.data ?? []).filter(row => !row.expires_at || Date.parse(row.expires_at) > now);
   const unreadNotifs = notifications.filter((n) => !n.is_read).length;
 
   const navItems = [

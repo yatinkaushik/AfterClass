@@ -51,6 +51,9 @@ function InteractionContext({ card, category, me, detailed = false }: {
       {card.liked_item_type === "daily_answer" && <div className="like-item"><p>
         {sent ? "You liked a Daily Question answer" : "Liked your Daily Question answer"}
       </p></div>}
+      {card.liked_item_type === "moment" && <div className="like-item"><p>
+        {sent ? "You liked a Campus Moment" : "Liked your Campus Moment"}
+      </p></div>}
       {card.liked_you_note && (
         <blockquote>
           <span>{sent ? "Sent " : ""}{card.interaction_kind === "super_note" ? "Super Note" : "Compliment"}</span>

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.core.config import settings
@@ -15,6 +15,22 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB
 MAX_IMAGE_SIDE = 6000
 MAX_IMAGE_PIXELS = 22_000_000
 IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+IMAGE_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+async def read_upload(request: Request, maximum: int, *, content_types: set[str]) -> bytes:
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in content_types:
+        raise HTTPException(415, "Choose a supported media format.")
+    length = request.headers.get("content-length", "")
+    if length.isdecimal() and (len(length) > 20 or int(length) > maximum):
+        raise HTTPException(413, "This upload is too large.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > maximum:
+            raise HTTPException(413, "This upload is too large.")
+        data.extend(chunk)
+    return bytes(data)
 
 
 def decode_photo(raw_bytes: bytes) -> Image.Image:
@@ -41,6 +57,18 @@ def decode_photo(raw_bytes: bytes) -> Image.Image:
         )
 
     return img
+
+
+def compact_webp(raw: bytes, *, large_image_error: str) -> bytes:
+    image = decode_photo(raw)
+    image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+    image.info.clear()
+    with io.BytesIO() as buffer:
+        image.save(buffer, "WEBP", quality=84, method=4)
+        data = buffer.getvalue()
+    if len(data) > 750_000:
+        raise HTTPException(413, large_image_error)
+    return data
 
 
 class MediaStorageService(ABC):

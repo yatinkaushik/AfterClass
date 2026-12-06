@@ -20,11 +20,15 @@ from app.models import (
 from app.models.models import ProfileVoice
 from app.models.chat import ChatReportEvidence, ChatVoice
 from app.models.double_dates import DoubleDateMediaReport, GroupMember, GroupMessage, GroupVoice, Pair, PairPhoto
+from app.models.moments import Moment, MomentReport
 from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, ReportResolveRequest
 from app.security.deps import get_current_admin_user
 from app.services.campus_hub import close_connections
 from app.services.games import end_games, game_participant, game_peers
 from app.services.double_dates import account_exit, signals as double_date_signals
+from app.services.chat import aware
+from app.services.moment_lifecycle import audience_targets, author_targets, close_moment, moment_notice, signals as moment_signals
+from app.services.moments import read_snapshot
 from app.services.retention import run_retention_cleanup
 from app.api.v1.matches import _chat_write
 from app.api.v1.profile import remove_photo
@@ -58,8 +62,11 @@ def list_reports(
     before_id: int | None = Query(default=None, gt=0, le=2**63 - 1),
     limit: int = Query(default=100, ge=1, le=100),
 ) -> list[ReportOut]:
+    read_snapshot(db)
+    now = datetime.now(timezone.utc)
     query = (
-        db.query(Report, Profile.handle, ChatReportEvidence.text, ChatReportEvidence.byte_count, DoubleDateMediaReport.photo_id)
+        db.query(Report, Profile.handle, ChatReportEvidence.text, ChatReportEvidence.byte_count, DoubleDateMediaReport.photo_id,
+                 MomentReport.snapshot, MomentReport.byte_count, Moment.status)
         .join(User, User.id == Report.reported_user_id)
         .outerjoin(Profile, Profile.user_id == Report.reported_user_id)
         .outerjoin(ChatReportEvidence, and_(ChatReportEvidence.report_id == Report.id,
@@ -67,13 +74,16 @@ def list_reports(
                                           ChatReportEvidence.expires_at > datetime.now(timezone.utc)))
         .outerjoin(DoubleDateMediaReport, and_(DoubleDateMediaReport.report_id == Report.id,
                                               ChatReportEvidence.report_id.is_not(None)))
+        .outerjoin(MomentReport, and_(MomentReport.report_id == Report.id, Report.status == "pending",
+                                      MomentReport.expires_at > now))
+        .outerjoin(Moment, Moment.id == MomentReport.moment_id)
         .filter(User.campus_id == admin.campus_id)
     )
     if before_id is not None:
         query = query.filter(Report.id < before_id)
     reports = query.order_by(Report.id.desc()).limit(limit).all()
     out: list[ReportOut] = []
-    for r, handle, excerpt, byte_count, pair_photo in reports:
+    for r, handle, excerpt, byte_count, pair_photo, moment_evidence, moment_bytes, moment_status in reports:
         out.append(
             ReportOut(
                 id=r.id,
@@ -81,6 +91,9 @@ def list_reports(
                 chat_excerpt=excerpt,
                 chat_audio=bool(byte_count),
                 pair_photo=bool(pair_photo),
+                moment_evidence=moment_evidence,
+                moment_photo=bool(moment_bytes),
+                can_remove_moment=moment_status in ("active", "expired"),
                 reporter_id=r.reporter_id,
                 reported_user_id=r.reported_user_id,
                 reported_handle=handle or f"user_{r.reported_user_id}",
@@ -113,6 +126,7 @@ async def resolve_report(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
 
     double_date_people = set()
+    moment_people = set()
     media_reference = db.get(DoubleDateMediaReport, report.id)
     if payload.remove_voice:
         if report.status != "pending" or payload.status != "action_taken":
@@ -142,6 +156,20 @@ async def resolve_report(
         double_date_people |= revoke_pair_photo(db, db.get(Pair, photo.pair_id), photo)
         db.add(AdminAuditLog(admin_id=admin.id, action="remove_reported_pair_photo", target_type="report",
                              target_id=report.id, details="Removed photograph referenced by report."))
+    if payload.moment_action:
+        now = datetime.now(timezone.utc)
+        evidence = db.get(MomentReport, report.id)
+        moment = db.get(Moment, evidence.moment_id) if evidence and evidence.moment_id else None
+        if (report.status != "pending" or payload.status != "action_taken" or not moment
+                or moment.author_id != report.reported_user_id or moment.campus_id != admin.campus_id
+                or moment.status not in ("active", "expired") or aware(evidence.expires_at) <= now):
+            raise HTTPException(409, "The reported Moment is no longer available for moderation.")
+        moment_people |= audience_targets(db, moment, now)
+        close_moment(db, moment, now, "restricted" if payload.moment_action == "restrict" else "deleted")
+        author = db.get(User, moment.author_id)
+        moment_notice(db, moment, author, None, "moderation", "Campus moderation removed a Moment from view")
+        db.add(AdminAuditLog(admin_id=admin.id, action=f"moment_{payload.moment_action}", target_type="report",
+                             target_id=report.id, details="Revoked ordinary access to the Moment referenced by the report."))
 
     report.status = payload.status
     report.admin_notes = payload.admin_notes
@@ -153,8 +181,9 @@ async def resolve_report(
     if payload.suspend_user:
         target = db.query(User).filter(User.id == report.reported_user_id, User.campus_id == admin.campus_id).first()
         if target and not target.is_admin:
-            target.is_suspended = True
             now = datetime.now(timezone.utc)
+            moment_people |= author_targets(db, target.id, now)
+            target.is_suspended = True
             game_partners = game_peers(db, target.id)
             close_connections(db, target.id, now=now)
             end_games(db, game_participant(target.id), now, active_only=True)
@@ -166,6 +195,7 @@ async def resolve_report(
     db.add(AdminAuditLog(admin_id=admin.id, action=f"report_{payload.status}", target_type="report", target_id=report.id, details=f"suspend={payload.suspend_user}"))
     db.commit()
     await double_date_signals(double_date_people, revoke=True)
+    await moment_signals(moment_people, revoke=True)
     if suspended_user_id is not None:
         await ws_manager.close_invalid(suspended_user_id)
         await ws_manager.revoke_game_views(game_partners)
@@ -335,6 +365,8 @@ async def admin_toggle_suspend(
     target = db.query(User).filter(User.id == user_id, User.campus_id == admin.campus_id).first()
     if not target or target.is_admin:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
+    now = datetime.now(timezone.utc)
+    moment_people = author_targets(db, target.id, now)
     target.is_suspended = not target.is_suspended
     game_partners = []
     double_date_people = set()
@@ -347,7 +379,11 @@ async def admin_toggle_suspend(
     target.session_version += 1
     target.suspension_reason = "Suspended by campus moderation." if target.is_suspended else None
     db.add(AdminAuditLog(admin_id=admin.id, action="toggle_suspend", target_type="user", target_id=target.id, details=f"suspended={target.is_suspended}"))
+    db.flush()
+    if not target.is_suspended:
+        moment_people |= author_targets(db, target.id, now)
     db.commit()
+    await moment_signals(moment_people, revoke=True)
     if target.is_suspended:
         await ws_manager.close_invalid(target.id)
         await ws_manager.revoke_game_views(game_partners)

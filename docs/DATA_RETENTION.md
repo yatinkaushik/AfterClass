@@ -60,6 +60,15 @@ SQLite uses secure deletion on application connections. WAL files and historical
 - Exports include the owner’s invitation history, pair information, saves and passes, group settings, sent messages, own votes, game choices and plan preferences, within bounded record limits. Voice download links stay protected. Other participants’ unrevealed decisions and invitation digests are excluded. Account deletion cascades through the closed pair and related groups.
 - Pair photos and group voice bytes live in SQLite with the new group tables. The existing SQLite backup and restoration process covers them. The database, WAL, and backups are private. Reapply deletion requests before returning a restored database to service.
 
+### Campus Moments
+
+- Live Moments expire after 24 hours by default (`MOMENT_HOURS`). Feed, detail, saved references, chat context, inbox updates and every photo request enforce expiry on read. Hourly and moderator maintenance remove expired photos, options, votes, reactions, seen state, bookmarks, grants and notices. Owner deletion clears the same ordinary content immediately.
+- Owners may enable a private archive of their own authored text, including photo and music captions and poll questions. Photos, music metadata and poll choices are purged on expiry. The archive and ordinary closure records age out after 30 days by default (`MOMENT_ARCHIVE_DAYS`). Turning the archive off clears retained text. Account deletion clears authored Moments, uploads, audience entries, own participation and associated notices.
+- The uploader can stage a validated still image for 15 minutes. Images are re-encoded as WebP with a 1,200-pixel longest edge and a 750,000-byte encoded ceiling. The default per-account active and staged image quota is 6,000,000 bytes (`MOMENT_PHOTO_QUOTA_BYTES`). Original image bytes, filenames and file metadata are discarded.
+- Report snapshots and bounded photo evidence are stored separately and use `CHAT_REPORT_RETENTION_DAYS`. The review endpoint requires a same-campus moderator and a current pending report. Evidence access ends after resolution or expiry. The report's normal moderation record follows existing report retention.
+- Export includes the owner's active posts, available private archive, settings and own eligible interactions within bounded page limits. Chat stores references that resolve against current eligibility. The independently written reply remains subject to normal chat retention.
+- Moment images and report evidence are included in SQLite backups and restores. Protect the database, WAL and backups under the existing procedures, and apply expired content cleanup and outstanding deletion requests before returning a restored copy to service. Previously downloaded or captured content cannot be remotely erased.
+
 ## 3. Export & Account Deletion
 
 ### Campus Hub

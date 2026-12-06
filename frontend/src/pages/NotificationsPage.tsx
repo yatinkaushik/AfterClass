@@ -7,7 +7,7 @@ import type { NotificationItem } from "@/types/api";
 
 const path = "/api/v1/notifications";
 const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity",
-  conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates" };
+  conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates", moment: "Campus Moments" };
 type Category = keyof typeof labels;
 type Preferences = Record<Category, boolean>;
 
@@ -19,7 +19,10 @@ export function NotificationsPage() {
     mutationFn: (update: Partial<Preferences>) => apiFetch<Preferences>(path + "/preferences", {
       method: "PUT", body: JSON.stringify(update),
     }),
-    onSuccess: (value) => client.setQueryData(["notification-preferences"], value),
+    onSuccess: (value) => {
+      client.setQueryData(["notification-preferences"], value);
+      void client.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
   return <EngagementPage title="Notifications">
     <section className="engagement-feature">

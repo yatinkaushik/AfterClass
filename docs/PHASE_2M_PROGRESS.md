@@ -8,7 +8,8 @@
 - **2M.4 Enhanced Conversations** — private conversation introductions, voice messages, message interactions, search, and reminders.
 - **2M.5 Interactive Dating Games** — six asynchronous games, conversation invitations, private progress, mutual reveal and replay.
 - **2M.6 Double Dates** — friend pairing, shared profiles, four-person consent, group chat, icebreakers and date planning.
-- **Next task** — Campus Moments. Cloud deployment remains postponed.
+- **2M.7 Campus Moments** — temporary campus posts with audience controls, protected photos, private activity and conversation context.
+- **Next task** — Music and date experiences. Cloud deployment remains postponed.
 
 Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
 
@@ -185,3 +186,40 @@ The Phase 2M.5 two-player game engine remains scoped to two participants. Group 
 - All 67 Playwright tests passed with one worker and with two workers. One intermediate parallel run timed out in the existing 360×800 Rich Profile test. The full two-worker rerun passed.
 - Fresh and copied-database upgrades passed integrity and foreign-key checks. The normal upgrade preserved 195 rows across all 41 existing tables and all 16,526 upload hashes. The restarted local frontend and database passed readiness. Guest Double Dates API and group voice requests returned 401 with private no-store caching.
 - npm audit and pip-audit reported no known vulnerabilities. The Docker Compose template passed configuration validation with example settings. The Docker engine was unavailable for container runtime tests.
+
+
+## 2M.7 Campus Moments
+
+Phase 2M.7 adds a dedicated hub at `/moments` and a three-item Discovery preview. Recent, Unseen, Saved and My Moments keep the feature optional. The composer previews text, one protected photo, polls with two to four distinct choices, music metadata, and general campus activities. Music links are canonical HTTPS links for Spotify, Apple Music or YouTube Music. The server does not fetch them. Local drafts use account-scoped tab storage for text and settings. Logout or account switching clears the draft, and reopened photo drafts ask the user to select the file again.
+
+The default audience is current romantic matches. Campus sharing requires confirmation and applies the existing mutual Discovery rules to eligible students. A selected audience has up to 20 named recipients drawn from current matches or accepted one-to-one Campus Hub connections. Each grant pins the relationship used for authorization. Expired events and ended relationships revoke access. Changes that widen an audience require explicit confirmation. Students can disable participation, hide a post or mute an author. Bookmarks and seen state are private. During an anonymous Blind Match the Moments feed is paused for the entire account, which avoids revealing an anonymous partner through changes to an individual card.
+
+The server applies expiry and audience authorization to feeds, bookmarks, direct links, photo requests, chat references, inbox updates and export references. The feed considers recent posts, shared disclosed interests and authorized connections, and alternates authors within each bounded candidate page. Chronological sorting is available. The data model records no public view counts, aggregate reaction counts or voter identities. Poll results display only for authors and participants who have voted, after at least three eligible votes by default. Voters may change one stored choice until expiry. The poll content stays fixed after publication.
+
+Connected participants can exchange six private reactions or reply in the exact existing chat. Wider audience viewers can confirm a contextual like and optionally send a short note through Likes. A contextual like by itself cannot create a match or open a chat. Ordinary explicit reciprocation remains available through Likes. Chat replies store a live context link and preserve independently written reply text. Revoked or expired links display a neutral placeholder. Group chats are outside the selected audience and reply scope.
+
+In-app reaction, reply, contextual-like, poll and moderation notices are generic and preferences apply. Poll updates are opt-in. Publishing does not create inbox notifications. Content-free, session-checked `moment_changed` and `moment_access_changed` events prompt authorized clients to refresh or clear cached content. The client also removes expired feed items and chat context using the server-provided deadlines.
+
+Migration `c88a7462a371` adds 12 tables at revision `c3674c5fae11` with no changes to legacy tables. The new rows contain posts, preferences, selected grants, photo bytes, poll options and votes, private reactions and viewing state, muted authors, notice links, reply links and report evidence. The existing SQLite backup covers the new storage. Hourly and moderator maintenance remove expired interactions and photo bytes. The optional private archive keeps only authored text and captions. Reports can retain separate scoped evidence for the existing report window. [Retention details](DATA_RETENTION.md#campus-moments)
+
+| Setting | Default |
+| --- | --- |
+| `MOMENT_HOURS` | 24 hours |
+| `MOMENT_ACTIVE_LIMIT` | 5 active posts per account |
+| `MOMENT_TEXT_LIMIT` | 320 characters |
+| `MOMENT_PUBLISH_PER_HOUR` | 6 successful new posts per account |
+| `MOMENT_UPLOADS_PER_HOUR` | 5 upload attempts per account |
+| `MOMENT_PHOTO_QUOTA_BYTES` | 6,000,000 active and staged photo bytes per account |
+| `MOMENT_POLL_MIN_VOTES` | 3 eligible votes |
+| `MOMENT_ARCHIVE_DAYS` | 30 days |
+
+Fresh fictional development databases include all five types, an archived example, varied audiences, a private reaction and a bookmark. The postcard is drawn by the demo seeder using Pillow. Existing normal databases start with empty Moment tables. Video Moments and music playback are deferred. Collaborative playlists and Pass the Aux belong to Phase 2M.8.
+
+### 2M.7 verification
+
+- Pytest passed all 112 tests, including 19 Campus Moments cases and the existing production security and readiness regressions. Vitest passed both tests. TypeScript and the production build passed.
+- A fresh database migrated through all revisions to `c88a7462a371`. An isolated copy of the normal database upgraded from `c3674c5fae11` and preserved all 195 rows across 64 existing tables. Both database integrity and foreign-key checks passed.
+- The normal upgrade used a verified SQLite backup and preserved the same 195 legacy rows and all 16,526 upload hashes from Phase 2M.6. After startup, the backend health and database readiness checks passed, the Moments route served the frontend, and unauthenticated feed and protected-photo requests returned HTTP 401.
+- All 70 Playwright cases passed with one worker and again with two workers. The three Moments scenarios also passed a focused serial rerun against the final frontend build. Headless Chromium verified both themes at 360×800, 390×844, 430×932, 768×1024 and 1440×900. The 22 fictional screenshots remain in ignored local test output.
+- npm audit and pip-audit reported no known vulnerabilities. Docker Compose configuration validation passed using the checked-in production template in an isolated directory. The Docker engine was unavailable, so production runtime regressions used the backend suite.
+- The staged Gitleaks scan found no leaks. The review covered source, migrations, tests and documentation. Private runtime data, database snapshots, build outputs and generated screenshots were excluded.

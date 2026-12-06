@@ -19,6 +19,7 @@ from app.services.double_dates import (
     clean_text, conflict, delete_notices, group_view, notice, signals, unavailable,
 )
 from app.services.profile_voice import voice_duration_ms
+from app.services.media import read_upload
 
 router = APIRouter(prefix="/double-dates/groups/{gid}", tags=["Double Date conversations"])
 
@@ -41,21 +42,6 @@ class Preferences(RequestBody):
 class GroupReport(ReportDetails):
     user_id: int = Field(gt=0, le=2**63 - 1, strict=True, validation_alias=AliasChoices("user_id", "reported_user_id"))
     message_id: int | None = Field(default=None, gt=0, le=2**63 - 1, strict=True)
-
-
-async def read_upload(request: Request, maximum: int, *, content_types: set[str]) -> bytes:
-    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if content_type not in content_types:
-        raise HTTPException(415, "Choose a supported media format.")
-    length = request.headers.get("content-length", "")
-    if length.isdecimal() and int(length) > maximum:
-        raise HTTPException(413, "This upload is too large.")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > maximum:
-            raise HTTPException(413, "This upload is too large.")
-        data.extend(chunk)
-    return bytes(data)
 
 
 @router.get("/messages")

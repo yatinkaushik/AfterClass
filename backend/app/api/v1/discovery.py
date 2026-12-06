@@ -28,6 +28,8 @@ from app.schemas import (
 )
 from app.security.deps import get_current_verified_user
 from app.services.notifications import add_notification, push_notification
+from app.services.moment_lifecycle import moment_notice, signals as moment_signals
+from app.services.moments import missing as moment_missing, require_view
 from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, campus_timezone, daily_window, shared_answer
 from app.security.rate_limit import check_rate_limit
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids, voice_prompt
@@ -79,7 +81,7 @@ def _to_card(
         shared_music=list(dict.fromkeys(item for _, item in signals.music)),
         liked_you_note=liked_note,
         liked_item_type=liked_item_type,
-        liked_item_ref=liked_item_ref,
+        liked_item_ref=liked_item_ref if liked_item_type != "moment" else None,
     )
 
 
@@ -201,7 +203,7 @@ def _like_card(viewer: User, target: User, swipe: Swipe | None, activity_at: dat
         **card.model_dump(exclude={"liked_you_note", "liked_item_type", "liked_item_ref", "poll_context"}),
         liked_you_note=swipe.note if swipe else None,
         liked_item_type=swipe.liked_item_type if swipe else None,
-        liked_item_ref=swipe.liked_item_ref if swipe else None,
+        liked_item_ref=swipe.liked_item_ref if swipe and swipe.liked_item_type != "moment" else None,
         poll_context=swipe.poll_context_json if swipe else None,
         interaction_kind=swipe.action if swipe else None,
         activity_at=activity_at,
@@ -300,6 +302,8 @@ async def withdraw_like(
     db.commit()
     if swipe:
         await ws_manager.send_to_user(target_id, "likes_changed", {})
+        if swipe.liked_item_type == "moment":
+            await moment_signals({target_id}, revoke=True)
 
 
 def _validate_swipe(payload: SwipeRequest, profile: Profile) -> dict[str, str] | None:
@@ -316,6 +320,7 @@ def _validate_swipe(payload: SwipeRequest, profile: Profile) -> dict[str, str] |
         or (item_type in (None, "profile") and ref is None)
         or (item_type == "photo" and bool(ref) and any(photo["id"] == ref for photo in profile.photos_json or []))
         or (item_type == "daily_answer" and payload.action == "like" and daily and ref == daily["date"])
+        or (item_type == "moment" and payload.action == "like" and payload.confirm_moment_interest and bool(ref))
         or (item_type == "prompt" and bool(ref) and any(prompt["question"] == ref for prompt in profile.prompts_json or []))
     )
     if not valid or (payload.action == "pass" and (payload.note or item_type)):
@@ -365,6 +370,18 @@ async def swipe_user(
     if payload.liked_item_type == "daily_answer":
         _engagement_profile(current_user)
         _engagement_profile(target)
+    moment = None
+    if payload.liked_item_type == "moment":
+        if not payload.confirm_moment_interest or payload.action != "like" or any((
+            payload.weekly_period, payload.daily_period, payload.collection, payload.browse_intent, payload.require_incoming,
+        )):
+            raise HTTPException(422, "Confirm the contextual like before sending.")
+        moment, peers, _ = require_view(db, payload.liked_item_ref or "", current_user, datetime.now(timezone.utc))
+        if (moment.author_id != target.id or target.id in peers.matches or peers.campus.get(target.id)
+                or not mutual_preferences(current_user, target)):
+            raise moment_missing()
+        if reciprocal or _pair_match(db, current_user.id, target.id):
+            raise HTTPException(409, "Review your existing interactions with this student in Likes.")
     poll_context = _validate_swipe(payload, target.profile)
     weekly = None
     if payload.weekly_period is not None:
@@ -411,10 +428,12 @@ async def swipe_user(
         if weekly:
             db.commit()
         return SwipeResultOut(matched=False)
-    if payload.liked_item_type == "daily_answer":
+    if payload.liked_item_type in {"daily_answer", "moment"}:
         if swipe and swipe.action in POSITIVE_ACTIONS:
             raise HTTPException(status_code=409, detail="You already have an interaction with this student.")
-        check_rate_limit(db, f"daily-like:{current_user.id}", max_requests=30, commit=False)
+        rate_bucket = "moment-like" if moment else "daily-like"
+        check_rate_limit(db, f"{rate_bucket}:{current_user.id}", max_requests=10 if moment else 30,
+                         window_seconds=3600 if moment else 60, commit=False)
     notify_note = payload.action == "super_note" and (not swipe or swipe.action != "super_note")
     if not swipe:
         swipe = Swipe(from_user_id=current_user.id, to_user_id=target.id)
@@ -438,7 +457,10 @@ async def swipe_user(
     elif notify_note:
         notification = Notification(user_id=target.id, type="match", title="New campus note",
                                     body="Open Likes to see your latest interactions.", link="/likes")
-    if notification:
+    if moment:
+        notification = moment_notice(db, moment, target, current_user.id, "like",
+                                     "Someone liked your Campus Moment", link="/likes")
+    elif notification:
         notification = add_notification(db, notification)
     result = SwipeResultOut(matched=True, new_match=True, match_id=match.id, compatibility_score=score) if match else (
         SwipeResultOut(matched=False)

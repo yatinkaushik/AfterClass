@@ -14,6 +14,7 @@ from app.matching.preferences import normalize, public_attributes
 from app.models import Match, Message, Notification, Report, Swipe, User
 from app.models.chat import ChatPreferences, ChatReportEvidence, ChatVoice, ConversationSettings, HiddenMessage, MessageReaction
 from app.models.games import Game
+from app.models.moments import Moment, MomentReply
 from app.moderation.guardrails import check_text_safety
 from app.schemas import MatchOut, MessageCreate, MessageOut
 from app.schemas.chat import ChatPreferencesDraft, ConversationUpdate, MessageEdit, ReactionUpdate
@@ -28,6 +29,8 @@ from app.services.chat import chat_write as _chat_write
 from app.services.chat import get_user_match as _get_user_match
 from app.services.chat import partner_id as _partner
 from app.services.games import delete_game_notices, end_games
+from app.services.moment_lifecycle import conversation_alert_allowed, moment_notice, signals as moment_signals
+from app.services.moments import read_snapshot, require_reply
 from app.services.notifications import add_notification, push_notification
 from app.services.profile_voice import voice_duration_ms
 from app.utils.profile_helpers import serialize_preview
@@ -239,6 +242,7 @@ async def unmatch(match_id: int, current_user: User = Depends(get_current_verifi
     _clear_reminders(db, match.id)
     end_games(db, Game.match_id == match.id, utcnow())
     db.commit()
+    await moment_signals(set(users), revoke=True)
     for user_id in users:
         await ws_manager.send_to_user(user_id, "conversation_closed", {"match_id": match_id})
         await ws_manager.send_to_user(user_id, "notification", {})
@@ -250,6 +254,7 @@ def get_messages(
     limit: int = Query(default=40, ge=1, le=100),
     current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db),
 ) -> list[MessageOut]:
+    read_snapshot(db)
     match = _get_user_match(db, match_id, current_user.id)
     partner = db.get(User, _partner(match, current_user.id)).profile
     query = db.query(Message).filter(Message.match_id == match.id, ~is_hidden(current_user.id))
@@ -261,6 +266,7 @@ def get_messages(
 @router.get("/{match_id}/messages/{message_id}", response_model=MessageOut)
 def get_message(match_id: int, message_id: int, current_user: User = Depends(get_current_verified_user),
                 db: Session = Depends(get_db)):
+    read_snapshot(db)
     match = _get_user_match(db, match_id, current_user.id)
     message = visible_message(db, match.id, message_id, current_user.id)
     partner = db.get(User, _partner(match, current_user.id)).profile
@@ -337,10 +343,11 @@ def _opening_question(db: Session, match: Match, opening_id: str | None) -> str 
     raise HTTPException(404, "That opening question is no longer available.")
 
 
-async def _commit_send(db: Session, match: Match, message: Message, viewer: User, voice: tuple[bytes, int] | None = None):
+async def _commit_send(db: Session, match: Match, message: Message, viewer: User,
+                       voice: tuple[bytes, int] | None = None, *, moment: Moment | None = None):
     user_id, match_id = viewer.id, match.id
     peer_id = _partner(match, user_id)
-    peer = db.get(User, peer_id).profile
+    partner = db.get(User, peer_id)
     check_rate_limit(db, f"chat:{user_id}", max_requests=30, commit=False)
     db.add(message)
     db.flush()
@@ -351,15 +358,22 @@ async def _commit_send(db: Session, match: Match, message: Message, viewer: User
         db.flush()
     state = db.get(ConversationSettings, (match_id, peer_id))
     notice = None
+    if moment:
+        db.add(MomentReply(message_id=message.id, moment_id=moment.id))
+        db.flush()
     if not state or not (state.muted or state.archived):
-        notice = add_notification(db, Notification(user_id=peer_id, type="message", title="New AfterClass message",
-                                  body="Open Chats to read it.", link=f"/chat/{match_id}", chat_message_id=message.id))
+        if not moment:
+            notice = add_notification(db, Notification(user_id=peer_id, type="message", title="New AfterClass message",
+                                      body="Open Chats to read it.", link=f"/chat/{match_id}", chat_message_id=message.id))
+        elif conversation_alert_allowed(db, partner, user_id, match_id):
+            notice = moment_notice(db, moment, partner, user_id, "reply", "A connection replied to your Moment",
+                                   link=f"/chat/{match_id}", message_id=message.id)
         schedule_reminder(db, match_id, peer_id)
     _clear_reminders(db, match_id)
     sender_state = db.get(ConversationSettings, (match_id, user_id))
     if sender_state:
         sender_state.reminder_due_at = None
-    result = message_outputs(db, [message], viewer, peer)[0]
+    result = message_outputs(db, [message], viewer, partner.profile)[0]
     db.commit()
     await _conversation_hint(db, match_id, peer_id, user_id)
     if notice:
@@ -375,18 +389,23 @@ async def send_message(match_id: int, payload: MessageCreate, current_user: User
     content = payload.content.strip()
     client_id = str(payload.client_id) if payload.client_id else None
     opening_id = str(payload.opening_move_id) if payload.opening_move_id else None
-    signature = send_digest(content, payload.message_type, payload.reply_to_id, opening_id)
+    if payload.moment_id and (not client_id or opening_id or payload.reply_to_id or payload.message_type != "text"):
+        raise HTTPException(422, "Send a Moment reply as its own message.")
+    context = f"moment:{payload.moment_id}" if payload.moment_id else opening_id
+    signature = send_digest(content, payload.message_type, payload.reply_to_id, context)
     existing = _prior_send(db, match, current_user, client_id, signature, content, payload.message_type)
     if existing:
         partner = db.get(User, _partner(match, current_user.id)).profile
         return message_outputs(db, [existing], current_user, partner)[0]
     _reply_target(db, match, current_user, payload.reply_to_id)
     question = _opening_question(db, match, opening_id)
+    moment = require_reply(db, payload.moment_id, current_user, _partner(match, current_user.id),
+                           "match", match.id, utcnow()) if payload.moment_id else None
     return await _commit_send(db, match, Message(
         match_id=match.id, sender_id=current_user.id, content=_safe_text(content),
         message_type=payload.message_type, client_id=client_id, send_digest=signature,
         reply_to_id=payload.reply_to_id, opening_question=question,
-    ), current_user)
+    ), current_user, moment=moment)
 
 
 @router.post("/{match_id}/voice", response_model=MessageOut, status_code=201)

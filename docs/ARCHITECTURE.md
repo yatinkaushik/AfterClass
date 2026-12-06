@@ -125,10 +125,10 @@ Group Vibe Check stores independent submissions against a question snapshot. The
 
 ```mermaid
 flowchart TD
-    Request["Request a photo, voice prompt, voice message, or evidence"]
+    Request["Request a profile photo, voice prompt, voice message, Moment photo, or evidence"]
     Auth["Authenticate with scoped media cookie or bearer token"]
     Rights{"Authorized current participant, profile viewer, or reviewer?"}
-    File["Load authorized photo from disk or voice from SQLite"]
+    File["Load authorized media from disk or SQLite"]
     Deny["Deny the request"]
     Result["Return private, no-store response"]
     Request --> Auth --> Rights
@@ -137,3 +137,30 @@ flowchart TD
 ```
 
 The media router rechecks visibility on each request. Reviews require a campus-scoped moderation context. Nginx forwards protected routes to FastAPI. [Security and privacy controls](SECURITY.md)
+
+## Campus Moments
+
+```mermaid
+flowchart LR
+    UI["Discovery preview and Moments hub"]
+    Compose["Composer and audience consent"]
+    Write["Validate, rate-limit and publish in one SQLite transaction"]
+    Gate["Live campus, audience, visibility and expiry checks"]
+    Store["Posts, grants, interactions and private WebP bytes in SQLite"]
+    Media["Session-scoped photo and avatar requests"]
+    Chat["Authorized references in existing one-to-one chats"]
+    Inbox["Generic in-app updates"]
+    Realtime["Content-free WebSocket invalidation"]
+    Retention["Hourly expiry and evidence cleanup"]
+    Compose --> Write --> Store
+    UI --> Gate
+    Media --> Gate
+    Chat --> Gate
+    Inbox --> Gate
+    Gate --> Store
+    Write --> Realtime --> UI
+    Retention --> Store
+    Retention --> Realtime
+```
+
+Matches are the default audience. A selected grant stores the exact romantic match or accepted Campus Hub connection that permits access. Campus audience checks mutual Discovery rules for peers without an eligible connection. Reads use bounded pages and batched relationship, audience and interaction queries. Poll tallies run on detail reads and count eligible voters in batches. The user receives only their own choice and authorized aggregates. Storage and cache invalidation keep the post lifetime independent of ordinary chat history. [Phase 2M.7 implementation](PHASE_2M_PROGRESS.md#2m7-campus-moments)

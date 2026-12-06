@@ -1,33 +1,34 @@
 import { useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Gamepad2 } from "lucide-react";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { GameShelf, GamesHub } from "@/components/games/GamesHub";
 import { SafetyModal } from "@/components/SafetyModal";
 import { activityLabels, intentionLabels, studyLabels, timeLabel, QueryState, useHub, useHubAction, hub } from "@/components/campus/HubControls";
 import { apiFetch } from "@/lib/api";
+import { MomentContextLink } from "@/components/moments/MomentDisplay";
+import type { MomentContext } from "@/types/api";
 
 type Invitation = {
   id: string; kind: "availability" | "study" | "event"; topic: string; intention: "friendship" | "dating";
   status: "pending" | "accepted" | "declined" | "withdrawn" | "expired" | "ended";
   is_sender: boolean; intro: string; peer_id: number; peer_name: string; expires_at: string;
 };
-type Message = { id: number; mine: boolean; content: string; created_at: string };
+type Message = { id: number; mine: boolean; content: string; created_at: string; moment_context?: MomentContext };
 type MessagePage = { items: Message[]; next_before: number | null };
 const conversationTypes = { availability: "Free After Class", study: "Study Buddy", event: "Campus event connection" };
 
 function Conversation({ invitation, zone, onClose }: { invitation: Invitation; zone?: string; onClose: () => void }) {
   const [draft, setDraft] = useState("");
   const [games, setGames] = useState<string | true>();
-  const [older, setOlder] = useState<Message[]>([]);
-  const [before, setBefore] = useState<number | null>();
   const retry = useRef<{ content: string; id: string } | undefined>(undefined);
   const input = useRef<HTMLTextAreaElement>(null);
   const path = `/conversations/${invitation.id}/messages`;
-  const messages = useHub<MessagePage>(path);
-  const history = useHub<MessagePage>(`${path}?before=${before ?? 1}`, !!before);
+  const messages = useInfiniteQuery({ queryKey: ["campus-hub", path], initialPageParam: 0, staleTime: 0, refetchInterval: 5000,
+    queryFn: ({ pageParam, signal }) => apiFetch<MessagePage>(hub + path + (pageParam ? "?before=" + pageParam : ""), { signal }),
+    getNextPageParam: last => last.next_before ?? undefined });
   const sending = useHubAction<Message>();
-  const merged = [...new Map([...older, ...(history.data?.items ?? []), ...(messages.data?.items ?? [])]
+  const merged = [...new Map((messages.data?.pages.flatMap(page => page.items) ?? [])
     .map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
   const suggestions = invitation.kind === "study"
     ? ["What would you like to focus on first?", "Would reviewing one problem together be useful?"]
@@ -37,15 +38,12 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
     <p className="campus-muted">{conversationTypes[invitation.kind]}</p>
     <QueryState query={messages} label="activity messages" />
     {!messages.isError && messages.data && <>
-      {(before ? history.data?.next_before : messages.data.next_before) && <button className="interaction-button"
-        onClick={() => {
-          setOlder(merged);
-          setBefore((before ? history.data?.next_before : messages.data?.next_before) ?? null);
-        }}>Older messages</button>}
-      {before && <QueryState query={history} label="older messages" />}
+      {messages.hasNextPage && <button className="interaction-button" disabled={messages.isFetchingNextPage}
+        onClick={() => void messages.fetchNextPage()}>Older messages</button>}
       {merged.length ? <ol className="campus-hub-messages" aria-label="Conversation messages" aria-live="polite">
         {merged.map(message => <li key={message.id} className={message.mine ? "campus-hub-mine" : undefined}>
           <strong>{message.mine ? "You" : invitation.peer_name}</strong>
+          {message.moment_context && <MomentContextLink context={message.moment_context} />}
           <p>{message.content}</p><small>{timeLabel(message.created_at, zone)}</small>
         </li>)}
       </ol> : <p>Say hello or suggest a public campus meeting spot.</p>}

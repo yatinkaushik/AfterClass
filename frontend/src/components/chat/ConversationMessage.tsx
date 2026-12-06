@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Ellipsis } from "lucide-react";
 import { VoicePlayback } from "@/components/ProfileVoice";
+import { MomentContextLink } from "@/components/moments/MomentDisplay";
 import { MessageBubble } from "@/components/chat/ChatElements";
 import type { MessageItem, Reaction } from "@/types/api";
 
@@ -64,6 +65,7 @@ export function ConversationMessage({ message, myId, partner, status, onActions,
       {message.opening_question && <blockquote className="chat-quote">
         <strong>Opening Move</strong> {message.opening_question}
       </blockquote>}
+      {message.moment_context && <MomentContextLink context={message.moment_context} />}
       {message.message_type === "voice"
         ? message.voice_url ? <VoicePlayback url={message.voice_url} title="Voice message" chat /> : <p>Voice message unavailable</p>
         : <p>{message.content}</p>}

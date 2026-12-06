@@ -54,6 +54,14 @@ Private answers and matching rules are owner-scoped. A discovery response contai
 
 The daily recommendation record keeps the current campus-local day and up to five recent candidate IDs per viewer. It is removed on account deletion. Eligibility is rechecked before a stored candidate can be displayed or acted on. Voice uses the existing authenticated media path and contributes no ranking weight.
 
+## Campus Moments
+
+- Live reads require a verified adult with a visible profile in the same active campus. The audience gate checks the current match or selected Campus Hub connection, mutual Discovery requirements where applicable, blocks, reports, suspension, account deletion, hide and mute state. Campus publishing and audience expansion require explicit consent. Anonymous Blind Match pauses the entire Moments feed for participants.
+- Uploads have account rate and byte limits. JPEG, PNG and WebP are decoded to validate the bytes, then resized and re-encoded with metadata removed. The photo and avatar endpoints authorize each GET and HEAD with the existing session boundary and send private, no-store responses. Evidence has a separate pending-review, same-campus moderator check.
+- Polls permit one current vote per eligible account through a unique database key. The author and voters see aggregates after the configured threshold. Bookmarks and seen state are viewer-only. Private reactions are visible to the actor and an authorized author. The automatic notification path uses generic text without post content or identities.
+- Contextual likes use the existing swipe flow and require explicit identity disclosure. An incoming like can be reciprocated through the ordinary Likes flow. Replies require the exact live one-to-one connection. Chat stores an access-checked reference that resolves to an unavailable placeholder after revocation or expiry.
+- A SQLite write reservation handles publication retries, quotas, audience changes, vote replacement and deletion atomically. WebSocket events use empty payloads, and HTTP authorizes the refreshed content independently. Session revocation also closes invalid sockets. [Campus Moments data handling](DATA_RETENTION.md#campus-moments)
+
 ## Rich profile media
 
 Voice audio uses a bounded raw upload, an exact PCM WAV schema, one recording per account and a database-backed upload limit. The service validates the complete header and sample count before accepting bytes. It stores no original filename, device metadata or transcript. The protected media route reauthorizes every full, HEAD and range request against the current session and profile visibility. Review access requires a pending report and a verified moderator in the same campus.

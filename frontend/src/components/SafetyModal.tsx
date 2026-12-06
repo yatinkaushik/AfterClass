@@ -9,11 +9,12 @@ interface SafetyModalProps {
   voiceId?: string;
   reportPath?: string;
   reportTitle?: string;
+  moment?: boolean;
   onClose: () => void;
   onActionComplete?: (action: "block" | "report") => void;
 }
 
-export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, reportTitle, onClose, onActionComplete }: SafetyModalProps) {
+export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, reportTitle, moment, onClose, onActionComplete }: SafetyModalProps) {
   const pushToast = useAuthStore((state) => state.pushToast);
   const [category, setCategory] = useState(voiceId ? "inappropriate_content" : "harassment");
   const [details, setDetails] = useState("");
@@ -65,6 +66,13 @@ export function SafetyModal({ targetUserId, targetName, voiceId, reportPath, rep
             <option value="underage">Suspected under-18 user</option>
             <option value="spam">Spam or commercial promotion</option>
             <option value="inappropriate_content">Inappropriate content</option>
+            {moment && <>
+              <option value="bullying">Bullying</option>
+              <option value="discrimination">Discrimination</option>
+              <option value="unwanted_sexual_content">Unwanted sexual content</option>
+              <option value="private_information">Private information disclosure</option>
+              <option value="unsafe_activity">Unsafe activity</option>
+            </>}
             <option value="other">Other safety concern</option>
           </select>
         </label>

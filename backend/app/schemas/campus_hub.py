@@ -56,3 +56,4 @@ class RequestDraft(BaseModel):
 class CampusMessageDraft(BaseModel):
     client_id: str = Field(min_length=8, max_length=36, pattern=r"^[a-zA-Z0-9_-]+$")
     content: str = Field(min_length=1, max_length=1000)
+    moment_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")

@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models import Notification, Report, User
 from app.models.campus_hub import CampusEvent, CampusListing, CampusMessage, CampusRequest, EventInterest
 from app.models.games import Game
+from app.models.moments import MomentReply
 from app.schemas import ReportDetails
 from app.schemas.campus_hub import (
     ActivityName, AvailabilityDraft, CampusMessageDraft, EventCategory, EventDraft, InterestDraft, Intention,
@@ -25,6 +26,8 @@ from app.services.campus_hub import (
 )
 from app.services.notifications import add_notification, push_notification
 from app.services.games import end_games, game_participant
+from app.services.moment_lifecycle import conversation_alert_allowed, moment_notice, signals as moment_signals
+from app.services.moments import read_snapshot, reply_contexts, require_reply
 from app.utils.profile_helpers import get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
@@ -319,6 +322,7 @@ async def cancel_event(event_id: str, user: User = Depends(student), db: Session
     now = now_utc()
     alerts = []
     game_players = []
+    moment_people = set()
     if event.status not in ("cancelled", "rejected"):
         alerts = interest_notices(db, event, "Campus event cancelled", "Open Campus Events to review the cancellation.")
         event.status = "rejected" if event.status == "draft" else "cancelled"
@@ -327,6 +331,9 @@ async def cancel_event(event_id: str, user: User = Depends(student), db: Session
             select(Game.inviter_id).where(event_games), select(Game.invitee_id).where(event_games),
         )))
         end_games(db, event_games, now)
+        requests = select(CampusRequest).where(CampusRequest.event_id == event.id, CampusRequest.status == "accepted")
+        moment_people = set(db.scalars(union(requests.with_only_columns(CampusRequest.sender_id),
+                                           requests.with_only_columns(CampusRequest.recipient_id))))
         db.query(CampusRequest).filter(
             CampusRequest.event_id == event.id, CampusRequest.status.in_(ACTIVE_REQUESTS),
         ).update({CampusRequest.status: "ended", CampusRequest.updated_at: now}, synchronize_session=False)
@@ -334,6 +341,7 @@ async def cancel_event(event_id: str, user: User = Depends(student), db: Session
     for item in alerts:
         await push_notification(item)
     await ws_manager.revoke_game_views(game_players)
+    await moment_signals(moment_people, revoke=True)
     return event_out(event, None, now)
 
 
@@ -505,6 +513,8 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
     for alert in alerts:
         if alert:
             await push_notification(alert)
+    if action in ("end", "accept"):
+        await moment_signals({user.id, peer.id}, revoke=True)
     if action == "end":
         await ws_manager.revoke_game_views((user.id, peer.id))
     return request_out(row, user, peer, now)
@@ -525,21 +535,25 @@ async def report_connection(request_id: str, payload: ReportDetails, user: User 
     end_games(db, and_(Game.campus_request_id.is_not(None), game_participant(user.id), game_participant(peer.id)), now)
     db.commit()
     await ws_manager.revoke_game_views((user.id, peer.id))
+    await moment_signals({user.id, peer.id}, revoke=True)
 
 
-def message_out(row: CampusMessage, user: User) -> dict:
-    return {"id": row.id, "mine": row.sender_id == user.id, "content": row.content, "created_at": utc(row.created_at)}
+def message_out(row: CampusMessage, user: User, contexts: dict) -> dict:
+    return {"id": row.id, "mine": row.sender_id == user.id, "content": row.content, "created_at": utc(row.created_at),
+            "moment_context": contexts.get(row.id)}
 
 
 @router.get("/conversations/{request_id}/messages")
 def messages(request_id: str, before: int | None = Query(None, gt=0), user: User = Depends(student),
              db: Session = Depends(get_db)):
+    read_snapshot(db)
     accepted_request(db, request_id, user)
     query = db.query(CampusMessage).filter_by(request_id=request_id)
     if before:
         query = query.filter(CampusMessage.id < before)
     rows = query.order_by(CampusMessage.id.desc()).limit(51).all()
-    return {"items": [message_out(row, user) for row in reversed(rows[:50])],
+    contexts = reply_contexts(db, user, [row.id for row in rows[:50]], now_utc(), campus=True)
+    return {"items": [message_out(row, user, contexts) for row in reversed(rows[:50])],
             "next_before": rows[49].id if len(rows) > 50 else None}
 
 
@@ -547,22 +561,38 @@ def messages(request_id: str, before: int | None = Query(None, gt=0), user: User
 async def send_message(request_id: str, payload: CampusMessageDraft, user: User = Depends(student),
                        db: Session = Depends(get_db)):
     write(db, user)
-    _, peer = accepted_request(db, request_id, user)
+    connection, peer = accepted_request(db, request_id, user)
+    now = now_utc()
     content = payload.content.strip()
     if not content:
         raise HTTPException(422, "Write a message.")
     existing = db.query(CampusMessage).filter_by(request_id=request_id, sender_id=user.id, client_id=payload.client_id).first()
     if existing:
-        if existing.content != content:
+        reference = db.scalar(select(MomentReply).where(MomentReply.campus_message_id == existing.id))
+        if existing.content != content or (reference.moment_id if reference else None) != payload.moment_id:
             raise HTTPException(409, "This message was already sent.")
-        return message_out(existing, user)
+        return message_out(existing, user, reply_contexts(db, user, [existing.id], now, campus=True))
     _validate_text(content)
     check_rate_limit(db, f"campus-chat:{user.id}", max_requests=20, commit=False)
     first = not db.query(CampusMessage.id).filter_by(request_id=request_id, sender_id=user.id).first()
     row = CampusMessage(request_id=request_id, sender_id=user.id, client_id=payload.client_id, content=content)
     db.add(row)
-    alert = notice(db, peer.id, "New campus conversation message", "Open Campus Hub to read your message.") if first else None
+    alert = None
+    if payload.moment_id:
+        moment = require_reply(db, payload.moment_id, user, peer.id, "campus", connection.id, now)
+        db.flush()
+        db.add(MomentReply(campus_message_id=row.id, moment_id=moment.id))
+        db.flush()
+        if conversation_alert_allowed(db, peer, user.id):
+            alert = moment_notice(db, moment, peer, user.id, "reply", "A connection replied to your Moment",
+                                  link="/campus?view=requests")
+    elif first:
+        alert = notice(db, peer.id, "New campus conversation message", "Open Campus Hub to read your message.")
+    db.flush()
+    result = message_out(row, user, reply_contexts(db, user, [row.id], now, campus=True))
     db.commit()
     if alert:
         await push_notification(alert)
-    return message_out(row, user)
+    if payload.moment_id:
+        await moment_signals({user.id, peer.id})
+    return result

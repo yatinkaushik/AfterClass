@@ -132,7 +132,7 @@ export interface DiscoveryCard {
   daily_answer?: { question: string; answer: string; date: string } | null;
   pronouns?: string | null;
   liked_you_note: string | null;
-  liked_item_type?: "photo" | "prompt" | "profile" | "daily_answer" | "poll" | null;
+  liked_item_type?: "photo" | "prompt" | "profile" | "daily_answer" | "poll" | "moment" | null;
   liked_item_ref?: string | null;
 }
 
@@ -204,7 +204,10 @@ export interface ActivityItem {
   is_joined: boolean;
 }
 
+export type MomentContext = { id: string | null; expires_at: string | null };
+
 export interface MessageItem {
+  moment_context?: MomentContext | null;
   client_id: string | null;
   id: number;
   match_id: number;
@@ -233,6 +236,7 @@ export type ChatPreferences = { opening_moves: OpeningMove[]; match_note: string
 export type ConversationContext = { mine: ChatPreferences; other: ChatPreferences; starters: string[] };
 
 export interface NotificationItem {
+  expires_at?: string | null;
   id: number;
   type: string;
   title: string;
@@ -258,6 +262,9 @@ export interface ReportItem {
     chat_audio?: boolean;
     chat_excerpt?: string | null;
     pair_photo?: boolean;
+    moment_evidence?: { kind: string; text: string; content: { track?: string; artist?: string; album?: string; link?: string; activity?: string }; options: string[] };
+    moment_photo?: boolean;
+    can_remove_moment?: boolean;
   id: number;
   reporter_id: number;
   reported_user_id: number;

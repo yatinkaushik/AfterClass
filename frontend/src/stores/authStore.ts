@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { clearMomentDrafts } from "@/lib/momentDrafts";
 
 export interface ToastItem {
   id: string;
@@ -39,13 +40,17 @@ export const useAuthStore = create<AuthState>()(
       sessionReady: false,
       theme: "dark",
       toasts: [],
-      setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken, sessionReady: true }),
+      setTokens: (accessToken, refreshToken) => {
+        if (!get().accessToken) clearMomentDrafts();
+        set({ accessToken, refreshToken, sessionReady: true });
+      },
       restoreSession: () => {
         if (get().sessionReady) return Promise.resolve();
         sessionRestore ??= fetch("/api/v1/auth/session", { cache: "no-store" })
           .then(async (response) => response.ok ? (await response.json()).access_token as string | null : null)
           .catch(() => null)
           .then((accessToken) => {
+            if (!accessToken) clearMomentDrafts();
             if (!get().sessionReady) set({ accessToken, sessionReady: true });
           })
           .finally(() => { sessionRestore = undefined; });
@@ -62,6 +67,7 @@ export const useAuthStore = create<AuthState>()(
       },
       logout: async () => {
         const token = get().accessToken;
+        clearMomentDrafts();
         set({ accessToken: null, refreshToken: null, sessionReady: !token });
         if (token) {
           await fetch("/api/v1/auth/logout", {

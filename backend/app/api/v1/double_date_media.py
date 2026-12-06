@@ -1,13 +1,10 @@
 from datetime import timedelta
-from io import BytesIO
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from PIL import Image
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
-from app.api.v1.double_date_groups import read_upload
 from app.api.v1.double_dates import Db, Verified, read_scope, save_revision
 from app.api.v1.media import FILENAME, HEADERS, _file, _media_viewer, _wav_response
 from app.core.config import settings
@@ -22,22 +19,10 @@ from app.services.double_dates import (
     OPAQUE, bounded_id, clear_pair_interests, close_groups, discovery_pair, fresh_id, group_view,
     members, require_pair, roster, signals, unavailable,
 )
-from app.services.media import MAX_UPLOAD_BYTES, decode_photo
+from app.services.media import IMAGE_CONTENT_TYPES, MAX_UPLOAD_BYTES, compact_webp, read_upload
 
 router = APIRouter()
 media = APIRouter(prefix="/uploads/double-dates")
-
-
-def encode_pair_photo(raw: bytes) -> bytes:
-    image = decode_photo(raw)
-    image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
-    image.info.clear()
-    with BytesIO() as buffer:
-        image.save(buffer, "WEBP", quality=84, method=4)
-        data = buffer.getvalue()
-    if len(data) > 750_000:
-        raise HTTPException(413, "Choose a smaller group photograph.")
-    return data
 
 
 @router.post("/double-dates/pair/photos", status_code=201)
@@ -45,8 +30,8 @@ async def upload_photo(request: Request, user: Verified, db: Db):
     chat_write(db)
     expected = require_pair(db, user).id
     check_rate_limit(db, f"dd-photos:{user.id}", 5, 3600)
-    raw = await read_upload(request, MAX_UPLOAD_BYTES, content_types={"image/jpeg", "image/png", "image/webp"})
-    photo = await run_in_threadpool(encode_pair_photo, raw)
+    raw = await read_upload(request, MAX_UPLOAD_BYTES, content_types=IMAGE_CONTENT_TYPES)
+    photo = await run_in_threadpool(compact_webp, raw, large_image_error="Choose a smaller group photograph.")
     chat_write(db)
     pair = require_pair(db, user)
     if pair.id != expected:

@@ -16,6 +16,7 @@ from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections
 from app.services.games import end_games, game_participant
 from app.services.double_dates import block_pair, signals as double_date_signals
+from app.services.moment_lifecycle import signals as moment_signals
 from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
 from app.websocket.manager import ws_manager
 
@@ -71,11 +72,12 @@ async def block_user(
         await ws_manager.send_to_user(target_user_id, "conversations_changed", {})
     await ws_manager.revoke_game_views((current_user.id, target_user_id))
     await double_date_signals(double_date_people | {current_user.id, target_user_id}, revoke=True)
+    await moment_signals({current_user.id, target_user_id}, revoke=True)
     return {"ok": True, "blocked_user_id": target_user_id}
 
 
 @router.delete("/block/{target_user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def unblock_user(
+async def unblock_user(
     target_user_id: int,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -88,6 +90,7 @@ def unblock_user(
     if block:
         db.delete(block)
         db.commit()
+        await moment_signals({current_user.id, target_user_id}, revoke=True)
 
 
 @router.get("/blocks", response_model=list[MatchUserPreview])
@@ -105,7 +108,7 @@ def list_blocked_users(
 
 
 @router.post("/report", status_code=status.HTTP_201_CREATED)
-def report_user(
+async def report_user(
     payload: ReportCreate,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -139,4 +142,5 @@ def report_user(
     db.add(report)
     db.commit()
     db.refresh(report)
+    await moment_signals({current_user.id, target.id}, revoke=True)
     return {"ok": True, "report_id": report.id, "message": "Report submitted to campus moderation."}

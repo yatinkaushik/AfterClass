@@ -318,8 +318,9 @@ class SwipeRequest(BaseModel):
     weekly_period: date | None = None
     action: Literal["like", "pass", "super_note"]
     note: Optional[str] = Field(default=None, max_length=280)
-    liked_item_type: Optional[Literal["photo", "prompt", "profile", "daily_answer", "poll"]] = None
+    liked_item_type: Optional[Literal["photo", "prompt", "profile", "daily_answer", "poll", "moment"]] = None
     liked_item_ref: Optional[str] = Field(default=None, max_length=160)
+    confirm_moment_interest: bool = Field(default=False, strict=True)
 
 
 class SwipeResultOut(BaseModel):
@@ -431,6 +432,12 @@ class MessageCreate(BaseModel):
     message_type: Literal["text", "icebreaker"] = "text"
     reply_to_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     opening_move_id: UUID | None = None
+    moment_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+class MomentContext(BaseModel):
+    id: str | None = None
+    expires_at: datetime | None = None
 
 
 class MessageQuote(BaseModel):
@@ -455,6 +462,7 @@ class MessageOut(BaseModel):
     duration_ms: int | None = None
     reply: MessageQuote | None = None
     opening_question: str | None = None
+    moment_context: MomentContext | None = None
     reactions: dict[str, int] = Field(default_factory=dict)
     my_reaction: str | None = None
     can_edit: bool = False
@@ -469,6 +477,7 @@ class NotificationOut(BaseModel):
     link: Optional[str]
     is_read: bool
     created_at: datetime
+    expires_at: datetime | None = None
 
 
 class ReportDetails(BaseModel):
@@ -481,6 +490,10 @@ class ReportDetails(BaseModel):
         "underage",
         "spam",
         "inappropriate_content",
+        "bullying",
+        "discrimination",
+        "private_information",
+        "unsafe_activity",
         "other",
     ]
     details: str = Field(min_length=5, max_length=1000)
@@ -496,6 +509,9 @@ class ReportOut(BaseModel):
     chat_audio: bool = False
     chat_excerpt: str | None = None
     pair_photo: bool = False
+    moment_evidence: dict | None = None
+    moment_photo: bool = False
+    can_remove_moment: bool = False
     id: int
     reporter_id: int
     reported_user_id: int
@@ -511,6 +527,7 @@ class ReportOut(BaseModel):
 class ReportResolveRequest(BaseModel):
     remove_voice: bool = False
     remove_pair_photo: bool = False
+    moment_action: Literal["restrict", "remove"] | None = None
     status: Literal["reviewed", "action_taken", "dismissed"]
     suspend_user: bool = False
     admin_notes: Optional[str] = Field(default=None, max_length=500)

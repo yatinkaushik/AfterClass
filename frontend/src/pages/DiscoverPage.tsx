@@ -18,6 +18,7 @@ import { InteractionDialog } from "@/components/InteractionDialog";
 import { PhotoCaption, ProfileDetails, type LikedItem } from "@/components/ProfileDetails";
 import { MatchReveal } from "@/components/MatchReveal";
 import { SafetyModal } from "@/components/SafetyModal";
+import { MomentPreviewStrip } from "@/components/moments/MomentDisplay";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard } from "@/types/api";
 
@@ -264,6 +265,7 @@ export function DiscoverPage() {
         </div>
       </div>
 
+      <MomentPreviewStrip />
       <nav className="discovery-collections" aria-label="Discovery collections">
         {collections.map(([key, name]) => <button key={key} type="button"
           className="interaction-button" aria-pressed={collection === key} disabled={isPending}

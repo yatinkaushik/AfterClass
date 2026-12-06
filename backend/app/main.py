@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.v1.router import api_router
 from app.api.v1.media import router as media_router
 from app.api.v1.double_date_media import media as double_date_media_router
+from app.api.v1.moment_media import media as moment_media_router
 from app.core.config import settings, validate_production_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging
@@ -20,12 +21,13 @@ from app.services.campus_hub import cleanup_campus_hub
 from app.services.chat import chat_write, cleanup_chat, due_reminders
 from app.services.games import cleanup_games
 from app.services.double_dates import purge_double_dates, signals as double_date_signals
+from app.services.moment_lifecycle import purge_moments, signals as moment_signals
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger("afterclass.app")
 
 
-def _maintain_conversations() -> tuple[list[int], set[int]]:
+def _maintain_conversations() -> tuple[list[int], set[int], set[int]]:
     try:
         now = datetime.now(timezone.utc)
         with SessionLocal() as db:
@@ -35,17 +37,19 @@ def _maintain_conversations() -> tuple[list[int], set[int]]:
                 cleanup_campus_hub(db, now)
                 cleanup_chat(db, now)
                 _, changed = purge_double_dates(db, now)
-            return due_reminders(db, now), changed
+                _, moments = purge_moments(db, now)
+            return due_reminders(db, now), changed, moments
     except SQLAlchemyError:
         logger.warning("Conversation maintenance could not run.")
-        return [], set()
+        return [], set(), set()
 
 
 async def _campus_retention() -> None:
     while True:
         await asyncio.sleep(3600)
-        reminders, changed = await asyncio.to_thread(_maintain_conversations)
+        reminders, changed, moments = await asyncio.to_thread(_maintain_conversations)
         await double_date_signals(changed, revoke=True)
+        await moment_signals(moments, revoke=True)
         for user_id in reminders:
             await ws_manager.send_to_user(user_id, "notification", {})
 
@@ -114,7 +118,8 @@ def create_app() -> FastAPI:
 
         response = await call_next(request)
         if request.url.path.startswith(('/api/v1/campus-hub/', '/api/v1/matches', '/api/v1/notifications',
-                                        '/api/v1/admin/reports', '/api/v1/games/', '/api/v1/double-dates')):
+                                        '/api/v1/admin/reports', '/api/v1/games/', '/api/v1/double-dates',
+                                        '/api/v1/moments', '/uploads/moments')):
             response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -134,6 +139,7 @@ def create_app() -> FastAPI:
     application.include_router(media_router)
     application.include_router(api_router)
     application.include_router(double_date_media_router)
+    application.include_router(moment_media_router)
 
     @application.get("/health")
     def health() -> dict:

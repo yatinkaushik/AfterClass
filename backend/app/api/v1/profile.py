@@ -28,6 +28,7 @@ from app.services.double_dates import (
     account_exit, export_double_dates, hide_account, invalidate_pair_reviews, signals as double_date_signals,
 )
 from app.services.media import MAX_UPLOAD_BYTES, media_service
+from app.services.moment_lifecycle import author_targets, discard_account_notices, export_moments, signals as moment_signals
 from app.utils.profile_helpers import (
     DISCOVERY_MAX_AGE, DISCOVERY_MIN_AGE, ONBOARDING_STEP,
     calculate_age, discovery_age_range, get_blocked_user_ids, serialize_profile,
@@ -160,6 +161,8 @@ async def update_my_profile(
     profile = own_profile(db, current_user)
     if payload.onboarding_completed is not None and payload.onboarding_completed != profile.onboarding_completed:
         raise HTTPException(status_code=400, detail="Complete your profile through onboarding.")
+    now = utcnow()
+    moment_people = author_targets(db, current_user.id, now)
     apply_profile_update(profile, payload)
     if payload.min_age is not None or payload.max_age is not None:
         previous_min, previous_max = discovery_age_range(profile)
@@ -179,10 +182,13 @@ async def update_my_profile(
         end_games(db, and_(Game.campus_request_id.is_not(None), game_participant(current_user.id)), now)
         double_date_people = hide_account(db, current_user.id, now)
     affected = end_blind_activity(db, current_user.id) if leave_blind else []
+    db.flush()
+    moment_people |= author_targets(db, current_user.id, now)
     db.commit()
     await notify_blind_change(*affected)
     await ws_manager.revoke_game_views(game_partners)
     await double_date_signals(double_date_people, revoke=True)
+    await moment_signals(moment_people, revoke=True)
     return serialize_profile(current_user, profile)
 
 
@@ -276,10 +282,16 @@ async def update_discovery_preferences(payload: DiscoveryPreferences, user: User
     _chat_write(db)
     profile = own_profile(db, user)
     revised = payload.model_dump()
+    now = utcnow()
+    moment_people = author_targets(db, user.id, now) if revised != profile.discovery_json else set()
     changed = invalidate_pair_reviews(db, user.id, utcnow()) if revised != profile.discovery_json else set()
     profile.discovery_json = revised
+    db.flush()
+    if moment_people:
+        moment_people |= author_targets(db, user.id, now)
     db.commit()
     await double_date_signals(changed, revoke=True)
+    await moment_signals(moment_people, revoke=True)
     return serialize_profile(user, profile)
 
 
@@ -501,6 +513,8 @@ async def delete_my_account(
     evidence_ids = db.scalars(db.query(PhotoVerificationRequest.image_id).filter_by(user_id=user_id).statement).all()
     affected = end_blind_activity(db, user_id)
     game_partners = game_peers(db, user_id)
+    moment_people = author_targets(db, user_id, utcnow())
+    discard_account_notices(db, user_id)
     revoke_game_notices(db, user_id)
     double_date_people = account_exit(db, user_id, utcnow(), deleting=True)
     db.flush()
@@ -512,6 +526,7 @@ async def delete_my_account(
         remove_photo(image_id, evidence=True)
     await ws_manager.close_invalid(user_id)
     await double_date_signals(double_date_people - {user_id}, revoke=True)
+    await moment_signals((moment_people | set(game_partners)) - {user_id}, revoke=True)
     await ws_manager.revoke_game_views(game_partners)
     await notify_blind_change(*affected)
 
@@ -534,6 +549,7 @@ def export_my_data(
         "chat": export_chat(db, current_user),
         "games": export_games(db, current_user, utcnow()),
         "double_dates": export_double_dates(db, current_user.id),
+        "moments": export_moments(db, current_user, utcnow()),
         "sent_poll_interactions": [
             {"target_user_id": swipe.to_user_id, "response": swipe.poll_context_json, "note": swipe.note}
             for swipe in db.query(Swipe).filter_by(from_user_id=current_user.id, liked_item_type="poll")

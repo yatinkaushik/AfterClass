@@ -1,6 +1,12 @@
 # AfterClass Test Report
 
-The current test counts and verification details are in the [Phase 2M.6 verification report](PHASE_2M_PROGRESS.md#2m6-verification). The records below document earlier checkpoints.
+The current test counts and verification details are in the [Phase 2M.7 verification report](PHASE_2M_PROGRESS.md#2m7-verification). The numbered sections below document earlier checkpoints.
+
+## Campus Moments
+
+The backend suite includes 19 new cases covering publication, quotas, current audience checks, storage isolation, poll and reaction privacy, connection consent, reply expiry, scoped moderation, and account export and deletion. The WebSocket checks observe only empty authorized invalidations and confirm that an ineligible account receives no event. The general suite also runs the existing production startup, security and readiness regressions.
+
+The browser suite covers the draft and preview flow, audience changes, private saves and reactions, poll thresholds, chat context revocation and keyboard focus. The Moments feed and protected photo viewer were exercised at 360×800, 390×844, 430×932, 768×1024 and 1440×900 in both themes. Captures use isolated fictional accounts and are stored in the ignored `frontend/playwright-report/phase-2m7/` directory.
 
 ## 1. Backend Automated Tests (`pytest`)
 Command: `backend\.venv\Scripts\pytest.exe -v`  

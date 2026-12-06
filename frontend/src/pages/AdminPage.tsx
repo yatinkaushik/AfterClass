@@ -88,6 +88,7 @@ export function AdminPage() {
     suspendUser: boolean,
     removeVoice = false,
     removePairPhoto = false,
+    momentAction?: "restrict" | "remove",
   ) => {
     try {
       await apiFetch(`/api/v1/admin/reports/${reportId}/resolve`, {
@@ -97,6 +98,7 @@ export function AdminPage() {
           suspend_user: suspendUser,
           remove_voice: removeVoice,
           remove_pair_photo: removePairPhoto,
+          moment_action: momentAction,
           admin_notes: suspendUser ? "Suspended by campus moderation." : "Reviewed by admin.",
         }),
       });
@@ -212,6 +214,16 @@ export function AdminPage() {
                   {r.chat_audio && r.status === "pending" && <VoicePlayback url={`/uploads/chat-report/${r.id}`} title="Reported message recording" chat />}
                   {r.pair_photo && r.status === "pending" && <img className="mt-2 max-h-44 rounded-xl object-contain"
                     src={`/uploads/double-dates/reported-photo/${r.id}`} alt="Reported group photograph" loading="lazy" />}
+                  {r.moment_evidence && <blockquote className="chat-quote">
+                    <strong>Reported {r.moment_evidence.kind} Moment</strong>
+                    <p>{r.moment_evidence.text}</p>
+                    {r.moment_evidence.options.length > 0 && <p>{r.moment_evidence.options.join(" · ")}</p>}
+                    {r.moment_evidence.content.track && <p>{r.moment_evidence.content.track} · {r.moment_evidence.content.artist}</p>}
+                    {r.moment_evidence.content.link && <p className="break-all">{r.moment_evidence.content.link}</p>}
+                    {r.moment_evidence.content.activity && <p>{r.moment_evidence.content.activity}</p>}
+                    {r.moment_photo && <img className="mt-2 max-h-44 rounded-xl object-contain"
+                      src={"/uploads/moments/reports/" + r.id + "/photo"} alt="Reported Moment photograph" loading="lazy" />}
+                  </blockquote>}
                 </div>
 
                 {r.status === "pending" && (
@@ -220,6 +232,14 @@ export function AdminPage() {
                       onClick={() => void resolveReport(r.id, "action_taken", false, true)}>Remove reported recording</button>}
                     {r.pair_photo && <button type="button" className="interaction-button"
                       onClick={() => void resolveReport(r.id, "action_taken", false, false, true)}>Remove reported group photo</button>}
+                    {r.can_remove_moment && <>
+                      <button type="button" className="interaction-button"
+                        onClick={() => void resolveReport(r.id, "action_taken", false, false, false, "restrict")}>Restrict Moment</button>
+                      <button type="button" className="interaction-button"
+                        onClick={() => { if (window.confirm("Remove this Moment from ordinary access?")) {
+                          void resolveReport(r.id, "action_taken", false, false, false, "remove");
+                        } }}>Remove Moment</button>
+                    </>}
                     <button
                       onClick={() => resolveReport(r.id, "dismissed", false)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[var(--ac-border)] px-3 py-1.5 text-xs text-[var(--ac-text)] hover:bg-white/5"

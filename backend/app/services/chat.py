@@ -117,6 +117,8 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
         return []
     now = utcnow()
     ids = [row.id for row in items if not row.withdrawn_at]
+    from app.services.moments import reply_contexts
+    contexts = reply_contexts(db, viewer, ids, now)
     reply_ids = {row.reply_to_id for row in items if row.reply_to_id and not row.withdrawn_at}
     replies = {}
     if reply_ids:
@@ -156,6 +158,7 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
             is_read=mine and not withdrawn and row.receipt_shared
             and viewer.profile.show_read_receipts and partner.show_read_receipts,
             reply=quote, opening_question=None if withdrawn else row.opening_question,
+            moment_context=contexts.get(row.id),
             duration_ms=duration, voice_url=f"/uploads/chat-voice/{row.match_id}/{row.id}" if duration else None,
             reactions=reactions.get(row.id, {}), my_reaction=mine_reacted.get(row.id),
             can_edit=mine and can_edit(row, now), can_withdraw=mine and can_withdraw(row, now),

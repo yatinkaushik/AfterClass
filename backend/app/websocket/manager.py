@@ -22,6 +22,9 @@ class ConnectionManager:
             if not connections:
                 self._connections.pop(user_id, None)
 
+    def online_users(self) -> set[int]:
+        return set(self._connections)
+
     async def close(self, user_id: int, socket: WebSocket) -> None:
         self.disconnect(user_id, socket)
         try:

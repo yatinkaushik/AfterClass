@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     DOUBLE_DATE_MAX_GROUPS: int = Field(default=5, ge=1, le=12)
     DOUBLE_DATE_RETENTION_DAYS: int = Field(default=90, ge=1, le=365)
     DOUBLE_DATE_PHOTO_QUOTA_BYTES: int = Field(default=8_000_000, ge=750_000, le=32_000_000)
+    MOMENT_HOURS: int = Field(default=24, ge=1, le=72)
+    MOMENT_ACTIVE_LIMIT: int = Field(default=5, ge=1, le=12)
+    MOMENT_TEXT_LIMIT: int = Field(default=320, ge=40, le=600)
+    MOMENT_PUBLISH_PER_HOUR: int = Field(default=6, ge=1, le=24)
+    MOMENT_UPLOADS_PER_HOUR: int = Field(default=5, ge=1, le=16)
+    MOMENT_PHOTO_QUOTA_BYTES: int = Field(default=6_000_000, ge=750_000, le=16_000_000)
+    MOMENT_POLL_MIN_VOTES: int = Field(default=3, ge=3, le=10)
+    MOMENT_ARCHIVE_DAYS: int = Field(default=30, ge=1, le=90)
     EMAIL_OUTBOX_DIR: str = str(DEFAULT_STORAGE_DIR / "email_outbox")
 
     # Email delivery
