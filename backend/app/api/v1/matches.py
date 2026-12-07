@@ -1,4 +1,5 @@
 from datetime import timedelta
+import json
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from app.matching.engine import shared_music_taste
 from app.matching.preferences import normalize, public_attributes
 from app.models import Match, Message, Notification, Report, Swipe, User
 from app.models.chat import ChatPreferences, ChatReportEvidence, ChatVoice, ConversationSettings, HiddenMessage, MessageReaction
+from app.models.experiences import MusicShare
 from app.models.games import Game
 from app.models.moments import Moment, MomentReply
 from app.moderation.guardrails import check_text_safety
@@ -28,10 +30,12 @@ from app.services.chat import (
 from app.services.chat import chat_write as _chat_write
 from app.services.chat import get_user_match as _get_user_match
 from app.services.chat import partner_id as _partner
-from app.services.games import delete_game_notices, end_games
+from app.services.games import Conversation, delete_game_notices, end_games
+from app.services.experiences import close_match_experiences, signal_experiences
 from app.services.moment_lifecycle import conversation_alert_allowed, moment_notice, signals as moment_signals
 from app.services.moments import read_snapshot, require_reply
 from app.services.notifications import add_notification, push_notification
+from app.services.music_shares import share_outputs, share_record, share_signature
 from app.services.profile_voice import voice_duration_ms
 from app.utils.profile_helpers import serialize_preview
 from app.websocket.manager import ws_manager
@@ -241,11 +245,13 @@ async def unmatch(match_id: int, current_user: User = Depends(get_current_verifi
     match.is_active = False
     _clear_reminders(db, match.id)
     end_games(db, Game.match_id == match.id, utcnow())
+    close_match_experiences(db, match.id, utcnow())
     db.commit()
     await moment_signals(set(users), revoke=True)
     for user_id in users:
         await ws_manager.send_to_user(user_id, "conversation_closed", {"match_id": match_id})
         await ws_manager.send_to_user(user_id, "notification", {})
+    await signal_experiences(set(users), revoke=True)
 
 
 @router.get("/{match_id}/messages", response_model=list[MessageOut])
@@ -344,7 +350,8 @@ def _opening_question(db: Session, match: Match, opening_id: str | None) -> str 
 
 
 async def _commit_send(db: Session, match: Match, message: Message, viewer: User,
-                       voice: tuple[bytes, int] | None = None, *, moment: Moment | None = None):
+                       voice: tuple[bytes, int] | None = None, *, moment: Moment | None = None,
+                       music: MusicShare | None = None):
     user_id, match_id = viewer.id, match.id
     peer_id = _partner(match, user_id)
     partner = db.get(User, peer_id)
@@ -360,6 +367,10 @@ async def _commit_send(db: Session, match: Match, message: Message, viewer: User
     notice = None
     if moment:
         db.add(MomentReply(message_id=message.id, moment_id=moment.id))
+        db.flush()
+    if music:
+        music.message_id = message.id
+        db.add(music)
         db.flush()
     if not state or not (state.muted or state.archived):
         if not moment:
@@ -391,7 +402,11 @@ async def send_message(match_id: int, payload: MessageCreate, current_user: User
     opening_id = str(payload.opening_move_id) if payload.opening_move_id else None
     if payload.moment_id and (not client_id or opening_id or payload.reply_to_id or payload.message_type != "text"):
         raise HTTPException(422, "Send a Moment reply as its own message.")
+    if payload.music and (not client_id or payload.moment_id or opening_id or payload.message_type != "text"):
+        raise HTTPException(422, "Send music as its own message.")
     context = f"moment:{payload.moment_id}" if payload.moment_id else opening_id
+    if payload.music:
+        context = "music:" + share_signature(payload.music)
     signature = send_digest(content, payload.message_type, payload.reply_to_id, context)
     existing = _prior_send(db, match, current_user, client_id, signature, content, payload.message_type)
     if existing:
@@ -401,11 +416,13 @@ async def send_message(match_id: int, payload: MessageCreate, current_user: User
     question = _opening_question(db, match, opening_id)
     moment = require_reply(db, payload.moment_id, current_user, _partner(match, current_user.id),
                            "match", match.id, utcnow()) if payload.moment_id else None
+    music = share_record(db, payload.music, current_user.id, utcnow(),
+                         context=Conversation(match.id, None, _partner(match, current_user.id))) if payload.music else None
     return await _commit_send(db, match, Message(
         match_id=match.id, sender_id=current_user.id, content=_safe_text(content),
         message_type=payload.message_type, client_id=client_id, send_digest=signature,
         reply_to_id=payload.reply_to_id, opening_question=question,
-    ), current_user, moment=moment)
+    ), current_user, moment=moment, music=music)
 
 
 @router.post("/{match_id}/voice", response_model=MessageOut, status_code=201)
@@ -525,6 +542,9 @@ async def delete_message(match_id: int, message_id: MessageID, everyone: bool = 
         message.content = ""
         message.opening_question = message.reply_to_id = message.send_digest = None
         db.query(ChatVoice).filter_by(message_id=message.id).delete()
+        db.query(MusicShare).filter_by(message_id=message.id).update(
+            {"content": None, "playlist_id": None, "game_seq": None, "expires_at": utcnow()},
+        )
         db.query(MessageReaction).filter_by(message_id=message.id).delete()
         notices.delete()
         _clear_reminders(db, match.id)
@@ -565,8 +585,12 @@ def report_message(match_id: int, message_id: int, payload: ReportDetails,
                     details=payload.details, status="pending", chat_message_id=message.id)
     db.add(report)
     db.flush()
+    music = share_outputs(db, [message.id], current_user.id, now, match_id=match.id).get(message.id)
+    evidence_text = message.content
+    if music and music["kind"] != "unavailable":
+        evidence_text += "\n" + json.dumps(music, ensure_ascii=False, default=str)
     db.add(ChatReportEvidence(
-        report_id=report.id, reporter_id=current_user.id, text=message.content or None,
+        report_id=report.id, reporter_id=current_user.id, text=evidence_text or None,
         audio=voice.audio if retain_audio else None, byte_count=voice.byte_count if retain_audio else 0,
         expires_at=now + timedelta(days=settings.CHAT_REPORT_RETENTION_DAYS),
     ))

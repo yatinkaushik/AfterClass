@@ -8,7 +8,17 @@ export function useVisibleDeadline(deadlines: (string | null | undefined)[], onE
   const next = Math.min(...deadlines.map(value => value ? Date.parse(value) : NaN).filter(value => value > now));
   useEffect(() => {
     if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => { tick(value => value + 1); callback.current?.(); }, Math.max(0, next - Date.now() + 5));
+    let timer: number;
+    function schedule() {
+      const remaining = next - Date.now();
+      if (remaining <= 0) {
+        tick(value => value + 1);
+        callback.current?.();
+      } else {
+        timer = window.setTimeout(schedule, Math.min(2_147_483_647, remaining + 5));
+      }
+    }
+    schedule();
     const wake = () => {
       if (document.visibilityState === "visible" && Date.now() >= next) {
         tick(value => value + 1);

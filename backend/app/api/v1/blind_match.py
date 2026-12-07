@@ -13,6 +13,9 @@ from app.matching.discovery import mutual_preferences
 from app.matching.preferences import public_attributes
 from app.models import BlindMatchMessage, BlindMatchQueue, BlindMatchSession, Block, Match, Message, Notification, Report, Profile, User
 from app.moderation.guardrails import check_text_safety
+from app.models.games import Game
+from app.services.games import end_games
+from app.services.experiences import close_match_experiences, signal_experiences
 from app.schemas import BlindMessageCreate, ReportDetails
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
@@ -327,12 +330,16 @@ async def block_partner(session_id: int, current_user: User = Depends(get_curren
     match = _pair_match(db, current_user.id, other_id)
     if match:
         match.is_active = False
+        now = datetime.now(timezone.utc)
+        end_games(db, Game.match_id == match.id, now)
+        close_match_experiences(db, match.id, now)
     s.status = "left"
     db.commit()
     await notify_blind_change(other_id)
     await double_date_signals(double_date_people, revoke=True)
     if match:
         await ws_manager.send_to_user(other_id, "conversations_changed", {})
+        await signal_experiences({current_user.id, other_id}, revoke=True)
 
 
 @router.post("/{session_id}/report", status_code=204)

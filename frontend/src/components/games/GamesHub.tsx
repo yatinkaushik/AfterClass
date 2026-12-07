@@ -5,8 +5,9 @@ import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
 import { ApiError, apiFetch } from "@/lib/api";
 import { DateGame } from "./DateGame";
+import { AuxRounds, RouletteRound } from "./ExperienceRounds";
 import { SurveyRound, TurnRounds, Waiting } from "./GameRounds";
-import { gameLabels, gameState, type GameAction, type GameCard, type GameCatalogueItem, type GameDetail, type GamePage } from "./gameTypes";
+import { gameLabels, gameState, type GameAction, type GameCard, type GameCatalogueItem, type GameDetail, type GameKind, type GamePage } from "./gameTypes";
 import "@/styles/games.css";
 
 type GameScope = { scope: "match" | "campus"; conversationId: number | string };
@@ -59,7 +60,7 @@ function CatalogueCard({ item, busy, invite }: {
 }) {
   const [rounds, setRounds] = useState(item.rounds[0]);
   const Icon = gameLabels[item.kind].icon;
-  const unit = ["truths", "favourite"].includes(item.kind) ? "rounds" : "questions";
+  const unit = ["truths", "favourite", "aux", "roulette"].includes(item.kind) ? "rounds" : "questions";
   return <article className="game-catalogue-card">
     <div className="game-catalogue-heading"><span className="game-tile" data-game={item.kind}><Icon aria-hidden="true" size={21} /></span>
       <div><h3>{item.title}</h3><small>{item.depth} · {item.minutes}</small></div></div>
@@ -88,8 +89,8 @@ function GamesList({ games, select }: { games: GameCard[]; select: (id: string) 
   </ul>;
 }
 
-function GameRoom({ game, partner, busy, act, onReplay, onHide, onReport, onChat }: {
-  game: GameDetail; partner: string; busy: boolean; act: GameAction;
+function GameRoom({ game, partner, busy, act, onReplay, onHide, onReport, onChat, match }: {
+  game: GameDetail; partner: string; busy: boolean; act: GameAction; match?: number;
   onReplay: () => void; onHide: () => void; onReport: () => void; onChat: () => void;
 }) {
   const [confirm, setConfirm] = useState<"cancel" | "hide">();
@@ -116,11 +117,15 @@ function GameRoom({ game, partner, busy, act, onReplay, onHide, onReport, onChat
       <p>Both players have joined. Either of you can start.</p>
       <button className="interaction-button primary" disabled={busy} onClick={() => act("start")}>Start game</button>
     </div>}
-    {playing && (game.kind === "date" ? <DateGame game={game} partner={partner} busy={busy} act={act} />
+    {playing && (game.kind === "date" ? <DateGame game={game} partner={partner} busy={busy} act={act} match={match} />
+      : game.kind === "aux" && match ? <AuxRounds key={String(game.round) + game.theme?.id} game={game} partner={partner} busy={busy} act={act} match={match} />
+      : game.kind === "roulette" && match ? <RouletteRound game={game} busy={busy} act={act} match={match} />
       : game.kind === "truths" || game.kind === "favourite"
         ? <TurnRounds game={game} partner={partner} busy={busy} act={act} />
         : <SurveyRound game={game} partner={partner} busy={busy} act={act} />)}
-    {status === "ready" && <button className="interaction-button primary" disabled={busy} onClick={() => act("reveal")}>Reveal answers</button>}
+    {status === "ready" && <button className="interaction-button primary" disabled={busy} onClick={() => act("reveal")}>
+      {game.kind === "roulette" ? "Generate idea" : game.kind === "aux" ? "Reveal tracks" : "Reveal answers"}
+    </button>}
     {status === "expired" && <Waiting>This game expired. You can send a new invitation from the catalogue.</Waiting>}
     {status === "cancelled" && <Waiting>This game was cancelled and its answers were removed.</Waiting>}
     <div className="game-actions game-room-footer">
@@ -147,14 +152,17 @@ function GameRoom({ game, partner, busy, act, onReplay, onHide, onReport, onChat
   </section>;
 }
 
-export function GamesHub({ scope, conversationId, partner, partnerId, initialGame, onClose, onChat = onClose }: GameScope & {
-  partner: string; partnerId: number; initialGame?: string; onClose: () => void; onChat?: () => void;
+export function GamesHub({ scope, conversationId, partner, partnerId, initialGame, onlyKind, onClose, onChat = onClose }: GameScope & {
+  partner: string; partnerId: number; initialGame?: string; onlyKind?: GameKind; onClose: () => void; onChat?: () => void;
 }) {
   const client = useQueryClient();
   const context = { scope, conversationId };
   const path = endpoint(context);
   const list = useGames(context);
-  const page = list.data?.pages[0];
+  const first = list.data?.pages[0];
+  const filter = <T extends { kind: GameKind },>(rows: T[]) => onlyKind ? rows.filter(item => item.kind === onlyKind) : rows;
+  const page = first && { ...first, catalogue: filter(first.catalogue), live: filter(first.live),
+    history: filter(list.data?.pages.flatMap(item => item.history) ?? []) };
   const [chosenTab, setTab] = useState<"catalogue" | "live" | "history">();
   const [selected, setSelected] = useState(initialGame);
   const [busy, setBusy] = useState(false);
@@ -207,7 +215,7 @@ export function GamesHub({ scope, conversationId, partner, partnerId, initialGam
     });
   };
   const openGame = !!game && !detail.isError && !list.isError;
-  return <InteractionDialog title="Conversation games" onClose={onClose} closeable={!busy} className="game-dialog">
+  return <InteractionDialog title={onlyKind ? gameLabels[onlyKind].title : "Conversation games"} onClose={onClose} closeable={!busy} className="game-dialog">
     {selected && <button className="interaction-button game-back" disabled={busy} onClick={() => inspect()}>
       <ArrowLeft size={16} aria-hidden="true" /> All games</button>}
     {failure && <p className="campus-error" role="alert">{failure}</p>}
@@ -215,6 +223,7 @@ export function GamesHub({ scope, conversationId, partner, partnerId, initialGam
       <p role="alert">This game is unavailable. Check your connection or return to the catalogue.</p>
       <button className="interaction-button" onClick={() => { void list.refetch(); void detail.refetch(); }}>Retry loading</button>
     </div> : openGame ? <GameRoom key={game.id} game={game} partner={partner} busy={busy} act={act}
+      match={scope === "match" ? Number(conversationId) : undefined}
       onReplay={() => void send(path, "POST", { kind: game.kind, rounds: game.round_count, replay_of: game.id })}
       onHide={() => void send(`${path}/${game.id}/history`, "DELETE")}
       onReport={() => setReport(true)} onChat={onChat} /> : <p role="status">Loading game…</p>
@@ -235,7 +244,7 @@ export function GamesHub({ scope, conversationId, partner, partnerId, initialGam
               : <div className="game-stack"><p>No invitations or games in play yet.</p>
                 <button className="interaction-button" onClick={() => setTab("catalogue")}>Browse games</button></div>)}
             {tab === "history" && <>
-              {page.history.length ? <GamesList games={list.data?.pages.flatMap(item => item.history) ?? []} select={inspect} />
+              {page.history.length ? <GamesList games={page.history} select={inspect} />
                 : <p>Finished games will appear here.</p>}
               {list.hasNextPage && <button className="interaction-button" disabled={list.isFetchingNextPage}
                 onClick={() => void list.fetchNextPage()}>Earlier games</button>}

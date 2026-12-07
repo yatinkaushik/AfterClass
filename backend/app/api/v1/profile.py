@@ -24,6 +24,7 @@ from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections, export_campus_data
 from app.services.chat import export_chat, utcnow
 from app.services.games import end_games, export_games, game_participant, game_peers, revoke_game_notices
+from app.services.experiences import account_notices, export_experiences, match_peers, signal_experiences
 from app.services.double_dates import (
     account_exit, export_double_dates, hide_account, invalidate_pair_reviews, signals as double_date_signals,
 )
@@ -125,7 +126,7 @@ def apply_profile_update(profile: Profile, payload: ProfileUpdate) -> None:
     if payload.interests is not None:
         profile.interests_json = [i.strip() for i in payload.interests if i.strip()][:12]
     if payload.music_taste is not None:
-        profile.music_taste_json = payload.music_taste.model_dump()
+        profile.music_taste_json = {**(profile.music_taste_json or {}), **payload.music_taste.model_dump(exclude_unset=True)}
     if payload.personality is not None:
         profile.personality_json = {**(profile.personality_json or {}), **payload.personality.model_dump()}
     if payload.is_incognito is not None:
@@ -184,11 +185,14 @@ async def update_my_profile(
     affected = end_blind_activity(db, current_user.id) if leave_blind else []
     db.flush()
     moment_people |= author_targets(db, current_user.id, now)
+    music_visibility_changed = any(getattr(payload, field) is not None for field in ("music_taste", "is_paused", "is_incognito"))
+    music_people = match_peers(db, current_user.id) | {current_user.id} if music_visibility_changed else set()
     db.commit()
     await notify_blind_change(*affected)
     await ws_manager.revoke_game_views(game_partners)
     await double_date_signals(double_date_people, revoke=True)
     await moment_signals(moment_people, revoke=True)
+    await signal_experiences(music_people, revoke=True)
     return serialize_profile(current_user, profile)
 
 
@@ -514,6 +518,8 @@ async def delete_my_account(
     affected = end_blind_activity(db, user_id)
     game_partners = game_peers(db, user_id)
     moment_people = author_targets(db, user_id, utcnow())
+    experience_people = match_peers(db, user_id)
+    account_notices(db, user_id)
     discard_account_notices(db, user_id)
     revoke_game_notices(db, user_id)
     double_date_people = account_exit(db, user_id, utcnow(), deleting=True)
@@ -527,6 +533,7 @@ async def delete_my_account(
     await ws_manager.close_invalid(user_id)
     await double_date_signals(double_date_people - {user_id}, revoke=True)
     await moment_signals((moment_people | set(game_partners)) - {user_id}, revoke=True)
+    await signal_experiences(experience_people, revoke=True)
     await ws_manager.revoke_game_views(game_partners)
     await notify_blind_change(*affected)
 
@@ -548,6 +555,7 @@ def export_my_data(
         "campus_hub": export_campus_data(db, current_user.id),
         "chat": export_chat(db, current_user),
         "games": export_games(db, current_user, utcnow()),
+        "experiences": export_experiences(db, current_user, utcnow()),
         "double_dates": export_double_dates(db, current_user.id),
         "moments": export_moments(db, current_user, utcnow()),
         "sent_poll_interactions": [

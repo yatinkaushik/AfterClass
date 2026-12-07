@@ -4,6 +4,7 @@ from hashlib import blake2b
 from app.core.config import settings
 from app.matching.preferences import normalize, preference_matches, public_attributes
 from app.models import Profile
+from app.schemas.music import music_key
 
 
 WEIGHTS = {
@@ -21,19 +22,35 @@ def rotation_value(*parts: object) -> int:
     return int.from_bytes(blake2b(data, digest_size=8).digest(), "big")
 
 
-def music_categories(profile: Profile) -> dict[str, list[str]]:
+def music_categories(profile: Profile) -> dict[str, dict[str | tuple[str, str], str]]:
     taste = profile.music_taste_json or {}
-    return {"artists": taste.get("artists") or [], "genres": taste.get("genres") or [],
-            "tracks": [taste.get("anthem") or ""]}
+    if not taste.get("visible", True):
+        return {}
+    interests = [value for value in public_attributes(profile).get("hobbies", [])
+                 if music_key(value) in {"music", "live music", "concerts", "singing", "karaoke", "music production",
+                                         "guitar", "piano", "drumming", "songwriting"}]
+
+    def labels(values: list[str]) -> dict[str, str]:
+        return {music_key(value): value.strip() for value in values if value.strip()}
+
+    def recordings(items: list[dict]) -> dict[tuple[str, str], str]:
+        return {(music_key(item["title"]), music_key(item["artist"])): f"{item['title']} · {item['artist']}"
+                for item in items}
+
+    return {
+        "artists": labels(taste.get("artists") or []), "genres": labels(taste.get("genres") or []),
+        "tracks": recordings(taste.get("songs") or []), "albums": recordings(taste.get("albums") or []),
+        "legacy": labels([taste.get("anthem") or ""]), "experiences": labels(interests),
+    }
 
 
 def shared_music_taste(me: Profile, other: Profile) -> list[tuple[str, str]]:
     mine, theirs = music_categories(me), music_categories(other)
     result = []
     for kind, entries in theirs.items():
-        owned = {entry.strip().casefold() for entry in mine[kind] if entry.strip()}
-        shared = {entry.strip().casefold(): entry.strip() for entry in entries if entry.strip().casefold() in owned}
-        result.extend((kind, value) for value in list(shared.values())[:3])
+        owned = mine.get(kind, {})
+        shared = [label for key, label in entries.items() if key in owned]
+        result.extend((kind, label) for label in shared[:3])
     return result
 
 
@@ -66,7 +83,8 @@ def recommendation_signals(me: Profile, other: Profile) -> RecommendationSignals
     reasons = [intents[item] for item in shared_intent if item in intents]
     if interests:
         reasons.append(f"Shared interests: {', '.join(interests[:3])}")
-    labels = {"artists": "Shared favourite artist", "genres": "Shared favourite genre", "tracks": "Shared favourite track"}
+    labels = {"artists": "Shared favourite artist", "genres": "Shared favourite genre", "tracks": "Shared favourite track",
+              "legacy": "Shared anthem", "albums": "Shared favourite album", "experiences": "Shared music interest"}
     reasons.extend(f"{labels[kind]}: {item}" for kind, item in music[:2])
     if ambitions:
         reasons.append(f"Shared ambitions: {', '.join(ambitions[:2])}")
@@ -87,7 +105,7 @@ def recommendation_signals(me: Profile, other: Profile) -> RecommendationSignals
     content = min(len(answers), 3) + min(stories, 2) + bool(other.bio.strip()) + bool(theirs.get("hobbies"))
     preferred = sum(preference_matches(me, theirs, "preferred")) + sum(preference_matches(other, mine, "preferred"))
     score = (weight("intent") * len(shared_intent) + weight("interests") * min(len(interests), 5)
-             + weight("music") * min(len(music), 4) + weight("lifestyle") * min(lifestyle + bool(ambitions), 5)
+             + weight("lifestyle") * min(lifestyle + bool(ambitions), 5)
              + weight("preferred") * min(preferred, 6) + weight("content") * content)
     return RecommendationSignals(reasons, interests, music, bool(ambitions), content, score)
 

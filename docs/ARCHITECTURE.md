@@ -164,3 +164,31 @@ flowchart LR
 ```
 
 Matches are the default audience. A selected grant stores the exact romantic match or accepted Campus Hub connection that permits access. Campus audience checks mutual Discovery rules for peers without an eligible connection. Reads use bounded pages and batched relationship, audience and interaction queries. Poll tallies run on detail reads and count eligible voters in batches. The user receives only their own choice and authorized aggregates. Storage and cache invalidation keep the post lifetime independent of ordinary chat history. [Phase 2M.7 implementation](PHASE_2M_PROGRESS.md#2m7-campus-moments)
+
+## Music and date experiences
+
+```mermaid
+flowchart LR
+    Hubs["Music and date hubs"]
+    Chat["Existing conversation"]
+    Gate["Verify live one-to-one scope"]
+    Disclosure["Disclosed profile music"]
+    Games["Two-person games and plan revisions"]
+    Data["Playlists, shared ideas and authors' reflections"]
+    Relay["Authorized WebSocket invalidation"]
+    Link["Canonical HTTPS track or album link"]
+    Browser["Provider site opens after user action"]
+    Hubs --> Gate
+    Chat --> Gate
+    Gate --> Disclosure
+    Gate --> Games
+    Gate --> Data
+    Games --> Relay
+    Data --> Relay
+    Relay --> Hubs
+    Relay --> Chat
+    Data --> Link
+    Link --> Browser
+```
+
+Shared hubs use the current romantic match. Accepted Campus Hub conversations allow standalone track metadata under the existing connection policy. Pass the Aux and Date Roulette reuse game invitations, submissions, snapshots and idempotent operations. Plan approvals are tied to a revision. SQLite stores playlists, contributions, bucket choices and notes. Chat cards only resolve a shared playlist or exchange while its conversation and source remain eligible. Reflection notes are projected only for their author. [Phase 2M.8 implementation](PHASE_2M_PROGRESS.md#2m8-music-and-date-experiences)

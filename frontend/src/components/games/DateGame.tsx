@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DateChoices, GameAction, GameDetail } from "./gameTypes";
 import { Waiting } from "./GameRounds";
+import { PlanFollowUp } from "./ExperienceRounds";
 
 function DatePreferences({ game, busy, editing, act, onBack }: {
   game: GameDetail; busy: boolean; editing: boolean; act: GameAction; onBack: () => void;
@@ -37,7 +38,7 @@ function DatePreferences({ game, busy, editing, act, onBack }: {
   </form>;
 }
 
-export function DateGame({ game, busy, act, partner }: { game: GameDetail; busy: boolean; act: GameAction; partner: string }) {
+export function DateGame({ game, busy, act, partner, match }: { game: GameDetail; busy: boolean; act: GameAction; partner: string; match?: number }) {
   const [editingRevision, setEditingRevision] = useState<number>();
   const [finish, setFinish] = useState(false);
   const plan = game.plan;
@@ -45,6 +46,7 @@ export function DateGame({ game, busy, act, partner }: { game: GameDetail; busy:
   if (!plan) return game.your_turn
     ? <DatePreferences game={game} busy={busy} act={act} editing={false} onBack={() => {}} />
     : <Waiting>Your preferences are saved. You can compare them when both players finish.</Waiting>;
+  if (plan.state === "cancelled") return <Waiting>This date plan was cancelled.</Waiting>;
   if (editingRevision === plan.revision && game.status === "active") {
     return <DatePreferences key={plan.revision} game={game} busy={busy} act={act} editing onBack={() => setEditingRevision(undefined)} />;
   }
@@ -91,5 +93,6 @@ export function DateGame({ game, busy, act, partner }: { game: GameDetail; busy:
         <button className="interaction-button" disabled={busy} onClick={() => act("finish")}>Confirm finish without a plan</button>
       </div>}
     </>}
+    {match && <PlanFollowUp game={game} match={match} busy={busy} act={act} />}
   </div>;
 }

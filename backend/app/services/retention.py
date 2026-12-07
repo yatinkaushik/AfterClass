@@ -7,6 +7,7 @@ from app.services.chat import cleanup_chat
 from app.services.games import cleanup_games
 from app.services.double_dates import purge_double_dates
 from app.services.moment_lifecycle import purge_moments
+from app.services.experiences import cleanup_experiences
 from app.models import Notification, RateLimitEntry, RevokedSession, VerificationToken
 
 
@@ -44,6 +45,7 @@ def run_retention_cleanup(db: Session, *, now: datetime | None = None) -> dict[s
     campus_counts = cleanup_campus_hub(db, ref)
     chat_counts = cleanup_chat(db, ref)
     moment_counts, _ = purge_moments(db, ref)
+    experience_counts = cleanup_experiences(db, ref)
     db.commit()
 
     return {
@@ -52,6 +54,7 @@ def run_retention_cleanup(db: Session, *, now: datetime | None = None) -> dict[s
         **game_counts,
         **double_date_counts,
         **moment_counts,
+        **experience_counts,
         "verification_tokens": int(deleted_tokens or 0),
         "revoked_sessions": int(deleted_sessions or 0),
         "rate_limit_entries": int(deleted_rate_limits or 0),

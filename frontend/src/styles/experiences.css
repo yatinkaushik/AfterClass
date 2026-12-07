@@ -1,0 +1,59 @@
+.experience-shell { display: grid; gap: 1rem; max-width: 64rem; margin-inline: auto; min-width: 0; }
+.experience-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .8rem; align-items: center;
+  border: 1px solid var(--ac-border); border-radius: var(--ac-radius-card); padding: clamp(1rem, 3vw, 1.7rem);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--ac-lavender) 16%, var(--ac-surface)), var(--ac-surface) 72%); }
+.experience-hero h1 { font-size: clamp(1.75rem, 5vw, 2.7rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.11; }
+.experience-hero p, .experience-muted, .experience-track-title p { color: var(--ac-muted); }
+.experience-hero p { margin-top: .35rem; }
+.experience-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; border-radius: .9rem;
+  color: var(--ac-lavender); background: color-mix(in srgb, var(--ac-lavender) 15%, var(--ac-surface)); flex: 0 0 auto; }
+.experience-hero .experience-icon { width: 3.2rem; height: 3.2rem; }
+.experience-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.75rem; width: fit-content;
+  color: var(--ac-rose-ink); font-weight: 650; }
+.experience-link:hover { text-decoration: underline; }
+.experience-shell .interaction-button, .experience-dialog .interaction-button, .experience-attachment .interaction-button,
+.experience-fields .interaction-button { min-height: 2.75rem; text-align: start; }
+.experience-shell :focus-visible, .experience-dialog :focus-visible { outline: 2px solid var(--ac-lavender); outline-offset: 2px; }
+.experience-card { display: grid; align-content: start; gap: .65rem; min-width: 0; padding: clamp(.85rem, 2vw, 1.25rem);
+  border: 1px solid var(--ac-border); border-radius: var(--ac-radius-card); background: var(--ac-surface); overflow-wrap: anywhere; }
+.experience-card h2, .experience-section-title { font-size: 1.25rem; font-weight: 800; letter-spacing: -.02em; }
+.experience-card h3, .experience-fields h3, .experience-fields legend, .experience-track-title strong { font-weight: 750; }
+.experience-card p, .experience-note { white-space: pre-wrap; }
+.experience-grid { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.experience-stack, .experience-fields, .experience-track-body, .experience-profile-music { display: grid; gap: .65rem; min-width: 0; }
+.experience-profile-music strong { display: block; }
+.experience-actions, .experience-tabs, .experience-tags, .experience-entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.experience-tabs { width: fit-content; border-radius: 1rem; border: 1px solid var(--ac-border); padding: .3rem; background: var(--ac-surface); }
+.experience-tabs [aria-pressed="true"], .experience-actions [aria-pressed="true"] { color: var(--ac-rose-ink); border-color: var(--ac-rose-ink);
+  background: color-mix(in srgb, var(--ac-rose) 10%, var(--ac-surface)); }
+.experience-tags span { font-size: .84rem; color: var(--ac-muted); padding: .3rem .56rem; border-radius: .6rem; background: var(--ac-surface-2); }
+.experience-fields label, label.experience-fields { display: grid; gap: .27rem; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.experience-fields :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { background: var(--ac-bg);
+  color: var(--ac-text); border: 1px solid var(--ac-border); border-radius: .75rem; padding: .55rem .65rem; min-height: 2.75rem;
+  width: 100%; max-width: 100%; font-weight: 480; }
+.experience-fields textarea { resize: vertical; }
+.experience-fields-pair { display: grid; gap: .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.experience-fields label.experience-check, .experience-check { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
+.experience-check input { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; accent-color: var(--ac-rose-ink); }
+.experience-fields details { padding: .6rem .7rem; border-radius: .8rem; border: 1px solid var(--ac-border); }
+.experience-fields details[open] summary { margin-bottom: .6rem; }
+.experience-list-fields { border: 1px solid var(--ac-border); border-radius: .9rem; padding: .7rem; }
+.experience-list-fields legend { margin-inline: .3rem; padding-inline: .2rem; }
+.experience-entry { display: grid; gap: .4rem; padding: .6rem; border-radius: .8rem; background: var(--ac-surface-2); min-width: 0; }
+.experience-entry-actions { justify-content: flex-end; }
+.experience-track-title { display: flex; align-items: center; gap: .6rem; min-width: 0; overflow-wrap: anywhere; }
+.experience-track-title p { font-size: .87rem; }
+.experience-attachment { display: grid; gap: .5rem; max-width: min(100%, 28rem); min-width: 0; padding: .5rem; border-radius: .75rem;
+  border: 1px solid var(--ac-border); background: var(--ac-surface-2); overflow-wrap: anywhere; }
+.experience-list { display: grid; gap: .55rem; }
+.experience-list > li { padding: .65rem; border-radius: .85rem; border: 1px solid var(--ac-border); min-width: 0; display: grid; gap: .5rem; }
+.experience-cover { min-height: 5rem; padding: .7rem; display: flex; align-items: center; gap: .65rem; text-align: start;
+  border-radius: .8rem; background: radial-gradient(circle at 16% 42%, color-mix(in srgb, var(--ac-rose) 24%, var(--ac-surface-2)), var(--ac-surface-2) 75%); }
+.experience-cover .experience-icon { border-radius: 50%; width: 3rem; height: 3rem; }
+.experience-dialog { padding-bottom: max(1rem, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.experience-dialog-actions { position: sticky; bottom: 0; z-index: 1; background: var(--ac-surface); padding: .45rem 0; display: flex; justify-content: flex-end; }
+.experience-error { color: var(--ac-danger); }
+.experience-note { overflow-wrap: anywhere; }
+@media (min-width: 980px) { .experience-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 375px) { .experience-fields-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .experience-shell *, .experience-dialog * { transition-duration: 0s !important; scroll-behavior: auto !important; } }

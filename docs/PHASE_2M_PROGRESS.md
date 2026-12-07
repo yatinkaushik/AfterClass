@@ -9,7 +9,8 @@
 - **2M.5 Interactive Dating Games** — six asynchronous games, conversation invitations, private progress, mutual reveal and replay.
 - **2M.6 Double Dates** — friend pairing, shared profiles, four-person consent, group chat, icebreakers and date planning.
 - **2M.7 Campus Moments** — temporary campus posts with audience controls, protected photos, private activity and conversation context.
-- **Next task** — Music and date experiences. Cloud deployment remains postponed.
+- **2M.8 Music and Date Experiences** — disclosed music preferences, private song exchanges and playlists, a date idea catalogue, shared plans and optional reflections.
+- **Next task** — Product Polishing. Cloud deployment remains postponed.
 
 Public source preparation is tracked separately in [Phase PUB](PUBLICATION.md).
 
@@ -223,3 +224,36 @@ Fresh fictional development databases include all five types, an archived exampl
 - All 70 Playwright cases passed with one worker and again with two workers. The three Moments scenarios also passed a focused serial rerun against the final frontend build. Headless Chromium verified both themes at 360×800, 390×844, 430×932, 768×1024 and 1440×900. The 22 fictional screenshots remain in ignored local test output.
 - npm audit and pip-audit reported no known vulnerabilities. Docker Compose configuration validation passed using the checked-in production template in an isolated directory. The Docker engine was unavailable, so production runtime regressions used the backend suite.
 - The staged Gitleaks scan found no leaks. The review covered source, migrations, tests and documentation. Private runtime data, database snapshots, build outputs and generated screenshots were excluded.
+
+## 2M.8 Music and Date Experiences
+
+Discovery's Campus extras and eligible chats link to the music and date hubs. Music profiles retain artists, genres and the original anthem field. Members can add, reorder or remove favourite tracks and albums, a current track, concert memories and six curated prompt choices. Disclosure can be changed without erasing the owner's entries. Same Frequency compares normalized artist and genre labels, title–artist pairs, anthems and eligible shared music interests. It leaves ordinary discovery scoring independent of music participation.
+
+Pass the Aux uses the two-person game engine and a versioned library of 42 original themes. A pair can choose three or five rounds. The designated theme chooser can change the theme before a submission arrives. Each person submits metadata or skips privately. Once both have acted, either can reveal the round. Revealed picks support reactions, editable chat starters, explicit chat sharing, playlist additions, and replay. Game notifications contain generic status text.
+
+Playlists belong to one live romantic conversation. Both members can edit the title and description, contribute, react and reorder the full current track ID set against its version. Duplicate matching normalizes the track, artist and optional edition. Distinct editions can coexist. Each participant controls removal of their own contributions. Either can archive or close the playlist. The owner can delete a playlist while it contains only their own tracks. Closing revokes ordinary access for both. A saved playlist contribution is separate from its source chat card.
+
+Music cards in romantic chat resolve the current playlist or a revealed exchange through the conversation's authorization checks. An accepted Campus Hub conversation supports standalone track metadata. Missing, withdrawn or expired sources use the existing neutral chat treatment or “Music unavailable.”
+
+Music links are optional. Server validation accepts direct HTTPS routes on `open.spotify.com`, `music.apple.com`, `www.youtube.com` or `youtube.com`, `music.youtube.com`, `youtu.be`, `soundcloud.com`, artist subdomains of `bandcamp.com`, and `www.jiosaavn.com` or `jiosaavn.com`. Canonicalization preserves only the relevant track or album path and required identifiers. The API validates and stores text. The browser opens a link only when the user chooses it. AfterClass adds no provider accounts, playback, fetching, artwork, lyrics or recordings.
+
+The date hub links the existing Campus Date Ideas and Build a Date flows to a reusable versioned library of 60 original ideas across 12 categories. Users can browse the generic catalogue and bookmark ideas without a match. Filters include activity, category and indicative budget. The library describes general activities, settings and planning considerations.
+
+Date Roulette uses an independently submitted set of optional firm and flexible choices from each participant. It tests each idea with one general time window, one setting and one food option at a time. It discards combinations that fail either person's firm rules. Among the remaining possibilities, it ranks by the number of satisfied preferences and breaks ties with a deterministic hash of the session and candidate details. Rerolls set aside previously rejected ideas for that session. A conflict shows an empty state and leaves preferences unchanged until a participant voluntarily edits their own choices.
+
+The bucket list supports curated or custom suggestions, private saves and independently expressed interest. A mutual badge requires both to express interest. A proposal reuses the existing game plan and exact revision consent. A material revision removes existing approvals. Either participant can withdraw pending consent or cancel an agreed plan. Completion requires each participant to explicitly confirm that the activity took place.
+
+A reflection is optional for an agreed or completed plan. An author can edit or delete their own answers and notes. The other person receives only the mutual-interest result after both say the activity happened, express interest in meeting again and choose to share that interest. Any new meeting requires a separate proposal and confirmation.
+
+Migration `9a25ebd7c163` adds eight SQLite tables for experience metadata. They store structured text and identifiers. Defaults are five active playlists per match, 100 tracks per playlist, 40 bucket suggestions per match and 90 days of experience retention. `PLAYLIST_ACTIVE_LIMIT`, `PLAYLIST_TRACK_LIMIT`, `DATE_BUCKET_LIMIT` and `EXPERIENCE_RETENTION_DAYS` configure those values. Game invitations, active windows and history use the existing `GAME_*` limits. The API rate-limits writes and uses the existing notification preferences and conversation mute and archive state. Updates send content-free invalidation hints, then HTTP rechecks access. [Storage and consent](DATA_RETENTION.md#music-and-date-experiences)
+
+Fresh isolated demos include fictional artist preferences, a playlist, pending and completed Aux sessions, a Roulette suggestion and proposed and agreed dates. The normal upgrade started the new tables empty. External playback and playlist sync remain provider-side. Double Dates planning uses its four-person consent flow.
+
+### 2M.8 verification
+
+- Pytest passed all 123 tests, including 11 new experience cases and the existing 11 production security and readiness regressions. Vitest passed both tests. TypeScript and the production build passed.
+- Playwright passed all 76 tests with one worker and all 76 with two workers. Music and date views passed at 360×800, 390×844, 430×932, 768×1024 and 1440×900 in both themes. Browser coverage includes keyboard focus, realtime reconnection, mutual reveal, incompatible date constraints and removal of revoked content. Representative fictional captures are in the ignored `frontend/playwright-report/phase-2m8/` directory. The viewport checks used Chromium simulation.
+- Fresh migration created 84 application tables. The isolated and normal upgrades passed SQLite integrity and foreign key checks and preserved all 195 rows across the 76 legacy tables. The verified normal backup preceded the additive migration. All 16,526 upload hashes matched the Phase 2M.7 manifest.
+- The normal loopback application restarted successfully. Health and readiness passed. The two frontend routes returned HTTP 200 and unauthenticated requests for the library, scoped music and scoped dates returned HTTP 401.
+- npm audit and pip-audit reported zero known vulnerabilities. The production Compose configuration validated with placeholder settings. Container runtime checks remain outstanding because the Docker engine was unavailable.
+- Gitleaks found zero leaks in the staged changes. The staged privacy and asset review covered 73 source, migration, test and documentation files. It verified the eleven approved screenshots and excluded runtime data and generated captures.

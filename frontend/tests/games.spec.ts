@@ -88,7 +88,8 @@ test("Vibe Check resumes after refresh and WebSocket reconnect, then reveals and
     await button(own, "Hide from my history").click();
     await button(own, "Confirm hide game").click();
     await button(own, "History").click();
-    await expect(modal(own).getByText("Finished games will appear here.")).toBeVisible();
+    await expect(modal(own).getByRole("button", { name: "Pass the Aux Completed" })).toBeVisible();
+    await expect(modal(own).getByRole("button", { name: "Vibe Check Completed" })).toHaveCount(0);
     await expect(modal(peer).getByTestId("game-reveal")).toBeVisible();
     await button(own, "Close").click();
     await expect(own.getByRole("textbox", { name: "Message" })).toBeVisible();

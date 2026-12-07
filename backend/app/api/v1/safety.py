@@ -15,6 +15,7 @@ from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import close_connections
 from app.services.games import end_games, game_participant
+from app.services.experiences import close_match_experiences, signal_experiences
 from app.services.double_dates import block_pair, signals as double_date_signals
 from app.services.moment_lifecycle import signals as moment_signals
 from app.utils.profile_helpers import get_blocked_user_ids, serialize_preview
@@ -52,6 +53,7 @@ async def block_user(
     match = db.query(Match).filter(Match.user1_id == u1, Match.user2_id == u2).first()
     if match:
         match.is_active = False
+        close_match_experiences(db, match.id, now)
     match_id = match.id if match else None
 
     ended = db.query(BlindMatchSession).filter(
@@ -73,6 +75,7 @@ async def block_user(
     await ws_manager.revoke_game_views((current_user.id, target_user_id))
     await double_date_signals(double_date_people | {current_user.id, target_user_id}, revoke=True)
     await moment_signals({current_user.id, target_user_id}, revoke=True)
+    await signal_experiences({current_user.id, target_user_id}, revoke=True)
     return {"ok": True, "blocked_user_id": target_user_id}
 
 

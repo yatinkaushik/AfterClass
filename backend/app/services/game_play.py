@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from app.models.games import Game, GameSubmission
 from app.moderation.guardrails import check_text_safety
 from app.services.chat import aware
+from app.services.experience_games import aux_answer, aux_view, roulette_preferences, suggest_date
 
 LIVE = ("pending", "accepted", "active", "ready")
 SURVEYS = {"vibe", "rapid", "rather"}
@@ -201,16 +202,24 @@ def answer(db, game: Game, rows: dict, player: int, data: dict) -> None:
         survey_answer(db, game, rows, player, data)
     elif game.kind in TURNS:
         turn_answer(db, game, rows, player, data)
+    elif game.kind == "aux":
+        aux_answer(db, game, rows, player, data)
+    elif game.kind == "roulette":
+        if not waiting_on(game, player, rows):
+            conflict("Your preferences are already saved.")
+        record(db, game, rows, player, roulette_preferences(game, data))
+        if all(not waiting_on(game, uid, rows) for uid in (game.inviter_id, game.invitee_id)):
+            game.status = "ready"
     else:
         date_answer(db, game, rows, player, data)
 
 
 def reveal(game: Game, rows: dict, now: datetime) -> None:
-    if game.kind == "date":
-        game.plan = build_plan(game, rows)
+    if game.kind in ("date", "roulette"):
+        game.plan = build_plan(game, rows) if game.kind == "date" else suggest_date(game, rows)
         game.phase = "plan"
         game.status = "active"
-    elif game.kind in TURNS and game.round_no < game.round_count:
+    elif (game.kind in TURNS or game.kind == "aux") and game.round_no < game.round_count:
         game.round_no += 1
         game.phase = "answer"
         game.status = "active"
@@ -257,6 +266,21 @@ def summary(game: Game, player: int, now: datetime) -> dict:
     }
 
 
+def plan_state(game: Game) -> str | None:
+    plan = game.plan
+    if not plan:
+        return None
+    if plan.get("cancelled"):
+        return "cancelled"
+    if len(plan["confirmations"]) == 2:
+        return "completed" if len(plan.get("attendance", [])) == 2 else "agreed"
+    if game.status == "completed":
+        return "finished"
+    if not plan.get("proposed", True):
+        return "suggested"
+    return "awaiting confirmation" if plan["confirmations"] else "proposed"
+
+
 def game_view(game: Game, rows: dict, player: int, now: datetime) -> dict:
     view = summary(game, player, now)
     status = view["status"]
@@ -270,6 +294,8 @@ def game_view(game: Game, rows: dict, player: int, now: datetime) -> dict:
         view.update({"questions": game.content["questions"], "your_answers": own or {}})
         if status == "completed":
             view["result"] = survey_result(game, rows, player)
+    elif game.kind == "aux":
+        view.update(aux_view(game, rows, player, status))
     elif game.kind in TURNS:
         author = round_author(game, game.round_no)
         view.update({"you_author": author == player,
@@ -290,10 +316,15 @@ def game_view(game: Game, rows: dict, player: int, now: datetime) -> dict:
         if author == player and game.phase == "judge":
             view["guess_for_review"] = answer_at(rows, game.round_no, other, "guess")["guess"]
     else:
-        view.update({"menus": game.content["menus"], "your_choices": own})
+        view["menus"] = game.content["menus"]
+        if game.kind == "roulette":
+            view["roulette_choices"] = (own or {}).get("choices", {})
+        else:
+            view["your_choices"] = own
         if game.plan:
-            view["partner_choices"] = answer_at(rows, 1, other)
-            view["plan"] = {**game.plan, "confirmations": {
-                "you": player in game.plan["confirmations"], "partner": other in game.plan["confirmations"],
-            }}
+            if game.kind == "date":
+                view["partner_choices"] = answer_at(rows, 1, other)
+            plan = {key: value for key, value in game.plan.items() if key not in ("attendance", "rejected", "reflection_notice")}
+            view["plan"] = {**plan, "state": plan_state(game), "confirmed_occurrence": player in game.plan.get("attendance", []),
+                            "confirmations": {"you": player in plan["confirmations"], "partner": other in plan["confirmations"]}}
     return view

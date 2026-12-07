@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Ellipsis } from "lucide-react";
 import { VoicePlayback } from "@/components/ProfileVoice";
 import { MomentContextLink } from "@/components/moments/MomentDisplay";
+import { MusicCard } from "@/components/experiences/MusicControls";
 import { MessageBubble } from "@/components/chat/ChatElements";
 import type { MessageItem, Reaction } from "@/types/api";
 
@@ -46,7 +47,7 @@ export function ConversationMessage({ message, myId, partner, status, onActions,
     status={[message.edited_at ? "Edited" : "", status ?? ""].filter(Boolean).join(" · ")}>
     <div className="chat-message-body" tabIndex={-1} id={"chat-message-" + message.id}
       onPointerDown={(event) => {
-        if (event.pointerType !== "touch" || (event.target as HTMLElement).closest("button,audio,select")) return;
+        if (event.pointerType !== "touch" || (event.target as HTMLElement).closest("button,audio,select,a")) return;
         start.current = { x: event.clientX, y: event.clientY };
         timer.current = window.setTimeout(() => {
           button.current?.focus();
@@ -66,9 +67,10 @@ export function ConversationMessage({ message, myId, partner, status, onActions,
         <strong>Opening Move</strong> {message.opening_question}
       </blockquote>}
       {message.moment_context && <MomentContextLink context={message.moment_context} />}
+      {message.music && <MusicCard music={message.music} match={message.match_id} messageId={message.id} />}
       {message.message_type === "voice"
         ? message.voice_url ? <VoicePlayback url={message.voice_url} title="Voice message" chat /> : <p>Voice message unavailable</p>
-        : <p>{message.content}</p>}
+        : (!message.music || message.content !== "Shared music") && <p>{message.content}</p>}
       {!!Object.keys(message.reactions ?? {}).length && <div className="chat-reactions">
         {Object.entries(message.reactions).map(([key, count]) => {
           const reaction = reactions[key as Reaction];

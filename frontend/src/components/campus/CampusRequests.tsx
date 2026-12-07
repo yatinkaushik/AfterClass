@@ -7,6 +7,8 @@ import { SafetyModal } from "@/components/SafetyModal";
 import { activityLabels, intentionLabels, studyLabels, timeLabel, QueryState, useHub, useHubAction, hub } from "@/components/campus/HubControls";
 import { apiFetch } from "@/lib/api";
 import { MomentContextLink } from "@/components/moments/MomentDisplay";
+import { MusicCard, ShareMusicDialog } from "@/components/experiences/MusicControls";
+import type { MusicAttachment } from "@/components/experiences/data";
 import type { MomentContext } from "@/types/api";
 
 type Invitation = {
@@ -14,13 +16,15 @@ type Invitation = {
   status: "pending" | "accepted" | "declined" | "withdrawn" | "expired" | "ended";
   is_sender: boolean; intro: string; peer_id: number; peer_name: string; expires_at: string;
 };
-type Message = { id: number; mine: boolean; content: string; created_at: string; moment_context?: MomentContext };
+type Message = { id: number; mine: boolean; content: string; created_at: string; moment_context?: MomentContext;
+  music?: MusicAttachment | null };
 type MessagePage = { items: Message[]; next_before: number | null };
 const conversationTypes = { availability: "Free After Class", study: "Study Buddy", event: "Campus event connection" };
 
 function Conversation({ invitation, zone, onClose }: { invitation: Invitation; zone?: string; onClose: () => void }) {
   const [draft, setDraft] = useState("");
   const [games, setGames] = useState<string | true>();
+  const [shareMusic, setShareMusic] = useState(false);
   const retry = useRef<{ content: string; id: string } | undefined>(undefined);
   const input = useRef<HTMLTextAreaElement>(null);
   const path = `/conversations/${invitation.id}/messages`;
@@ -44,13 +48,16 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
         {merged.map(message => <li key={message.id} className={message.mine ? "campus-hub-mine" : undefined}>
           <strong>{message.mine ? "You" : invitation.peer_name}</strong>
           {message.moment_context && <MomentContextLink context={message.moment_context} />}
-          <p>{message.content}</p><small>{timeLabel(message.created_at, zone)}</small>
+          {message.music && <MusicCard music={message.music} />}
+          {(!message.music || message.content !== "Shared music") && <p>{message.content}</p>}
+          <small>{timeLabel(message.created_at, zone)}</small>
         </li>)}
       </ol> : <p>Say hello or suggest a public campus meeting spot.</p>}
       <GameShelf scope="campus" conversationId={invitation.id} onSelect={setGames} />
       <button className="interaction-button game-campus-entry" onClick={() => setGames(true)}>
         <Gamepad2 size={18} aria-hidden="true" /> Conversation games
       </button>
+      <button className="interaction-button" onClick={() => setShareMusic(true)}>Share a track</button>
       <details>
         <summary>Conversation starters</summary>
         <div className="campus-hub-actions">{suggestions.map(suggestion =>
@@ -76,6 +83,7 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
       partnerId={invitation.peer_id} initialGame={typeof games === "string" ? games : undefined}
       onClose={() => setGames(undefined)}
       onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
+    {shareMusic && !messages.isError && <ShareMusicDialog campus={invitation.id} onClose={() => setShareMusic(false)} />}
   </InteractionDialog>;
 }
 

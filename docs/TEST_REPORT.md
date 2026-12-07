@@ -1,6 +1,12 @@
 # AfterClass Test Report
 
-The current test counts and verification details are in the [Phase 2M.7 verification report](PHASE_2M_PROGRESS.md#2m7-verification). The numbered sections below document earlier checkpoints.
+The latest verification details are in the [Phase 2M.8 verification report](PHASE_2M_PROGRESS.md#2m8-verification). The numbered sections below document earlier checkpoints.
+
+## Music and Date Experiences
+
+The backend cases exercise normalized disclosed music, canonical outbound links without network calls, private Aux and Roulette submissions, optimistic playlist ordering, authorized chat references, date plan revisions, mutual approval and occurrence, and private reflections. Tests inspect authenticated WebSocket frames and API responses before and after reveal, membership or profile disclosure changes. They also cover notification settings, moderation evidence, account export and deletion, retention, and isolated file storage.
+
+The browser cases use fictional accounts in separate cookie and WebSocket sessions. They cover keyboard focus, shared playlist updates, unavailable chat references, Aux reveal, date revision approval and mutually shared interest. The layout check covers 360×800, 390×844, 430×932, 768×1024 and 1440×900 in both themes. Captures are local in the ignored `frontend/playwright-report/phase-2m8/` directory.
 
 ## Campus Moments
 

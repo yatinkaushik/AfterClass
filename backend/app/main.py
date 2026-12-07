@@ -22,6 +22,7 @@ from app.services.chat import chat_write, cleanup_chat, due_reminders
 from app.services.games import cleanup_games
 from app.services.double_dates import purge_double_dates, signals as double_date_signals
 from app.services.moment_lifecycle import purge_moments, signals as moment_signals
+from app.services.experiences import cleanup_experiences
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger("afterclass.app")
@@ -38,6 +39,7 @@ def _maintain_conversations() -> tuple[list[int], set[int], set[int]]:
                 cleanup_chat(db, now)
                 _, changed = purge_double_dates(db, now)
                 _, moments = purge_moments(db, now)
+                cleanup_experiences(db, now)
             return due_reminders(db, now), changed, moments
     except SQLAlchemyError:
         logger.warning("Conversation maintenance could not run.")
@@ -119,7 +121,7 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         if request.url.path.startswith(('/api/v1/campus-hub/', '/api/v1/matches', '/api/v1/notifications',
                                         '/api/v1/admin/reports', '/api/v1/games/', '/api/v1/double-dates',
-                                        '/api/v1/moments', '/uploads/moments')):
+                                        '/api/v1/moments', '/uploads/moments', '/api/v1/experiences')):
             response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")

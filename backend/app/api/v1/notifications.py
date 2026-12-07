@@ -10,6 +10,7 @@ from app.security.rate_limit import check_rate_limit
 from app.services.notifications import CATEGORIES, PREFERENCES_KEY, preferences
 from app.services.chat import chat_enabled, eligible_matches, is_hidden, utcnow
 from app.services.games import allowed_game_notices
+from app.services.experiences import allowed_experience_notices
 from app.services.double_dates import allowed_notices as allowed_double_date_notices
 from app.services.moment_lifecycle import allowed_notices as allowed_moment_notices
 from app.services.moments import read_snapshot
@@ -57,12 +58,17 @@ def list_notifications(
         db, current_user, [row.id for row in rows if row.type == "double_date"], utcnow(),
     )
     moment_notices = allowed_moment_notices(db, current_user, [row.id for row in rows if row.type == "moment"], utcnow())
+    experience_notices = allowed_experience_notices(
+        db, current_user, [row.id for row in rows if row.type == "experience"], utcnow(),
+    )
     for row in rows:
         if row.type == "game" and row.id not in game_notices:
             continue
         if row.type == "double_date" and row.id not in double_date_notices:
             continue
         if row.type == "moment" and row.id not in moment_notices:
+            continue
+        if row.type == "experience" and row.id not in experience_notices:
             continue
         if row.chat_message_id is not None and row.chat_message_id not in allowed_messages:
             continue
@@ -112,6 +118,8 @@ def update_preferences(
         db.query(Notification).filter_by(user_id=current_user.id, type="double_date").delete()
     if changes.get("moment") is False:
         db.query(Notification).filter_by(user_id=current_user.id, type="moment").delete()
+    if changes.get("experience") is False:
+        db.query(Notification).filter_by(user_id=current_user.id, type="experience").delete()
     db.commit()
     return updated
 

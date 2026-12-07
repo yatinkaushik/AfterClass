@@ -7,7 +7,8 @@ import type { NotificationItem } from "@/types/api";
 
 const path = "/api/v1/notifications";
 const labels = { match: "Matches and notes", secret_crush: "Secret Crush", message: "Messages", activity: "Campus activity",
-  conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates", moment: "Campus Moments" };
+  conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates", moment: "Campus Moments",
+  experience: "Music and date experiences" };
 type Category = keyof typeof labels;
 type Preferences = Record<Category, boolean>;
 

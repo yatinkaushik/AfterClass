@@ -25,6 +25,7 @@ from app.schemas import AdminStatsOut, CampusCreate, CampusOut, ReportOut, Repor
 from app.security.deps import get_current_admin_user
 from app.services.campus_hub import close_connections
 from app.services.games import end_games, game_participant, game_peers
+from app.services.experiences import match_peers, signal_experiences
 from app.services.double_dates import account_exit, signals as double_date_signals
 from app.services.chat import aware
 from app.services.moment_lifecycle import audience_targets, author_targets, close_moment, moment_notice, signals as moment_signals
@@ -127,6 +128,7 @@ async def resolve_report(
 
     double_date_people = set()
     moment_people = set()
+    experience_people = set()
     media_reference = db.get(DoubleDateMediaReport, report.id)
     if payload.remove_voice:
         if report.status != "pending" or payload.status != "action_taken":
@@ -183,6 +185,7 @@ async def resolve_report(
         if target and not target.is_admin:
             now = datetime.now(timezone.utc)
             moment_people |= author_targets(db, target.id, now)
+            experience_people |= match_peers(db, target.id)
             target.is_suspended = True
             game_partners = game_peers(db, target.id)
             close_connections(db, target.id, now=now)
@@ -196,6 +199,7 @@ async def resolve_report(
     db.commit()
     await double_date_signals(double_date_people, revoke=True)
     await moment_signals(moment_people, revoke=True)
+    await signal_experiences(experience_people, revoke=True)
     if suspended_user_id is not None:
         await ws_manager.close_invalid(suspended_user_id)
         await ws_manager.revoke_game_views(game_partners)
@@ -367,6 +371,7 @@ async def admin_toggle_suspend(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend this account.")
     now = datetime.now(timezone.utc)
     moment_people = author_targets(db, target.id, now)
+    experience_people = match_peers(db, target.id)
     target.is_suspended = not target.is_suspended
     game_partners = []
     double_date_people = set()
@@ -384,6 +389,7 @@ async def admin_toggle_suspend(
         moment_people |= author_targets(db, target.id, now)
     db.commit()
     await moment_signals(moment_people, revoke=True)
+    await signal_experiences(experience_people, revoke=True)
     if target.is_suspended:
         await ws_manager.close_invalid(target.id)
         await ws_manager.revoke_game_views(game_partners)

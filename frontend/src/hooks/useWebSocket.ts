@@ -39,6 +39,14 @@ export function useRealtimeSocket() {
         && typeof query.queryKey[1] === "string" && query.queryKey[1].startsWith("/conversations/") });
     }
 
+    function revalidateExperiences() {
+      // Keep the conversation picker mounted while removing cached experience content.
+      void queryClient.resetQueries({ predicate: query => query.queryKey[0] === "experiences"
+        && query.queryKey[1] !== "matches" && query.queryKey[1] !== "match" });
+      void queryClient.invalidateQueries({ queryKey: ["experiences", "matches"] });
+      void queryClient.invalidateQueries({ queryKey: ["experiences", "match"] });
+    }
+
     function connect() {
       if (stopped) return;
       const current = new WebSocket(url);
@@ -49,14 +57,16 @@ export function useRealtimeSocket() {
         attempt = 0;
         if (connectedBefore) {
           revokeMoments();
-          for (const key of ["messages", "message-search", "chat-context", "games", "double-dates"]) {
+          revalidateExperiences();
+          for (const key of ["messages", "message-search", "chat-context", "games", "double-dates",
+            "discovery", "weekly-pick"]) {
             void queryClient.resetQueries({ queryKey: [key] });
           }
         }
         connectedBefore = true;
         setConnection("connected");
         invalidate("matches", "messages", "match-summary", "message-search", "chat-context",
-          "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub", "double-dates", "moments");
+          "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub", "double-dates", "moments", "experiences");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
           if (Date.now() - lastPong > 45_000) current.close();
@@ -84,7 +94,15 @@ export function useRealtimeSocket() {
               break;
             }
             case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes", "games"); break;
-            case "games_changed": invalidate("games"); break;
+            case "games_changed": invalidate("games", "experiences", "messages"); break;
+            case "experiences_changed": invalidate("experiences", "games", "messages"); break;
+            case "experience_access_changed":
+              revalidateExperiences();
+              for (const key of ["games", "messages", "notifications", "discovery", "weekly-pick", "chat-context"]) {
+                void queryClient.resetQueries({ queryKey: [key] });
+              }
+              invalidate("matches", "match-summary");
+              break;
             case "double_dates_changed": invalidate("double-dates"); break;
             case "moment_changed": invalidate("moments", "campus-hub"); break;
             case "moment_access_changed": revokeMoments(); break;
@@ -93,7 +111,8 @@ export function useRealtimeSocket() {
               invalidate("notifications");
               break;
             case "game_access_changed":
-              void queryClient.resetQueries({ queryKey: ["games"] });
+              revalidateExperiences();
+              for (const key of ["games", "messages"]) void queryClient.resetQueries({ queryKey: [key] });
               invalidate("campus-hub", "notifications");
               break;
             case "typing":

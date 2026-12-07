@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.models import Notification, Profile, User
 from app.websocket.manager import ws_manager
 
-CATEGORIES = ("match", "secret_crush", "message", "activity", "conversation_reminder", "game", "double_date", "moment")
+CATEGORIES = ("match", "secret_crush", "message", "activity", "conversation_reminder", "game", "double_date", "moment", "experience")
 PREFERENCES_KEY = "_notification_preferences"
 
 

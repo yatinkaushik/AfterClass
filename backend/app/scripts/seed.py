@@ -645,11 +645,13 @@ def seed_database(db: Session, *, include_demo: bool = True, include_game_exampl
     if include_game_examples:
         from app.scripts.seed_games import seed_game_examples
         from app.scripts.seed_double_dates import seed_double_date_examples
+        from app.scripts.seed_experiences import seed_experiences
         from app.scripts.seed_moments import seed_moment_examples
 
         seed_game_examples(db, archived_demo, now)
         seed_double_date_examples(db, users_by_handle, now)
         seed_moment_examples(db, meera, aarav, match, now)
+        seed_experiences(db, match, archived_demo, aarav, meera, now)
     db.commit()
 
 

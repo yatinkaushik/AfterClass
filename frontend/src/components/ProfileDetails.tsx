@@ -2,6 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { attributeLabels } from "@/components/DiscoveryPreferences";
 import { ShieldCheck } from "lucide-react";
 import { SafetyModal } from "@/components/SafetyModal";
+import { ProfileMusic } from "@/components/experiences/MusicPreferences";
 import { VoicePlayback } from "@/components/ProfileVoice";
 import type { DiscoveryCard, PhotoItem, ProfilePoll } from "@/types/api";
 import "@/styles/rich-profile.css";
@@ -89,8 +90,7 @@ export function ProfileDetails({ card, children, showCompatibility = true, skipP
         {showCompatibility && <button type="button" className="interaction-button mt-2"
           onClick={() => (onReportVoice ?? setVoiceReport)(card.voice!.id)}>Report voice prompt</button>}
       </section>}
-      {card.music_taste && (card.music_taste.anthem || card.music_taste.artists.length > 0 || card.music_taste.genres.length > 0) &&
-        <section><h3>Music</h3><p>{[card.music_taste.anthem, ...card.music_taste.artists, ...card.music_taste.genres].filter(Boolean).join(" · ")}</p></section>}
+      {card.music_taste && card.music_taste.visible !== false && <ProfileMusic taste={card.music_taste} />}
       {card.daily_answer && <section className="like-prompt"><h3>{card.daily_answer.question}</h3><p>{card.daily_answer.answer}</p></section>}
       {children}
       {voiceReport && <SafetyModal targetUserId={card.user_id} targetName={card.display_name} voiceId={voiceReport}

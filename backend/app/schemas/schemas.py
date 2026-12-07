@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 from app.matching.preferences import Attribute, DiscoveryPreferences
+from app.schemas.music import MusicShareDraft, MusicTaste, MusicTasteUpdate
 from app.services.campus_engagement import campus_timezone
 
 
@@ -149,12 +150,6 @@ class PhotoItem(PhotoStory):
     thumb_url: str
 
 
-class MusicTaste(BaseModel):
-    artists: list[str] = Field(default_factory=list)
-    genres: list[str] = Field(default_factory=list)
-    anthem: str = ""
-
-
 class DailyAnswerItem(BaseModel):
     question: str
     answer: str
@@ -216,7 +211,7 @@ class ProfileUpdate(BaseModel):
     intent: Optional[Literal["dating", "friends", "activity_partner", "open_to_anything"]] = None
     prompts: Optional[list[PromptItem]] = None
     interests: Optional[list[str]] = None
-    music_taste: Optional[MusicTaste] = None
+    music_taste: Optional[MusicTasteUpdate] = None
     personality: Optional[PersonalityTraits] = None
     is_incognito: Optional[bool] = None
     is_paused: Optional[bool] = None
@@ -433,6 +428,7 @@ class MessageCreate(BaseModel):
     reply_to_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     opening_move_id: UUID | None = None
     moment_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    music: MusicShareDraft | None = None
 
 
 class MomentContext(BaseModel):
@@ -463,6 +459,7 @@ class MessageOut(BaseModel):
     reply: MessageQuote | None = None
     opening_question: str | None = None
     moment_context: MomentContext | None = None
+    music: dict | None = None
     reactions: dict[str, int] = Field(default_factory=dict)
     my_reaction: str | None = None
     can_edit: bool = False

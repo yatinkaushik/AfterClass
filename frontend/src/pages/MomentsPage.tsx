@@ -109,7 +109,8 @@ export function MomentsPage() {
   const settings = useQuery({ queryKey: ["moments", "settings"],
     queryFn: ({ signal }) => apiFetch<Settings>(momentsPath + "/settings", { signal }) });
   const [tab, setTab] = useState<Tab>("recent");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(() =>
+    new URLSearchParams(window.location.search).get("category") === "Music" ? "Music" : "");
   const [sort, setSort] = useState("recommended");
   const [composer, setComposer] = useState(false);
   const createTrigger = useRef<HTMLButtonElement>(null);

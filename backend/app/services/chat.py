@@ -118,7 +118,9 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
     now = utcnow()
     ids = [row.id for row in items if not row.withdrawn_at]
     from app.services.moments import reply_contexts
+    from app.services.music_shares import share_outputs
     contexts = reply_contexts(db, viewer, ids, now)
+    music = share_outputs(db, ids, viewer.id, now, match_id=items[0].match_id)
     reply_ids = {row.reply_to_id for row in items if row.reply_to_id and not row.withdrawn_at}
     replies = {}
     if reply_ids:
@@ -159,6 +161,7 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
             and viewer.profile.show_read_receipts and partner.show_read_receipts,
             reply=quote, opening_question=None if withdrawn else row.opening_question,
             moment_context=contexts.get(row.id),
+            music=music.get(row.id),
             duration_ms=duration, voice_url=f"/uploads/chat-voice/{row.match_id}/{row.id}" if duration else None,
             reactions=reactions.get(row.id, {}), my_reaction=mine_reacted.get(row.id),
             can_edit=mine and can_edit(row, now), can_withdraw=mine and can_withdraw(row, now),
@@ -183,16 +186,19 @@ def private_intro(row: ChatPreferences | None) -> dict:
     return {"opening_moves": row.opening_moves if row else [], "match_note": row.match_note if row else None}
 
 
-def chat_starters(db: Session, viewer: User, other: Profile) -> list[str]:
-    mine = viewer.profile
-    suggestions = []
-    visible = not (mine.is_paused or other.is_paused)
-    if other.is_incognito:
-        visible = visible and bool(db.query(Swipe.id).filter(
+def chat_profile_visible(db: Session, viewer: User, other: Profile) -> bool:
+    return not (viewer.profile.is_paused or other.is_paused) and (
+        not other.is_incognito or bool(db.query(Swipe.id).filter(
             Swipe.from_user_id == other.user_id, Swipe.to_user_id == viewer.id,
             Swipe.action.in_(("like", "super_note")),
         ).first())
-    if visible:
+    )
+
+
+def chat_starters(db: Session, viewer: User, other: Profile) -> list[str]:
+    mine = viewer.profile
+    suggestions = []
+    if chat_profile_visible(db, viewer, other):
         music = list(dict.fromkeys(item for _, item in shared_music_taste(mine, other)))
         if music:
             suggestions.append(f"What would you recommend to someone who also likes {music[0]}?")

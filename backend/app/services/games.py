@@ -14,11 +14,13 @@ from app.models.chat import ConversationSettings
 from app.models.games import Game, GameNotice, GameOperation, GameSubmission, HiddenGame, MutedCampusGames
 from app.security.rate_limit import check_rate_limit
 from app.services.campus_hub import accepted_request, require_campus
-from app.services.chat import aware, chat_enabled, eligible_matches, get_user_match, partner_id
+from app.services.chat import aware, chat_enabled, eligible_matches, get_user_match, partner_id, utcnow
+from app.services.date_ideas import WINDOWS
 from app.services.game_content import CATALOGUE, snapshot
+from app.services.experience_games import change_theme, react_aux, roulette_preferences, suggest_date
 from app.services.game_play import (
     LIVE, SURVEYS, answer, close_game, conflict, counterpart, date_answer, game_status,
-    reveal, submissions, summary, waiting_on,
+    invalid, plan_state, record, reveal, submissions, summary, values, waiting_on,
 )
 from app.services.notifications import add_notification, preferences
 
@@ -108,8 +110,8 @@ def list_games(db: Session, context: Conversation, player: int, now: datetime, b
     visible_turns = [game.seq for game in running if game.status == "active"]
     mine = {row.game_seq: submissions([row]) for row in db.query(GameSubmission).filter(
         GameSubmission.game_seq.in_(visible_turns), GameSubmission.user_id == player,
-        GameSubmission.step == "answer",
-    ).filter(GameSubmission.round_no == 1)} if visible_turns else {}
+        GameSubmission.step == "answer", GameSubmission.round_no == Game.round_no, GameSubmission.game_seq == Game.seq,
+    )} if visible_turns else {}
     active_games = []
     for game in running:
         card = summary(game, player, now)
@@ -192,7 +194,7 @@ def new_game(db: Session, context: Conversation, player: int, kind: str, count: 
             conflict("This conversation cannot open another game right now. Try again after a game ends.")
     check_rate_limit(db, f"game-invites:{player}", settings.GAME_INVITES_PER_HOUR, 3600, commit=False)
     recent_ids = set()
-    if kind in SURVEYS:
+    if kind in SURVEYS or kind == "aux":
         for (content,) in context.query(db).with_entities(Game.content).filter(Game.kind == kind).order_by(
                 Game.seq.desc()).limit(8):
             recent_ids.update(question["id"] for question in content.get("questions", []))
@@ -220,6 +222,11 @@ def notifications_muted(db: Session, context: Conversation, player: int) -> bool
 
 def game_notice(db: Session, context: Conversation, game: Game, player: int, title: str) -> Notification | None:
     if notifications_muted(db, context, player) or archived(db, context, player):
+        return None
+    if game.kind in {"aux", "roulette"} and db.scalar(select(Notification.id).join(
+        GameNotice, Notification.id == GameNotice.notification_id,
+    ).where(GameNotice.game_seq == game.seq, Notification.user_id == player, Notification.title == title,
+            Notification.created_at > utcnow() - timedelta(minutes=10)).limit(1)):
         return None
     notice = add_notification(db, Notification(
         user_id=player, type="game", title=title, body="Open your conversation to see the game.", link=context.link,
@@ -283,6 +290,13 @@ def apply_game_action(db: Session, game: Game, context: Conversation, player: in
     if action == "cancel" and status in ("accepted", "active", "ready"):
         discard_game(db, game, "cancelled", now)
         return None
+    if game.kind == "aux":
+        if action == "choose_theme" and status == "active":
+            change_theme(game, rows, player, data)
+            return None
+        if action == "react_music" and status in ("active", "ready", "completed"):
+            react_aux(db, game, rows, player, data)
+            return None
     if action == "submit" and status == "active" and game.phase != "plan":
         phase = game.phase
         answer(db, game, rows, player, data)
@@ -297,15 +311,43 @@ def apply_game_action(db: Session, game: Game, context: Conversation, player: in
             return "Your date suggestion is ready"
         if game.status == "completed":
             return "Game completed"
+        if game.kind == "aux":
+            return "A new music theme is ready"
         return "It’s your turn in a game" if waiting_on(game, context.peer_id, rows) else None
-    if action == "refine" and status == "active" and game.phase == "plan":
+    if game.kind == "roulette" and status == "active" and game.phase == "plan":
+        plan = game.plan
+        if plan.get("bucket_id"):
+            if action == "refine":
+                window, = values(data, "window")
+                if window is not None and window not in WINDOWS:
+                    invalid("Choose a general time window.")
+                if window != plan["window"]:
+                    game.plan = {**plan, "window": window, "revision": game.version + 1, "confirmations": []}
+                    return "Date proposal updated"
+                return None
+        elif action == "refine":
+            record(db, game, rows, player, roulette_preferences(game, data))
+            game.plan = suggest_date(game, rows, excluded=plan.get("rejected", []))
+            return "Date proposal updated" if plan["proposed"] else None
+        if action in {"reroll", "reject_idea"} and not plan["proposed"]:
+            excluded = [*plan.get("rejected", []), *([plan["idea"]["id"]] if plan.get("idea") else [])]
+            game.plan = suggest_date(game, rows, excluded=excluded)
+            if action == "reject_idea":
+                game.plan = {**game.plan, "idea": None, "window": None, "setting": None, "food": None,
+                             "empty_reason": "Suggestion set aside."}
+            return None
+        if action == "propose" and plan.get("idea") and not plan["proposed"]:
+            game.plan = {**plan, "proposed": True, "revision": game.version + 1}
+            return "Review a date proposal"
+    if game.kind == "date" and action == "refine" and status == "active" and game.phase == "plan":
         if game.version >= 40:
             conflict("This plan has reached its revision limit.")
         date_answer(db, game, rows, player, data, refine=True)
         return None
     if action == "confirm" and status == "active" and game.phase == "plan":
         plan = game.plan
-        if any(category["suggested"] is None for category in plan["categories"]):
+        if (not plan.get("proposed", True) or game.kind == "roulette" and not plan.get("idea")
+                or any(category["suggested"] is None for category in plan["categories"])):
             conflict("Resolve the firm preferences before confirming this plan.")
         if player not in plan["confirmations"]:
             game.plan = {**plan, "confirmations": [*plan["confirmations"], player]}
@@ -313,11 +355,23 @@ def apply_game_action(db: Session, game: Game, context: Conversation, player: in
                 close_game(game, "completed", now)
                 return "Date plan confirmed by both participants"
         return None
+    if action == "withdraw_confirmation" and status == "active" and game.phase == "plan":
+        game.plan = {**game.plan, "confirmations": [uid for uid in game.plan["confirmations"] if uid != player]}
+        return None
+    if action == "cancel_plan" and status in {"active", "completed"} and plan_state(game) in {"proposed", "awaiting confirmation", "agreed"}:
+        game.plan = {**game.plan, "cancelled": True, "confirmations": [], "attendance": []}
+        game.shared_at = None
+        close_game(game, "completed", now)
+        return "Date plan cancelled"
+    if action == "confirm_occurrence" and plan_state(game) in {"agreed", "completed"}:
+        if player not in game.plan.get("attendance", []):
+            game.plan = {**game.plan, "attendance": [*game.plan.get("attendance", []), player]}
+        return None
     if action == "finish" and status == "active" and game.phase == "plan":
         game.plan = {**game.plan, "confirmations": []}
         close_game(game, "completed", now)
         return "Game completed"
-    if action in {"save", "share"} and status == "completed" and game.plan and len(game.plan["confirmations"]) == 2:
+    if action in {"save", "share"} and plan_state(game) in {"agreed", "completed"}:
         game.plan = {**game.plan, "saved": True}
         if action == "share" and not game.shared_at:
             game.shared_at = now

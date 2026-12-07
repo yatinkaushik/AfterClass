@@ -12,11 +12,13 @@ from app.core.database import get_db
 from app.models import Report, User
 from app.models.chat import ChatReportEvidence
 from app.models.games import Game, GameOperation, HiddenGame, MutedCampusGames
+from app.models.experiences import ExperienceNotice
 from app.schemas import ReportDetails
 from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.chat import chat_write, utcnow
 from app.services.game_content import CATALOGUE
+from app.services.experiences import discard_notices
 from app.services.game_play import conflict, game_status, game_view
 from app.services.games import (
     Conversation, apply_game_action, conversation, delete_game_notices, game_notice, game_rows,
@@ -32,7 +34,7 @@ class Draft(BaseModel):
 
 
 class Invitation(Draft):
-    kind: Literal["vibe", "truths", "date", "rapid", "rather", "favourite"]
+    kind: Literal["vibe", "truths", "date", "rapid", "rather", "favourite", "aux", "roulette"]
     rounds: int = Field(strict=True, ge=1, le=10)
     client_id: UUID4
     replay_of: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
@@ -40,10 +42,11 @@ class Invitation(Draft):
 
 class Operation(Draft):
     action: Literal["accept", "start", "decline", "withdraw", "submit", "reveal", "cancel",
-                    "refine", "confirm", "finish", "save", "share"]
+                    "refine", "confirm", "finish", "save", "share", "choose_theme", "react_music",
+                    "reroll", "reject_idea", "propose", "withdraw_confirmation", "cancel_plan", "confirm_occurrence"]
     client_id: UUID4
     round: int = Field(strict=True, ge=1, le=10)
-    plan_revision: int | None = Field(default=None, strict=True, ge=1, le=100)
+    plan_revision: int | None = Field(default=None, strict=True, ge=1, le=2**31 - 1)
     data: dict = Field(default_factory=dict, max_length=8)
 
 
@@ -156,10 +159,11 @@ async def act(scope: str, conversation_id: str, game_id: str, request: Request,
         if draft.action == "decline" and user.id != game.invitee_id or draft.action == "withdraw" and user.id != game.inviter_id:
             conflict()
         return game_view(game, {}, user.id, now)
-    if (draft.action in {"refine", "confirm", "finish"}
+    if (draft.action in {"refine", "confirm", "finish", "reroll", "reject_idea", "propose", "withdraw_confirmation",
+                         "cancel_plan", "confirm_occurrence"}
             and (not game.plan or draft.plan_revision != game.plan["revision"])):
         conflict("The plan changed. Review the current suggestion before continuing.")
-    if draft.data and draft.action not in {"submit", "refine"}:
+    if draft.data and draft.action not in {"submit", "refine", "choose_theme", "react_music"}:
         raise HTTPException(422, "This action does not accept an answer.")
     check_rate_limit(db, f"game-actions:{user.id}", 120, commit=False)
     title = apply_game_action(db, game, context, user.id, draft.action, draft.round, draft.data, rows, now)
@@ -168,17 +172,21 @@ async def act(scope: str, conversation_id: str, game_id: str, request: Request,
         db.add(GameOperation(game_seq=game.seq, user_id=user.id, client_id=draft.client_id.hex, digest=digest))
     if draft.action == "accept":
         delete_game_notices(db, [game.seq], user.id)
+    if draft.action == "cancel_plan":
+        delete_game_notices(db, [game.seq])
+        discard_notices(db, ExperienceNotice.game_seq == game.seq)
     notice = game_notice(db, context, game, context.peer_id, title) if title else None
     view = game_view(game, rows, user.id, now)
     db.commit()
     # Partial simultaneous answers stay private, including their progress and event timing.
-    private_step = draft.action == "submit" and game.kind in {"vibe", "rapid", "rather", "date"} and not title
+    private_step = ((draft.action == "submit" and game.kind in {"vibe", "rapid", "rather", "date", "aux", "roulette"}
+                     or draft.action == "confirm_occurrence" and len(game.plan.get("attendance", [])) < 2) and not title)
     if private_step:
         await ws_manager.send_to_user(user.id, "games_changed", {})
     else:
         await broadcast(db, scope, conversation_id, user, context, notify_peer=notice is not None,
-                        clear_inbox=draft.action in {"accept", "cancel", "decline", "withdraw"},
-                        remove_content=draft.action == "cancel")
+                        clear_inbox=draft.action in {"accept", "cancel", "decline", "withdraw", "cancel_plan"},
+                        remove_content=draft.action in ("cancel", "cancel_plan"))
     return view
 
 
@@ -217,6 +225,8 @@ def report_excerpt(view: dict) -> str | None:
         ]
     if view.get("partner_choices"):
         peer_content["revealed date preferences"] = view["partner_choices"]
+    if view.get("aux_rounds"):
+        peer_content["revealed tracks"] = [row["partner"] for row in view["aux_rounds"] if row["partner"]]
     return json.dumps(peer_content, ensure_ascii=False)[:6000] if peer_content else None
 
 

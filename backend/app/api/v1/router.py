@@ -12,6 +12,7 @@ from app.api.v1 import (
     double_date_groups,
     double_date_media,
     double_dates,
+    experiences,
     games,
     matches,
     moments,
@@ -37,6 +38,7 @@ api_router.include_router(double_date_groups.router)
 api_router.include_router(double_date_activities.router)
 api_router.include_router(double_date_media.router)
 api_router.include_router(moments.router)
+api_router.include_router(experiences.router)
 api_router.include_router(notifications.router)
 api_router.include_router(safety.router)
 api_router.include_router(admin.router)

@@ -38,6 +38,8 @@ const discoveryRoute = warmRoute(() => import("@/pages/DiscoverPage").then((modu
 const DiscoverPage = discoveryRoute.View;
 const DoubleDatesPage = lazy(() => import("@/pages/DoubleDatesPage").then((module) => ({ default: module.DoubleDatesPage })));
 const MomentsPage = lazy(() => import("@/pages/MomentsPage").then((module) => ({ default: module.MomentsPage })));
+const MusicPage = lazy(() => import("@/pages/MusicPage").then((module) => ({ default: module.MusicPage })));
+const DateExperiencesPage = lazy(() => import("@/pages/DateExperiencesPage").then((module) => ({ default: module.DateExperiencesPage })));
 const LikesPage = lazy(() => import("@/pages/LikesPage").then((module) => ({ default: module.LikesPage })));
 const OnboardingPage = lazy(() => import("@/pages/OnboardingPage").then((module) => ({ default: module.OnboardingPage })));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage").then((module) => ({ default: module.ProfilePage })));
@@ -125,6 +127,8 @@ export function App() {
             <Route path="/discover" element={<RouteView><DiscoverPage /></RouteView>} />
             <Route path="/double-dates" element={<RouteView><DoubleDatesPage /></RouteView>} />
             <Route path="/moments" element={<RouteView><MomentsPage /></RouteView>} />
+            <Route path="/music" element={<RouteView><MusicPage /></RouteView>} />
+            <Route path="/date-experiences" element={<RouteView><DateExperiencesPage /></RouteView>} />
             <Route path="/daily-question" element={<RouteView><DailyQuestionPage /></RouteView>} />
             <Route path="/date-ideas" element={<RouteView><DateIdeasPage /></RouteView>} />
             <Route path="/notifications" element={<RouteView><NotificationsPage /></RouteView>} />

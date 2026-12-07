@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
+from app.schemas.music import MusicShareDraft
 
 ListingKind = Literal["availability", "study"]
 Intention = Literal["friendship", "dating", "either"]
@@ -57,3 +58,4 @@ class CampusMessageDraft(BaseModel):
     client_id: str = Field(min_length=8, max_length=36, pattern=r"^[a-zA-Z0-9_-]+$")
     content: str = Field(min_length=1, max_length=1000)
     moment_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    music: MusicShareDraft | None = None

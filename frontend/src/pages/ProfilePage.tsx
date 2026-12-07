@@ -9,6 +9,7 @@ import { PromptFields, readPrompts } from "@/components/PromptFields";
 import { PhotoStoryEditor, PollEditor, ProfileSuggestions } from "@/components/ProfileStories";
 import { DiscoveryPreferenceEditor } from "@/components/DiscoveryPreferences";
 import { VoiceEditor } from "@/components/ProfileVoice";
+import { ProfileMusic } from "@/components/experiences/MusicPreferences";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard, MatchUserPreview, PhotoVerification, Profile } from "@/types/api";
@@ -287,8 +288,8 @@ export function ProfilePage() {
           {!!profile.interests.length && <ul className="profile-tags" aria-label="Interests">
             {profile.interests.map((interest, i) => <li key={i}>{interest}</li>)}</ul>}
           {profile.prompts.map(({ question, answer }, i) => <div className="profile-prompt" key={i}><h3>{question}</h3><p>{answer}</p></div>)}
-          {Boolean(profile.music_taste.anthem || profile.music_taste.artists.length || profile.music_taste.genres.length) &&
-            <div className="profile-prompt"><h3>Music</h3><p>{[profile.music_taste.anthem, ...profile.music_taste.artists, ...profile.music_taste.genres].filter(Boolean).join(" · ")}</p></div>}
+          <div className="profile-prompt"><h3>Music</h3><ProfileMusic taste={profile.music_taste} />
+            <Link className="interaction-button" to="/music">Music preferences</Link></div>
         </Section>
         <Section title="Profile poll">
           <PollEditor key={profile.poll?.id ?? "new-poll"} poll={profile.poll} busy={busy}

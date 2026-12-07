@@ -18,7 +18,6 @@ from app.schemas import (
     DiscoveryCardOut,
     DiscoveryPageOut,
     LikeCardOut,
-    MusicTaste,
     PhotoItem,
     PromptItem,
     SwipeRequest,
@@ -27,7 +26,9 @@ from app.schemas import (
     WeeklyPickOut,
 )
 from app.security.deps import get_current_verified_user
+from app.schemas.music import public_music
 from app.services.notifications import add_notification, push_notification
+from app.services.date_ideas import IDEAS
 from app.services.moment_lifecycle import moment_notice, signals as moment_signals
 from app.services.moments import missing as moment_missing, require_view
 from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, campus_timezone, daily_window, shared_answer
@@ -71,7 +72,7 @@ def _to_card(
         intent=next(iter(public.get("intent", [])), ""),
         prompts=[PromptItem(**p) for p in (target_profile.prompts_json or [])],
         interests=public.get("hobbies", []),
-        music_taste=MusicTaste(**(target_profile.music_taste_json or {})),
+        music_taste=public_music(target_profile.music_taste_json),
         daily_answer=shared_answer(target_profile),
         photos=[PhotoItem(**ph) for ph in (target_profile.photos_json or [])],
         campus_name=target_user.campus.short_name,
@@ -658,7 +659,7 @@ def bookmark_date_idea(
 ) -> dict:
     _start_interaction_write(db)
     profile = _engagement_profile(current_user)
-    if not any(idea["id"] == idea_id for idea in campus_ideas(current_user.campus.slug)):
+    if idea_id not in IDEAS and not any(idea["id"] == idea_id for idea in campus_ideas(current_user.campus.slug)):
         raise HTTPException(status_code=404, detail="Campus idea unavailable.")
     check_rate_limit(db, f"date-idea-bookmark:{current_user.id}", max_requests=30, commit=False)
     metadata = dict(profile.personality_json or {})

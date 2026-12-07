@@ -69,6 +69,14 @@ SQLite uses secure deletion on application connections. WAL files and historical
 - Export includes the owner's active posts, available private archive, settings and own eligible interactions within bounded page limits. Chat stores references that resolve against current eligibility. The independently written reply remains subject to normal chat retention.
 - Moment images and report evidence are included in SQLite backups and restores. Protect the database, WAL and backups under the existing procedures, and apply expired content cleanup and outstanding deletion requests before returning a restored copy to service. Previously downloaded or captured content cannot be remotely erased.
 
+### Music and date experiences
+
+Migration `9a25ebd7c163` adds eight SQLite tables for playlists, contributions, track reactions, chat references, bucket items, private choices, reflections and linked notifications. Profile music continues to use the existing profile JSON. Aux rounds and date plans reuse the conversation game tables. New records contain structured text and identifiers. They add no audio or image files and are covered by the existing SQLite backup and restore.
+
+`EXPERIENCE_RETENTION_DAYS` defaults to 90. Playlist retention runs from the last playlist or track edit, bucket items from creation, and reflections from their last edit. Music cards expire from the send time and recheck any referenced object on each read. Closed games follow `GAME_HISTORY_DAYS`, and an expired or hidden game reference resolves to “Music unavailable”. Cleanup purges expired metadata and keeps neutral chat placeholders. Ordinary chat bodies retain their existing lifecycle.
+
+Leaving a playlist closes it for both participants. Each person can export their own retained contributions. A playlist owner may delete a playlist while it contains only their own contributions. Account deletion cascades through owned records, affected conversations and their dependent rows. Related notification previews are filtered and invalidated. Scoped moderation evidence uses the existing `CHAT_REPORT_RETENTION_DAYS` window.
+
 ## 3. Export & Account Deletion
 
 ### Campus Hub

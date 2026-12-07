@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ChevronLeft, Ellipsis, Gamepad2, Mic, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
+import { ArrowDown, ChevronLeft, Ellipsis, Gamepad2, Mic, Music2, ShieldAlert, Sparkles, UserMinus } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatAvatar, ChatComposer, MessageBubble, messageDate } from "@/components/chat/ChatElements";
 import { ChatSearch } from "@/components/chat/ChatSearch";
@@ -10,6 +10,7 @@ import { forgetChatContent } from "@/components/chat/chatCache";
 import { GameShelf, GamesHub } from "@/components/games/GamesHub";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
+import { ShareMusicDialog } from "@/components/experiences/MusicControls";
 import type { RealtimeChat } from "@/hooks/useWebSocket";
 import { apiFetch } from "@/lib/api";
 import type { ConversationContext, MatchItem, MessageItem, OpeningMove, Reaction } from "@/types/api";
@@ -60,6 +61,8 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const [actionError, setActionError] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
   const [games, setGames] = useState<string | true>();
+  const [shareMusic, setShareMusic] = useState(false);
+  const musicTrigger = useRef<HTMLButtonElement>(null);
   const thread = `/api/v1/matches/${match.id}`;
   const history = useInfiniteQuery({
     queryKey: ["messages", match.id],
@@ -279,9 +282,8 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
 
   const name = match.other_user.display_name;
   const interest = match.shared_interests?.[0];
-  const music = match.shared_music?.[0];
   const interests = interest ? [`What's your favourite thing about ${interest.toLowerCase()}?`, ...starters] : starters;
-  const suggestions = context.data?.starters ?? (music ? ["What would you recommend to someone who also likes " + music + "?", ...interests] : interests);
+  const suggestions = context.data?.starters ?? interests;
   const unavailable = history.error && "status" in history.error && history.error.status === 404;
   const origin = match.origin === "secret_crush" ? "Secret Crush match"
     : match.origin === "blind_match" ? "Blind Match reveal"
@@ -373,6 +375,10 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
           {quickStarters.map(([label, value]) => <button key={label} type="button" disabled={!!draft.trim()}
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{label}</button>)}
         </div>
+        <div className="experience-actions">
+          <Link className="interaction-button" to={"/music?match=" + match.id}>Music after class</Link>
+          <Link className="interaction-button" to={"/date-experiences?match=" + match.id}>Date experiences</Link>
+        </div>
       </details>
       {(opening || replyMessage || editing) && <div className="chat-draft-context">
         <span>{editing ? "Editing your message" : opening ? "Opening Move · " + opening.question
@@ -386,6 +392,8 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
       {recording && <ChatVoiceRecorder thread={thread} replyId={replyMessage && !replyMessage.withdrawn ? replyMessage.id : undefined}
         onSent={() => { setRecording(false); setReplyId(undefined); toLatest(); void refresh(); }} />}
       <div className="chat-compose-row">
+        {!editing && !opening && <button ref={musicTrigger} type="button" className="chat-icon"
+          aria-label="Share music" onClick={() => setShareMusic(true)}><Music2 size={18} aria-hidden="true" /></button>}
         {!editing && !opening && <button type="button" className="chat-icon" aria-label={recording ? "Close voice recorder" : "Record voice message"}
           aria-expanded={recording} onClick={() => setRecording(!recording)}><Mic size={18} aria-hidden="true" /></button>}
         <ChatComposer draft={draft} onChange={updateDraft} pending={pending || actionBusy || recording} input={input} onSend={submit} />
@@ -394,6 +402,9 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
     {games && !unavailable && <GamesHub scope="match" conversationId={match.id} partner={name} partnerId={match.other_user.user_id}
       initialGame={typeof games === "string" ? games : undefined} onClose={() => setGames(undefined)}
       onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
+    {shareMusic && !unavailable && <ShareMusicDialog match={match.id} onClose={() => {
+      setShareMusic(false); window.requestAnimationFrame(() => musicTrigger.current?.focus());
+    }} />}
     {dialog === "safety" && <SafetyModal targetUserId={match.other_user.user_id} targetName={name}
       onClose={() => setDialog(undefined)} onActionComplete={(action) => { if (action === "block") refreshAfterSafety(); }} />}
     {dialog === "unmatch" && <InteractionDialog title={`Unmatch ${name}?`} closeable={!removing}

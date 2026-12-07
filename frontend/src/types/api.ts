@@ -1,3 +1,5 @@
+import type { MusicAttachment, MusicTaste } from "@/components/experiences/data";
+
 export interface Campus {
   id: number;
   slug: string;
@@ -70,7 +72,7 @@ export interface Profile {
   prompts: PromptItem[];
   interests: string[];
   personality: PersonalityTraits;
-  music_taste: { artists: string[]; genres: string[]; anthem: string };
+  music_taste: MusicTaste;
   photos: PhotoItem[];
   is_incognito: boolean;
   show_department: boolean;
@@ -207,6 +209,7 @@ export interface ActivityItem {
 export type MomentContext = { id: string | null; expires_at: string | null };
 
 export interface MessageItem {
+  music?: MusicAttachment | null;
   moment_context?: MomentContext | null;
   client_id: string | null;
   id: number;

@@ -8,6 +8,7 @@ from app.matching.engine import RecommendationSignals, music_categories, recomme
 from app.matching.preferences import allows_dealbreakers, public_attributes
 from app.models import Block, Match, Profile, Report, Swipe, User
 from app.models.models import ProfileVoice
+from app.schemas.music import music_key
 from app.utils.profile_helpers import calculate_age, discovery_age_range
 
 POSITIVE_ACTIONS = ("like", "super_note")
@@ -74,8 +75,8 @@ class BrowseFilters:
             and (not self.department or p.show_department and self.department.casefold() in p.department.casefold())
             and (not self.graduation_year or not p.hide_graduation_year and p.graduation_year == self.graduation_year)
             and (not self.interest or self.interest.casefold() in {v.casefold() for v in public.get("hobbies", [])})
-            and (not self.music or any(self.music.casefold() in value.casefold()
-                                       for entries in music_categories(p).values() for value in entries))
+            and (not self.music or any(music_key(self.music) in music_key(value)
+                                       for entries in music_categories(p).values() for value in entries.values()))
             and (not self.gender or p.gender == self.gender)
             and (self.min_age is None or age >= self.min_age)
             and (self.max_age is None or age <= self.max_age)
@@ -175,7 +176,7 @@ def candidate_page(
         emphasis = {
             "standouts": signals.content * 3,
             "common-ground": 3 * len(signals.interests) + 4 * signals.ambitions,
-            "same-frequency": 3 * len(signals.music),
+            "same-frequency": weight("music") * len(signals.music),
             "new-faces": freshness,
         }.get(collection, 0)
         rotation = weight("rotation") * (rotation_value(viewer.id, person.id, day, collection) % 1000) / 1000

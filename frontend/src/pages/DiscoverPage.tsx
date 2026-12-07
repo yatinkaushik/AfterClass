@@ -45,7 +45,8 @@ export function DiscoverPage() {
   const queryClient = useQueryClient();
   const pushToast = useAuthStore((s) => s.pushToast);
 
-  const [collection, setCollection] = useState<Collection>("for-you");
+  const [collection, setCollection] = useState<Collection>(() =>
+    new URLSearchParams(window.location.search).get("collection") === "same-frequency" ? "same-frequency" : "for-you");
   const [cursor, setCursor] = useState<string | null>(null);
   const recent = useRef<number[]>([]);
   const [deferProfiles, setDeferProfiles] = useState<number[]>([]);
@@ -259,6 +260,8 @@ export function DiscoverPage() {
               <Link className="interaction-button" to="/campus">Campus Hub</Link>
               <Link className="interaction-button" to="/daily-question">Daily Question</Link>
               <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
+              <Link className="interaction-button" to="/music">Music after class</Link>
+              <Link className="interaction-button" to="/date-experiences">Date experiences</Link>
             </div>
           </details>
           <Link className="interaction-button" to="/double-dates">Double Dates</Link>

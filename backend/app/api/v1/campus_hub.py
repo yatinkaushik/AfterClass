@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models import Notification, Report, User
 from app.models.campus_hub import CampusEvent, CampusListing, CampusMessage, CampusRequest, EventInterest
 from app.models.games import Game
+from app.models.experiences import MusicShare
 from app.models.moments import MomentReply
 from app.schemas import ReportDetails
 from app.schemas.campus_hub import (
@@ -28,6 +29,7 @@ from app.services.notifications import add_notification, push_notification
 from app.services.games import end_games, game_participant
 from app.services.moment_lifecycle import conversation_alert_allowed, moment_notice, signals as moment_signals
 from app.services.moments import read_snapshot, reply_contexts, require_reply
+from app.services.music_shares import share_outputs, share_record, share_signature
 from app.utils.profile_helpers import get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
@@ -538,9 +540,9 @@ async def report_connection(request_id: str, payload: ReportDetails, user: User 
     await moment_signals({user.id, peer.id}, revoke=True)
 
 
-def message_out(row: CampusMessage, user: User, contexts: dict) -> dict:
+def message_out(row: CampusMessage, user: User, contexts: dict, music: dict) -> dict:
     return {"id": row.id, "mine": row.sender_id == user.id, "content": row.content, "created_at": utc(row.created_at),
-            "moment_context": contexts.get(row.id)}
+            "moment_context": contexts.get(row.id), "music": music.get(row.id)}
 
 
 @router.get("/conversations/{request_id}/messages")
@@ -552,8 +554,11 @@ def messages(request_id: str, before: int | None = Query(None, gt=0), user: User
     if before:
         query = query.filter(CampusMessage.id < before)
     rows = query.order_by(CampusMessage.id.desc()).limit(51).all()
-    contexts = reply_contexts(db, user, [row.id for row in rows[:50]], now_utc(), campus=True)
-    return {"items": [message_out(row, user, contexts) for row in reversed(rows[:50])],
+    ids = [row.id for row in rows[:50]]
+    now = now_utc()
+    contexts = reply_contexts(db, user, ids, now, campus=True)
+    music = share_outputs(db, ids, user.id, now, campus=True)
+    return {"items": [message_out(row, user, contexts, music) for row in reversed(rows[:50])],
             "next_before": rows[49].id if len(rows) > 50 else None}
 
 
@@ -566,12 +571,17 @@ async def send_message(request_id: str, payload: CampusMessageDraft, user: User 
     content = payload.content.strip()
     if not content:
         raise HTTPException(422, "Write a message.")
+    if payload.music and payload.moment_id:
+        raise HTTPException(422, "Send a track as its own message.")
     existing = db.query(CampusMessage).filter_by(request_id=request_id, sender_id=user.id, client_id=payload.client_id).first()
     if existing:
         reference = db.scalar(select(MomentReply).where(MomentReply.campus_message_id == existing.id))
-        if existing.content != content or (reference.moment_id if reference else None) != payload.moment_id:
+        stored_music = db.scalar(select(MusicShare).where(MusicShare.campus_message_id == existing.id))
+        if (existing.content != content or (reference.moment_id if reference else None) != payload.moment_id
+                or (stored_music.digest if stored_music else None) != (share_signature(payload.music) if payload.music else None)):
             raise HTTPException(409, "This message was already sent.")
-        return message_out(existing, user, reply_contexts(db, user, [existing.id], now, campus=True))
+        return message_out(existing, user, reply_contexts(db, user, [existing.id], now, campus=True),
+                           share_outputs(db, [existing.id], user.id, now, campus=True))
     _validate_text(content)
     check_rate_limit(db, f"campus-chat:{user.id}", max_requests=20, commit=False)
     first = not db.query(CampusMessage.id).filter_by(request_id=request_id, sender_id=user.id).first()
@@ -589,10 +599,16 @@ async def send_message(request_id: str, payload: CampusMessageDraft, user: User 
     elif first:
         alert = notice(db, peer.id, "New campus conversation message", "Open Campus Hub to read your message.")
     db.flush()
-    result = message_out(row, user, reply_contexts(db, user, [row.id], now, campus=True))
+    if payload.music:
+        music = share_record(db, payload.music, user.id, now)
+        music.campus_message_id = row.id
+        db.add(music)
+        db.flush()
+    result = message_out(row, user, reply_contexts(db, user, [row.id], now, campus=True),
+                         share_outputs(db, [row.id], user.id, now, campus=True))
     db.commit()
     if alert:
         await push_notification(alert)
-    if payload.moment_id:
+    if payload.moment_id or payload.music:
         await moment_signals({user.id, peer.id})
     return result

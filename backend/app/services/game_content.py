@@ -1,5 +1,7 @@
 """Original AfterClass questions. Keep identifiers stable when revising wording."""
 from random import SystemRandom
+from app.services.date_ideas import LIBRARY_VERSION, ROULETTE_MENUS
+from app.services.music_themes import AUX_THEMES
 
 CONTENT_VERSION = 1
 
@@ -10,6 +12,10 @@ CATALOGUE = {
                "minutes": "3–8 min", "depth": "Storytelling", "rounds": [2, 4]},
     "date": {"title": "Build a Date", "description": "Compare preferences and build a plan together.",
              "minutes": "4–8 min", "depth": "Plan together", "rounds": [1]},
+    "aux": {"title": "Pass the Aux", "description": "Pick tracks independently and reveal your choices after each theme.",
+            "minutes": "3–7 min", "depth": "Music exchange", "rounds": [3, 5]},
+    "roulette": {"title": "Date Roulette", "description": "Find a date idea that fits both sets of preferences.",
+                 "minutes": "4–8 min", "depth": "Plan together", "rounds": [1]},
     "rapid": {"title": "Rapid Fire", "description": "Answer quick questions at your own pace, then compare.",
               "minutes": "2–5 min", "depth": "Light conversation", "rounds": [5, 10], "campus": True},
     "rather": {"title": "Would You Rather", "description": "Pick between two possibilities and compare your choices.",
@@ -298,4 +304,12 @@ def snapshot(kind: str, count: int, campus: bool, recent_ids: set[str]) -> dict:
         content["menus"] = menus(DATE_OPTIONS)
     elif kind == "favourite":
         content["menus"] = menus(FAVOURITES)
+    elif kind == "aux":
+        shuffled = list(AUX_THEMES)
+        SystemRandom().shuffle(shuffled)
+        unseen = [theme for theme in shuffled if theme["id"] not in recent_ids]
+        content["questions"] = (unseen + [theme for theme in shuffled if theme["id"] in recent_ids])[:count]
+        content["themes"] = AUX_THEMES
+    elif kind == "roulette":
+        content.update(menus=ROULETTE_MENUS, library_version=LIBRARY_VERSION)
     return content
