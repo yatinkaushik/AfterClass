@@ -22,6 +22,15 @@ const steps = [
 const genderChoices = [
   ["woman", "Women"], ["man", "Men"], ["non_binary", "Non-binary people"],
 ] as const;
+const stepGuidance = [
+  "Save and sign out at any step to resume your draft later.",
+  "Use the first name or nickname you want other students to see.",
+  "Choose who you would like to meet. You can update these preferences later.",
+  "Your first photo is the cover. Use the arrows to change the order.",
+  "A prompt or interest can give someone an easy way to start a conversation. This step is optional.",
+  "Review your visibility settings before opening Discovery.",
+  "Review your draft and go back to edit anything before you finish.",
+] as const;
 const intentions = [
   ["dating", "Dating", "See where a connection goes."],
   ["friends", "Friendship", "Find people to share campus life with."],
@@ -64,7 +73,7 @@ function PhotoList({ photos, disabled, onReorder, onRemove, onUpload }: {
       <ul className="onboarding-photos" aria-label="Profile photos">
         {photos.map((photo, index) => (
           <li key={photo.id} className="ac-panel">
-            <img src={photo.thumb_url} alt={`Profile photo ${index + 1}`} />
+            <img src={photo.thumb_url} alt={`Profile photo ${index + 1}`} loading={index === 0 ? "eager" : "lazy"} />
             <p>{index === 0 ? "Cover photo" : `Photo ${index + 1}`}</p>
             <div className="onboarding-photo-controls">
               <button type="button" className="landing-theme" aria-label={`Move photo ${index + 1} earlier`} disabled={disabled || index === 0} onClick={() => onReorder(index, -1)}><ArrowUp aria-hidden="true" size={17} /></button>
@@ -229,6 +238,7 @@ export function OnboardingPage() {
   const pending = Boolean(pendingMessage);
   const busy = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
+  const headingGuidance = useId();
   const ThemeIcon = theme === "dark" ? Sun : Moon;
 
   useEffect(() => {
@@ -265,8 +275,11 @@ export function OnboardingPage() {
     const validation = collectFields(step, new FormData(event.currentTarget), profile, advance);
     setErrors(validation.errors);
     if (Object.keys(validation.errors).length) {
-      const field = event.currentTarget.elements.namedItem(Object.keys(validation.errors)[0]);
-      if (field instanceof HTMLElement) field.focus();
+      const fieldName = Object.keys(validation.errors)[0];
+      const field = Array.from(event.currentTarget.elements).find(
+        (element): element is HTMLInputElement => element instanceof HTMLInputElement && element.name === fieldName,
+      );
+      field?.focus();
       return;
     }
     void run(async () => {
@@ -314,8 +327,8 @@ export function OnboardingPage() {
               <progress id="onboarding-progress" value={step} max={steps.length} />
             </div>
             <div className="onboarding-heading" key={step}>
-              <h1 ref={title} tabIndex={-1}>{step === 1 ? `Welcome, ${profile.display_name}.` : heading}</h1>
-              {step === 1 && <p>{heading} AfterClass is for verified students on your campus.</p>}
+              <h1 ref={title} tabIndex={-1} aria-describedby={headingGuidance}>{step === 1 ? `Welcome, ${profile.display_name}.` : heading}</h1>
+              <p id={headingGuidance}>{stepGuidance[step - 1]}</p>
             </div>
             {pendingMessage && <p className="onboarding-support" role="status">{pendingMessage}</p>}
             <form noValidate className="onboarding-form" onSubmit={submit} aria-busy={pending}>
@@ -323,7 +336,7 @@ export function OnboardingPage() {
                 {step === 1 && (
                   <>
                     <div className="onboarding-welcome ac-panel">
-                      <div><ShieldCheck aria-hidden="true" size={22} /><p><strong>Campus only</strong>Meet current students aged 18 and above at {profile.campus.short_name}. This local version uses a simulated email outbox.</p></div>
+                      <div><ShieldCheck aria-hidden="true" size={22} /><p><strong>Campus only</strong>Meet verified students aged 18 and above at {profile.campus.short_name}.</p></div>
                       <div><LockKeyhole aria-hidden="true" size={22} /><p><strong>You decide what to share</strong>Review your visibility before joining Discovery. You can block or report someone from a profile or chat.</p></div>
                     </div>
                     <label className="onboarding-toggle"><input name="adult" type="checkbox" defaultChecked={profile.step > 1} /><span>I am 18 or older and a current student.</span></label>
@@ -395,8 +408,11 @@ export function OnboardingPage() {
                     <PromptFields initial={profile.prompts} />
                     <Field label="Interests and hobbies"><input name="interests" maxLength={300} defaultValue={profile.interests.join(", ")} placeholder="Badminton, sketching, filter coffee" /></Field>
                     <p className="onboarding-support">Separate interests and artists with commas. Up to 12 each.</p>
-                    <Field label="Favourite artists"><input name="artists" maxLength={300} defaultValue={profile.music_taste.artists.join(", ")} /></Field>
-                    <Field label="Your anthem"><input name="anthem" maxLength={160} defaultValue={profile.music_taste.anthem} /></Field>
+                    <details className="onboarding-optional" open={Boolean(profile.music_taste.artists.length || profile.music_taste.anthem)}>
+                      <summary>Music preferences (optional)</summary>
+                      <Field label="Favourite artists"><input name="artists" maxLength={300} defaultValue={profile.music_taste.artists.join(", ")} /></Field>
+                      <Field label="Your anthem"><input name="anthem" maxLength={160} defaultValue={profile.music_taste.anthem} /></Field>
+                    </details>
                   </>
                 )}
                 {step === 6 && (

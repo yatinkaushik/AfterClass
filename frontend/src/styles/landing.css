@@ -140,7 +140,9 @@ html:has(.landing-auth[open]) { overflow-y: hidden; }
   margin: auto;
   width: min(100% - 1.25rem, 34rem);
   max-width: none;
-  max-height: min(52rem, calc(100dvh - 1.25rem));
+  max-height: min(52rem, calc(100dvh - max(.625rem, env(safe-area-inset-top)) - max(.625rem, env(safe-area-inset-bottom))));
+  inset-block-start: env(safe-area-inset-top);
+  inset-block-end: env(safe-area-inset-bottom);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--landing-line);
@@ -207,4 +209,14 @@ html:has(.landing-auth[open]) { overflow-y: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   .landing *, .landing *::before, .landing *::after { animation: none; transition: none; }
+}
+.landing-auth-loading {
+  position: fixed;
+  z-index: 50;
+  inset: 1rem 1rem auto auto;
+  padding: .7rem 1rem;
+  border: 1px solid var(--ac-border);
+  border-radius: 1rem;
+  background: var(--ac-surface);
+  box-shadow: var(--ac-shadow);
 }

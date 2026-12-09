@@ -69,6 +69,26 @@
 .onboarding-heading p { margin-top: .7rem; }
 .onboarding-support { font-size: .9rem; }
 
+.onboarding-optional {
+  border: 1px solid var(--onboarding-border);
+  border-radius: .75rem;
+  padding-inline: .75rem;
+}
+
+.onboarding-optional summary {
+  align-content: center;
+  min-height: 2.75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.onboarding-optional .landing-field { margin-bottom: .75rem; }
+
+@media (max-width: 23rem) {
+  .onboarding .onboarding-heading h1 { font-size: 2.25rem; }
+  .onboarding-welcome { padding: .75rem; }
+}
+
 .onboarding-form,
 .onboarding-step {
   display: grid;

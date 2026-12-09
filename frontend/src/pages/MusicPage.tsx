@@ -59,7 +59,8 @@ export function MusicPage() {
     {match && !peer && matches.isSuccess && <p role="status" className="experience-muted">This conversation is unavailable.</p>}
     {peer && <>
       {music.isPending && <p role="status">Loading shared music…</p>}
-      {music.isError && <button className="interaction-button" onClick={() => void music.refetch()}>Retry shared music</button>}
+      {music.isError && <div><p role="alert">Couldn’t load shared music.</p>
+        <button className="interaction-button" onClick={() => void music.refetch()}>Retry shared music</button></div>}
       {music.data && !music.isError && <div className="experience-grid">
         <section className="experience-card">
           <h2>Shared music</h2>

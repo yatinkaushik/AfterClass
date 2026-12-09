@@ -27,6 +27,7 @@ interface AuthState {
 const applyTheme = (theme: "dark" | "light") => {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#100e17" : "#faf6f2");
   }
 };
 

@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, CalendarDays, HeartHandshake, LockKeyhole, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
-import { LandingAuthDialog, type AuthMode } from "@/components/LandingAuthDialog";
+import type { AuthMode } from "@/components/LandingAuthDialog";
 import { useAuthStore } from "@/stores/authStore";
 import "@/styles/landing.css";
+
+const LandingAuthDialog = lazy(() => import("@/components/LandingAuthDialog")
+  .then(({ LandingAuthDialog }) => ({ default: LandingAuthDialog })));
 
 const features = [
   { icon: Sparkles, title: "Secret Crush", description: "Save up to five campus handles in private. A crush is revealed only when you both add each other." },
@@ -17,11 +20,13 @@ export function LandingAuthPage() {
   const toggleTheme = useAuthStore((state) => state.toggleTheme);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<AuthMode>("login");
+  const [authRequested, setAuthRequested] = useState(false);
   const ThemeIcon = theme === "dark" ? Sun : Moon;
 
   function openAuth(nextMode: AuthMode) {
     setMode(nextMode);
-    dialogRef.current?.showModal();
+    if (dialogRef.current) dialogRef.current.showModal();
+    else setAuthRequested(true);
   }
 
   return (
@@ -126,7 +131,9 @@ export function LandingAuthPage() {
         </nav>
       </footer>
 
-      <LandingAuthDialog dialogRef={dialogRef} mode={mode} setMode={setMode} />
+      {authRequested && <Suspense fallback={<p className="landing-auth-loading" role="status">Opening account form…</p>}>
+        <LandingAuthDialog dialogRef={dialogRef} mode={mode} setMode={setMode} />
+      </Suspense>}
     </div>
   );
 }

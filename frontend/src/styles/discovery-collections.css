@@ -42,3 +42,91 @@
 .discovery-attribute-list dt { color: var(--ac-muted); font-size: .82rem; }
 .discovery-attribute-list dd { overflow-wrap: anywhere; }
 .matching-field > label[hidden] { display: none; }
+.discovery-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem .75rem;
+}
+
+.discovery-heading h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 800;
+  letter-spacing: -.05em;
+  line-height: 1.08;
+}
+
+.discovery-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem;
+}
+
+.discovery-tools .interaction-button { min-height: 2.75rem; }
+.discovery-tools :disabled { opacity: .55; }
+
+.discovery-shortcuts {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .2rem;
+  border: 1px solid var(--ac-border);
+  border-radius: 1rem;
+  padding: .22rem;
+  background: var(--ac-surface);
+}
+
+.discovery-shortcuts > a,
+.discovery-shortcuts summary {
+  display: flex;
+  min-height: 2.75rem;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: .12rem;
+  padding: .22rem;
+  border-radius: .78rem;
+  color: var(--ac-text);
+  text-align: center;
+  font-size: clamp(.7rem, 2.8vw, .88rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.discovery-shortcuts summary { cursor: pointer; }
+.discovery-shortcuts summary::-webkit-details-marker { display: none; }
+.discovery-shortcuts details[open] summary,
+.discovery-shortcuts > a:hover,
+.discovery-shortcuts summary:hover { background: var(--ac-surface-2); color: var(--ac-rose-ink); }
+.discovery-shortcuts summary svg { flex-shrink: 0; }
+.discovery-shortcuts details[open] svg { transform: rotate(180deg); }
+
+.discovery-extras-menu {
+  position: absolute;
+  z-index: 15;
+  inset: calc(100% + .35rem) 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .4rem;
+  border-radius: 1rem;
+  padding: .5rem;
+  box-shadow: var(--ac-shadow);
+}
+
+.discovery-extras-menu .interaction-button { min-height: 2.75rem; }
+.discovery-shortcuts details:not([open]) .discovery-extras-menu { display: none; }
+
+@media (max-width: 430px) {
+  .discovery-tools .interaction-button { padding-inline: .5rem; font-size: .74rem; }
+  .discovery-shortcuts summary svg { width: .65rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-card { animation: discovery-card-enter var(--ac-dur-fast) ease-out; }
+  @keyframes discovery-card-enter {
+    from { opacity: 0; transform: translateY(.35rem); }
+    to { opacity: 1; transform: none; }
+  }
+}

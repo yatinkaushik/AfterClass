@@ -178,11 +178,14 @@ test("Double Dates stays within the viewport in both themes on mobile, tablet an
         await expect(composer).toBeInViewport();
         expect(await chat.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy();
         await page.screenshot({ path: `${shots}/chat-${width}x${height}-${theme}.png`, animations: "disabled" });
-        await chat.getByRole("button", { name: "Date plans", exact: true }).focus();
+        const datePlans = chat.getByRole("button", { name: "Date plans", exact: true });
+        await expect(datePlans).toBeEnabled();
+        await datePlans.focus();
+        await expect(datePlans).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(page.getByRole("dialog", { name: "In this group" })).toBeVisible();
         await page.keyboard.press("Escape");
-        await expect(chat.getByRole("button", { name: "Date plans", exact: true })).toBeFocused();
+        await expect(datePlans).toBeFocused();
       }
     }
   } finally {

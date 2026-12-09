@@ -15,7 +15,7 @@
   background: linear-gradient(135deg, color-mix(in srgb, var(--ac-lavender) 16%, var(--ac-surface)),
                                      color-mix(in srgb, var(--ac-rose) 12%, var(--ac-surface)));
 }
-.dd-hero h1 { font-weight: 850; line-height: 1.07; letter-spacing: -.045em; font-size: clamp(1.75rem, 5vw, 2.75rem); }
+.dd-hero h1 { font-weight: 800; line-height: 1.08; letter-spacing: -.045em; font-size: var(--ac-feature-title); }
 .dd-hero p { max-width: 45ch; margin-top: .45rem; color: var(--ac-muted); }
 .dd-hero-icon {
   display: grid; place-items: center; width: clamp(44px, 8vw, 62px); aspect-ratio: 1; border-radius: .85rem;

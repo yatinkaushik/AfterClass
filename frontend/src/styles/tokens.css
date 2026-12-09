@@ -16,6 +16,7 @@
   --ac-shadow: 0 20px 50px rgba(6, 4, 12, 0.55);
   --ac-radius-card: 24px;
   --ac-radius-pill: 9999px;
+  --ac-feature-title: clamp(1.85rem, 5vw, 2.8rem);
   --ac-dur-fast: 160ms;
   --ac-dur-normal: 240ms;
 }

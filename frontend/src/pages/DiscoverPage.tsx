@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "framer-motion";
 import {
+  ChevronDown,
   GraduationCap,
   Heart,
   MessageSquarePlus,
@@ -21,6 +21,7 @@ import { SafetyModal } from "@/components/SafetyModal";
 import { MomentPreviewStrip } from "@/components/moments/MomentDisplay";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard } from "@/types/api";
+import "@/styles/discovery-collections.css";
 
 const collections = [
   ["for-you", "For You", "A mix of campus profiles based on what you have in common."],
@@ -52,6 +53,7 @@ export function DiscoverPage() {
   const [deferProfiles, setDeferProfiles] = useState<number[]>([]);
   const [photoSelection, setPhotoSelection] = useState<{ userId: number; index: number }>();
   const filterDialog = useRef<HTMLDialogElement>(null);
+  const photoGesture = useRef<{ id: number; userId: number; x: number; y: number }>(null);
   const actionPending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [draftIntent, setDraftIntent] = useState("");
@@ -219,24 +221,15 @@ export function DiscoverPage() {
   };
 
   return (
-    <div className="space-y-4 pb-24 md:space-y-6">
-      {/* Header & Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Discover</h1>
-          <Link to="/weekly-pick" className="mr-4 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--ac-rose-ink)]">Weekly Pick</Link>
-          <Link to="/blind-match" className="mr-4 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--ac-rose-ink)]">Blind Match</Link>
-          <Link to="/activities" className="inline-flex min-h-9 items-center text-sm font-semibold text-[var(--ac-lavender)]">
-            Campus Hangouts
-          </Link>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+    <div className="space-y-3 pb-24 md:space-y-5">
+      <header className="discovery-heading">
+        <h1>Discover</h1>
+        <div className="discovery-tools">
           <button
             type="button"
             disabled={isPending || collection !== "for-you"}
             onClick={handleUndo}
-            className="inline-flex items-center gap-1.5 rounded-xl ac-control min-h-10 px-3 py-2 text-sm font-semibold"
+            className="interaction-button"
             title="Undo last pass"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Undo Pass
@@ -250,23 +243,35 @@ export function DiscoverPage() {
               setDraftMusic(music);
               filterDialog.current?.showModal();
             }}
-            className="ac-control inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold"
+            className="interaction-button"
           >
             <SlidersHorizontal className="size-4" /> Filters{(intentFilter || deptFilter || music) && " (active)"}
           </button>
-          <details className="relative">
-            <summary className="interaction-button cursor-pointer">Campus extras</summary>
-            <div className="ac-panel absolute right-0 top-full z-10 grid min-w-40 gap-2 rounded-xl p-2 shadow-xl">
-              <Link className="interaction-button" to="/campus">Campus Hub</Link>
-              <Link className="interaction-button" to="/daily-question">Daily Question</Link>
-              <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
-              <Link className="interaction-button" to="/music">Music after class</Link>
-              <Link className="interaction-button" to="/date-experiences">Date experiences</Link>
-            </div>
-          </details>
-          <Link className="interaction-button" to="/double-dates">Double Dates</Link>
         </div>
-      </div>
+      </header>
+      <nav className="discovery-shortcuts" aria-label="Campus experiences">
+        <Link to="/weekly-pick">Weekly Pick</Link>
+        <Link to="/blind-match">Blind Match</Link>
+        <Link to="/double-dates">Double Dates</Link>
+        <Link to="/activities">Campus Hangouts</Link>
+        <details onKeyDown={event => {
+          if (event.key !== "Escape" || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }}>
+          <summary>Campus extras <ChevronDown size={14} aria-hidden="true" /></summary>
+          <div className="discovery-extras-menu ac-panel">
+            <Link className="interaction-button" to="/campus">Campus Hub</Link>
+            <Link className="interaction-button" to="/daily-question">Daily Question</Link>
+            <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
+            <Link className="interaction-button" to="/music">Music after class</Link>
+            <Link className="interaction-button" to="/date-experiences">Date experiences</Link>
+          </div>
+        </details>
+      </nav>
 
       <MomentPreviewStrip />
       <nav className="discovery-collections" aria-label="Discovery collections">
@@ -345,8 +350,8 @@ export function DiscoverPage() {
       {/* Discovery Stack */}
       <div className="mx-auto max-w-md">
         {isLoading ? (
-          <div className="flex h-[clamp(13rem,42svh,25rem)] items-center justify-center rounded-3xl ac-panel text-sm text-[var(--ac-muted)]">
-            Finding compatible students nearby...
+          <div role="status" className="flex h-[clamp(13rem,42svh,25rem)] items-center justify-center rounded-3xl ac-panel text-sm text-[var(--ac-muted)]">
+            Loading profiles for this collection…
           </div>
         ) : isError ? (
           <div className="ac-panel rounded-3xl p-6 text-center">
@@ -369,22 +374,29 @@ export function DiscoverPage() {
             </button>}
           </div>
         ) : (
-          <AnimatePresence mode="wait">
-            <motion.div
+            <div
               key={currentCard.user_id}
-              initial={{ opacity: 0, y: 16, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -40, scale: 0.96 }}
-              transition={{ duration: 0.22 }}
-              className="overflow-hidden rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] shadow-2xl"
+              className="discovery-card overflow-hidden rounded-3xl border border-[var(--ac-border)] bg-[var(--ac-surface)] shadow-2xl"
             >
               {/* Photo */}
-              <motion.div
+              <div
                 data-testid="discovery-photo"
-                onPanEnd={(_, info) => {
-                  if (Math.abs(info.offset.x) >= 65 && Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.3) {
-                    void handleSwipe(currentCard, info.offset.x > 0 ? "like" : "pass");
-                  }
+                onPointerDown={event => {
+                  if (!event.isPrimary || event.button !== 0 || (event.target as Element).closest("button, a")) return;
+                  photoGesture.current = { id: event.pointerId, userId: currentCard.user_id, x: event.clientX, y: event.clientY };
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerUp={event => {
+                  const start = photoGesture.current;
+                  if (start?.id !== event.pointerId) return;
+                  photoGesture.current = null;
+                  if (start.userId !== currentCard.user_id) return;
+                  const x = event.clientX - start.x;
+                  const y = event.clientY - start.y;
+                  if (Math.abs(x) >= 65 && Math.abs(x) > Math.abs(y) * 1.3) void handleSwipe(currentCard, x > 0 ? "like" : "pass");
+                }}
+                onLostPointerCapture={event => {
+                  if (photoGesture.current?.id === event.pointerId) photoGesture.current = null;
                 }}
                 className={`relative w-full touch-pan-y select-none bg-[var(--ac-surface-2)] ${collection === "for-you"
                   ? "h-[clamp(13rem,42svh,25rem)]" : "h-[clamp(11rem,32svh,25rem)] sm:h-[clamp(13rem,42svh,25rem)]"}`}
@@ -417,7 +429,7 @@ export function DiscoverPage() {
                 </div>
 
                 {currentCard.photos.length > 1 && (
-                  <div className="absolute left-3 top-3 flex gap-1 rounded-full bg-black/55 px-1">
+                  <div className="absolute left-3 top-3 flex max-w-[calc(100%-8rem)] flex-wrap rounded-2xl bg-black/55 px-1">
                     {currentCard.photos.map((photo, index) => (
                       <button
                         key={photo.id}
@@ -443,7 +455,7 @@ export function DiscoverPage() {
                       type: "photo",
                       ref: currentCard.photos[photoIndex].id,
                     })}
-                    className="absolute right-14 top-3 rounded-full bg-black/70 p-2 text-white"
+                    className="absolute right-16 top-3 grid size-11 place-items-center rounded-full bg-black/70 text-white"
                     aria-label="Like this photo"
                   >
                     <Heart className="size-5" />
@@ -455,12 +467,12 @@ export function DiscoverPage() {
                   onClick={() =>
                     setSafetyTarget({ id: currentCard.user_id, name: currentCard.display_name })
                   }
-                  className="absolute right-3 top-3 rounded-full bg-black/50 p-2 text-zinc-300 backdrop-blur-md hover:bg-black/70 hover:text-rose-300"
-                  title="Block or Report"
+                  className="absolute right-3 top-3 grid size-11 place-items-center rounded-full bg-black/65 text-white hover:bg-black/80"
+                  aria-label="Block or Report"
                 >
                   <ShieldAlert className="h-4 w-4" />
                 </button>
-              </motion.div>
+              </div>
 
               {heroPhoto && <div className="px-5 py-3">
                 <PhotoCaption photo={heroPhoto} />
@@ -488,13 +500,12 @@ export function DiscoverPage() {
                     onReportVoice={voiceId => setSafetyTarget({ id: currentCard.user_id, name: currentCard.display_name, voiceId })} />
                 </div>
               </details>
-            </motion.div>
-          </AnimatePresence>
+            </div>
         )}
       </div>
 
       {currentCard && (
-        <div className="fixed inset-x-0 bottom-[var(--ac-mobile-nav)] z-20 flex items-center justify-center gap-4 border-t border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:bottom-4 md:left-[calc(50%+8rem)] md:right-auto md:w-[min(28rem,calc(100vw-18rem))] md:-translate-x-1/2 md:rounded-3xl md:border md:bg-[var(--ac-surface)]">
+        <div className="fixed inset-x-0 bottom-[var(--ac-mobile-nav)] z-20 flex items-center justify-center gap-4 border-t border-[var(--ac-border)] bg-[var(--ac-surface)] px-4 py-2 lg:bottom-4 lg:left-[calc(50%+8rem)] lg:right-auto lg:w-[min(28rem,calc(100vw-18rem))] lg:-translate-x-1/2 lg:rounded-3xl lg:border">
           <button
             disabled={isPending}
             onClick={() => handleSwipe(currentCard, "pass")}

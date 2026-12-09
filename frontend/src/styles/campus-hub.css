@@ -12,7 +12,7 @@
   background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--ac-lavender) 20%, transparent), transparent 64%),
     var(--ac-surface);
 }
-.campus-hub-hero h1 { font: 700 clamp(2.25rem, 6vw, 3.55rem)/1 Georgia, serif; letter-spacing: -.045em; }
+.campus-hub-hero h1 { font-size: var(--ac-feature-title); font-weight: 800; line-height: 1.08; letter-spacing: -.045em; }
 .campus-hub-hero p { color: var(--ac-muted); margin-top: .65rem; }
 .campus-hub-nav {
   display: grid;

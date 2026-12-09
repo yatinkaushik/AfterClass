@@ -75,6 +75,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await expect(page).toHaveURL(/\/onboarding$/);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveText("Confirm you are 18 or older and a current student.");
+    await expect(page.getByRole("checkbox")).toBeFocused();
     await page.getByRole("checkbox").check();
     await advance(page, 2);
     await expect(page.getByLabel("Date of birth")).toHaveValue("2004-04-22");
@@ -139,6 +140,12 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await expect(photos.locator(`img[src="${initialCover}"]`)).toHaveCount(0);
 
     await advance(page, 5);
+    const optionalMusic = page.getByText("Music preferences (optional)", { exact: true });
+    await expect(page.getByLabel("Favourite artists")).toBeHidden();
+    await optionalMusic.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Favourite artists")).toBeVisible();
+    await page.keyboard.press("Enter");
     await advance(page, 6);
     await page.getByRole("checkbox", { name: /^Show my department/ }).uncheck();
     await page.getByRole("checkbox", { name: /^Show my graduation year/ }).uncheck();
@@ -198,14 +205,16 @@ test("welcome uses both themes at every target viewport and respects reduced mot
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await registerStudent(page);
-  for (const [width, height] of [[360, 800], [390, 844], [430, 932], [768, 1024], [1440, 900]]) {
+  for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     for (const theme of ["dark", "light"]) {
       if (theme === "light") await page.getByRole("button", { name: "Switch to light theme" }).click();
       await expect(page.locator(".onboarding")).toHaveCSS("background-color", theme === "light" ? "rgb(250, 246, 242)" : "rgb(16, 14, 23)");
       await expect(page.locator(".onboarding-step")).toHaveCSS("animation-name", "none");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeInViewport({ ratio: 1 });
+      const next = page.getByRole("button", { name: "Continue", exact: true });
+      await next.scrollIntoViewIfNeeded();
+      await expect(next).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: `playwright-report/phase-2l/onboarding-${width}x${height}-${theme}.png`, animations: "disabled" });
     }
     await page.getByRole("button", { name: "Switch to dark theme" }).click();

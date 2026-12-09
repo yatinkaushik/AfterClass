@@ -257,3 +257,60 @@ Fresh isolated demos include fictional artist preferences, a playlist, pending a
 - The normal loopback application restarted successfully. Health and readiness passed. The two frontend routes returned HTTP 200 and unauthenticated requests for the library, scoped music and scoped dates returned HTTP 401.
 - npm audit and pip-audit reported zero known vulnerabilities. The production Compose configuration validated with placeholder settings. Container runtime checks remain outstanding because the Docker engine was unavailable.
 - Gitleaks found zero leaks in the staged changes. The staged privacy and asset review covered 73 source, migration, test and documentation files. It verified the eleven approved screenshots and excluded runtime data and generated captures.
+
+## 2M.9 Product Polishing and Experience Refinement
+
+The local work starts from `ac90ed61df45b52c498736b6caa9320a392122c6`. The baseline audit captured 20 routes in both themes at 360×800, 390×844, 430×932, 768×1024, and 1440×900. All 200 baseline views loaded without page-level horizontal overflow. The visual review identified a crowded Discovery header, desktop navigation taking the left quarter of the tablet, and inconsistent heading scales on the experience pages. The keyboard review focused on signed-in landmarks, disclosures, route changes, and chat actions.
+
+- Discovery groups its existing campus entry points in one shortcut row and preserves contextual actions and filters. The photo card starts 87 pixels higher at 390×844. The name and age now fit above the fixed action buttons in the sampled view.
+- The signed-in shell adds a skip link, page titles, an active navigation indicator, and a notification preview that closes when focus or a click moves outside it. Tablet layouts use the bottom navigation through 1023 pixels. Campus Hub, Campus Moments, Double Dates, music and dates use the same heading scale. Chat keeps 44-pixel header controls on compact phones.
+- The landing page defers the account form until a visitor opens it. Discovery retains its swipe distance and direction rules with native pointer events and a reduced-motion-aware CSS transition. The unused animation dependency was removed. The local Vite watcher excludes generated browser reports and test results.
+- The read-only preservation check compared all 195 SQLite rows across 84 tables and all 16,526 upload hashes before and after the local restart. Isolated fresh and upgrade databases reached `9a25ebd7c163`. The approved repository screenshots and existing local media were preserved.
+
+### 2M.9 verification
+
+- All 123 backend tests and both Vitest tests passed. TypeScript and the production build passed. The acceptance build passed all 77 Chromium tests serially and in parallel. A separate serial run passed all four Double Dates cases after the keyboard test was updated to wait for the date plan control to become enabled.
+- The paired visual audit recorded 200 views per build across 20 routes and ten viewport and theme combinations. Both builds loaded every view with the expected theme and zero page-level horizontal overflow. The ignored `frontend/playwright-report/phase-2m9/` directory contains the measurements and fictional before-and-after captures.
+- The restarted local app served the landing page and signed-in entry routes. The API and SQLite readiness checks passed. Anonymous requests for profile, matches, and music experience data each returned HTTP 401.
+- npm audit and pip-audit reported zero known vulnerabilities. Docker Compose configuration passed with example settings. Container runtime verification requires an available Docker engine.
+- Gitleaks found zero leaks in the working diff. The privacy and asset review confirmed that all eleven approved screenshots are preserved and private runtime files and generated captures are excluded.
+
+### 2M.9 before and after
+
+Both builds ran in the same paired Chromium benchmark, using five fresh contexts per route, isolated fictional data, loopback requests, and blocked external requests and service workers. The timing ends when the route heading is visible. The gzip values are calculated from the JavaScript requested at that point.
+
+| Measurement | Phase 2M.8 | Phase 2M.9 local build |
+| --- | ---: | ---: |
+| Landing JavaScript | 462,960 bytes | 325,946 bytes |
+| Landing JavaScript, gzip | 145,759 bytes | 103,864 bytes |
+| Landing median to heading | 173 ms | 110 ms |
+| Discovery JavaScript | 660,590 bytes | 398,220 bytes |
+| Discovery JavaScript, gzip | 215,882 bytes | 133,082 bytes |
+| Discovery median to heading | 326 ms | 262 ms |
+| Discovery photo starts at 390×844 | 474 px | 387 px |
+| Discovery name and age end at 390×844 | 793 px | 706 px |
+
+The mobile Pass button starts at 720 px in both samples. The new notification badge's text and surface colours measure 6.50:1 in dark mode and 6.84:1 in light mode. Chromium reported zero installability errors for both builds. Timing describes this local run. Physical phones, screen readers, and container runtime testing remain release follow-ups.
+
+The final acceptance build measured 103,887 bytes gzip for landing and 133,104 bytes for Discovery. The earlier paired measurement above uses the same machine and conditions for the before and after runs. The final spot check confirmed the JavaScript savings and zero installability errors.
+
+### Acceptance follow-up
+
+The supplied brief and evidence are tracked in the [26-item acceptance review](PHASE_2M9_ACCEPTANCE.md). The follow-up adds 320×568 and 1024×768 checks, a delayed account-form check, and an offline test with an active session. The 80 additional views matched the expected theme and fit their viewport. Onboarding adds step-specific guidance, focuses invalid fields and groups optional music fields using the existing server draft contract. Campus Hub explains each participation type, and the music and dates pages announce failed loads. Date ideas provide a direct reset when no ideas match the selected filters.
+
+Run the read-only media audit from the repository root. The optional inventory contains private relative filenames and hashes. Write it to an ignored local directory and keep it out of Git.
+
+```powershell
+.\backend\.venv\Scripts\python.exe scripts/audit-media.py
+.\backend\.venv\Scripts\python.exe scripts/audit-media.py --inventory > frontend/playwright-report/media-cleanup-inventory.json
+```
+
+| Upload category | Files | Bytes |
+| --- | ---: | ---: |
+| Referenced profile photos | 34 | 280,261 |
+| Unreferenced files | 8 | 64,935 |
+| Historical test artifacts | 16,483 | 263,098,388 |
+| Repository placeholder | 1 | 0 |
+| Total | 16,526 | 263,443,584 |
+
+The audit found zero missing referenced names, duplicate active files or pending verification evidence. Across the inventory, 15,963 copies beyond the first matching digest consume 131,564,107 bytes. A duplicate match or an unreferenced classification is evidence for manual review before considering cleanup. The scan leaves every file in place.

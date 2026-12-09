@@ -103,6 +103,11 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
   ) ?? [];
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, [dialogRef]);
+
+  useEffect(() => {
     if (dialogRef.current?.open) {
       title.current?.focus();
       dialogRef.current.scrollTop = 0;

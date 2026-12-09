@@ -78,13 +78,14 @@ Pop-Location
 
 The test script runs Pytest, Vitest, TypeScript checks and the Vite production build. Browser workers get separate SQLite databases, upload directories and local outboxes. [Test report](docs/TEST_REPORT.md)
 
-Phase 2M.8 verification passed 123 backend tests, 2 Vitest tests, and all 76 Playwright tests with both one and two workers. TypeScript and the production build also passed. [Music and Date Experiences verification](docs/PHASE_2M_PROGRESS.md#2m8-verification)
+Phase 2M.9 refines mobile Discovery, keyboard navigation, onboarding and shared experience layouts. The release checks cover seven Chromium viewport sizes in both themes. [Acceptance review](docs/PHASE_2M9_ACCEPTANCE.md) · [Phase verification and measurements](docs/PHASE_2M_PROGRESS.md#2m9-verification)
 
 ## Security and privacy
 
 - Session restoration and protected media use scoped HttpOnly, SameSite cookies. Cookie endpoints check request origins, and WebSockets authenticate the session cookie and verify the origin.
 - API authorization enforces campus membership, account state, privacy settings and blocking. Photos and voice recordings are served through authenticated routes.
 - Reporting, manual moderation, account deletion and database-backed rate limits support campus safety.
+- The service worker keeps a public offline fallback. Private routes and media require a connection, even when the browser still has a valid session.
 - Production rejects the development signing key, requires SMTP configuration, and disables demo sign-in and the local outbox. Closed-beta controls support invitation-only registration, campus allowlists, registration limits and maintenance mode.
 
 [Security and privacy architecture](docs/SECURITY.md) · [Data retention](docs/DATA_RETENTION.md) · [Report a vulnerability](SECURITY.md) · [Third-party notices and asset provenance](THIRD_PARTY_NOTICES.md)
@@ -95,7 +96,7 @@ AfterClass is under active development. The application has never been publicly 
 
 | Track | Planned work |
 | --- | --- |
-| Release | Product Polishing, Final Production Verification, Cloud Staging, and Invite-only Beta |
+| Release | Final Production Verification, Cloud Staging, and Invite-only Beta |
 
 [Phase 2M handover](docs/PHASE_2M_PROGRESS.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 

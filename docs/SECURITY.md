@@ -26,6 +26,8 @@ Production startup rejects the built-in development signing key, blank keys and 
 
 Keep populated environment files, protected media, databases, logs and backups outside Git. Pytest and Playwright create separate database and media directories. The read-only storage audit in the [Phase 2M handover](PHASE_2M_PROGRESS.md#upload-storage-audit) can inspect local uploads without moving or deleting files.
 
+The service worker precaches only the offline document, manifest and icon. It leaves `/api`, `/uploads` and `/ws` to the browser network stack. Phase 2M.9 exercises the offline fallback while a valid session remains on the device, then confirms sign-out revokes the original photo URL. Conversation and experience revocations continue to clear affected in-memory queries. The onboarding polish continues to use the existing server draft and upload endpoints.
+
 ## Double Dates
 
 Only active adult campus accounts with visible profiles can pair, discover or join groups. One-time friend codes use 32 cryptographically random bytes and are stored as SHA-256 digests. Claiming requires a verified session, scopes the invitation to that recipient and discloses no profile details. Acceptance consumes the code. Unqualified, expired, wrong-campus, withdrawn and reused codes receive the same unavailable response. Code lookups charge quota even when the lookup fails.

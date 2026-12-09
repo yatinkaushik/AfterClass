@@ -21,6 +21,8 @@ flowchart LR
 
 ## Authentication and authorization
 
+The signed-in shell owns the five primary navigation destinations. Discovery links to campus experiences, while conversation and match context opens shared games, playlists and date plans. Existing URLs remain direct entry points. The landing account form and experience routes use separate JavaScript chunks. The service worker requests navigation HTML from the network and falls back to a public offline document.
+
 ```mermaid
 flowchart TD
     Register["Register with campus email and age confirmation"]

@@ -117,7 +117,7 @@ export function App() {
       <Routes>
         <Route
           path="/"
-          element={token ? <Navigate to="/discover" replace /> : <LandingAuthPage />}
+          element={token ? <Navigate to="/discover" replace /> : <RouteError><LandingAuthPage /></RouteError>}
         />
         <Route path="/onboarding" element={<AccountRoute onboarding />} />
         <Route element={<AccountRoute />}>

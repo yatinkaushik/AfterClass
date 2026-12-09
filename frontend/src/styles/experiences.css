@@ -2,7 +2,7 @@
 .experience-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .8rem; align-items: center;
   border: 1px solid var(--ac-border); border-radius: var(--ac-radius-card); padding: clamp(1rem, 3vw, 1.7rem);
   background: linear-gradient(115deg, color-mix(in srgb, var(--ac-lavender) 16%, var(--ac-surface)), var(--ac-surface) 72%); }
-.experience-hero h1 { font-size: clamp(1.75rem, 5vw, 2.7rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.11; }
+.experience-hero h1 { font-size: var(--ac-feature-title); font-weight: 800; letter-spacing: -.045em; line-height: 1.08; }
 .experience-hero p, .experience-muted, .experience-track-title p { color: var(--ac-muted); }
 .experience-hero p { margin-top: .35rem; }
 .experience-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; border-radius: .9rem;

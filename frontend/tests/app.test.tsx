@@ -48,7 +48,7 @@ describe("AfterClass Frontend", () => {
     expect(screen.getByRole("button", { name: "Create an account" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Aarav Sharma/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }));
-    expect(screen.getByRole("dialog", { name: "Welcome back." })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Welcome back." })).toBeVisible();
     expect(screen.getByRole("button", { name: /Aarav Sharma/i })).toBeVisible();
   });
 

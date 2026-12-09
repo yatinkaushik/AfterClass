@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
@@ -25,16 +25,48 @@ import { useRealtimeSocket } from "@/hooks/useWebSocket";
 import { useAuthStore } from "@/stores/authStore";
 import type { NotificationItem, Profile } from "@/types/api";
 
+const pageTitles: Record<string, string> = {
+  "/discover": "Discover", "/likes": "Likes", "/secret-crush": "Secret Crush", "/chat": "Chats", "/profile": "Your profile",
+  "/activities": "Campus Hangouts", "/campus": "Campus Hub", "/double-dates": "Double Dates", "/moments": "Campus Moments",
+  "/music": "Music after class", "/date-experiences": "Date experiences", "/date-ideas": "Campus Date Ideas",
+  "/daily-question": "Daily Question", "/weekly-pick": "Weekly Pick", "/blind-match": "Blind Match",
+  "/notifications": "Notifications", "/admin": "Campus Moderation",
+};
+
 export function AppLayout() {
   const realtime = useRealtimeSocket();
   const inConversation = Boolean(useMatch("/chat/:matchId"));
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const theme = useAuthStore((s) => s.theme);
   const toggleTheme = useAuthStore((s) => s.toggleTheme);
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const logout = useAuthStore((s) => s.logout);
   const [showNotifs, setShowNotifs] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const previousPage = useRef(pathname);
+  const notificationArea = useRef<HTMLDivElement>(null);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const title = inConversation ? "Conversation" : pageTitles[pathname];
+    document.title = title ? `${title} · AfterClass` : "AfterClass";
+    if (previousPage.current !== pathname && !inConversation) {
+      main.current?.focus({ preventScroll: true });
+    }
+    previousPage.current = pathname;
+    setShowNotifs(false);
+    return () => { document.title = "AfterClass"; };
+  }, [pathname, inConversation]);
+
+  useEffect(() => {
+    if (!showNotifs) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !notificationArea.current?.contains(event.target)) setShowNotifs(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [showNotifs]);
 
   const { data: profile } = useQuery({
     queryKey: ["me"],
@@ -62,9 +94,10 @@ export function AppLayout() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--ac-bg)] text-[var(--ac-text)] [--ac-mobile-nav:calc(3.75rem+env(safe-area-inset-bottom))]">
+    <div className="ac-app-shell min-h-screen bg-[var(--ac-bg)] text-[var(--ac-text)]">
+      <a className="ac-skip-link" href="#app-content">Skip to content</a>
       {/* Desktop Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--ac-border)] bg-[var(--ac-surface)] px-4 py-6 backdrop-blur-xl md:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto border-r border-[var(--ac-border)] bg-[var(--ac-surface)] px-4 py-6 lg:flex">
         <div className="px-2">
           <div className="flex items-center gap-2.5">
             <BrandMark />
@@ -89,13 +122,13 @@ export function AppLayout() {
           )}
         </div>
 
-        <nav aria-label="Main navigation" className="mt-7 flex-1 space-y-1">
+        <nav aria-label="Main navigation" className="ac-primary-nav mt-7 flex-1 space-y-1">
           {[...navItems, { to: "/activities", label: "Hangouts", icon: CalendarHeart }].map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition ${
+                `flex min-h-11 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition ${
                   isActive
                     ? "bg-[var(--ac-surface-2)] text-[var(--ac-rose-ink)] ring-1 ring-[var(--ac-border)]"
                     : "text-[var(--ac-muted)] hover:bg-[var(--ac-surface-2)] hover:text-[var(--ac-text)]"
@@ -128,13 +161,13 @@ export function AppLayout() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex min-h-screen flex-col pb-[var(--ac-mobile-nav)] md:pl-64 md:pb-0">
-        <header className={`${inConversation ? "hidden md:flex" : "flex"} sticky top-0 z-20 items-center justify-between border-b border-[var(--ac-border)] bg-[var(--ac-bg)] px-4 py-2 md:px-8`}>
-          <div className="flex items-center gap-2 md:hidden">
+      <div className={`flex min-h-screen min-w-0 flex-col lg:pl-64 ${inConversation ? "" : "pb-[var(--ac-mobile-nav)] lg:pb-0"}`}>
+        <header className={`${inConversation ? "hidden md:flex" : "flex"} ac-app-header sticky top-0 z-20 items-center justify-between border-b border-[var(--ac-border)] px-4 py-2 md:px-8`}>
+          <div className="flex items-center gap-2 lg:hidden">
             <BrandMark className="h-8 w-8" />
             <span className="font-bold text-[var(--ac-text)]">AfterClass</span>
           </div>
-          <div className="hidden text-xs text-[var(--ac-muted)] md:block">
+          <div className="hidden text-xs text-[var(--ac-muted)] lg:block">
             {profile ? (
               <span>
                 Signed in as <strong className="text-[var(--ac-text)]">@{profile.handle}</strong> ·{" "}
@@ -145,7 +178,9 @@ export function AppLayout() {
             )}
           </div>
 
-          <div className="relative flex items-center gap-2" onKeyDown={(event) => {
+          <div ref={notificationArea} className="relative flex items-center gap-2"
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowNotifs(false); }}
+            onKeyDown={(event) => {
             if (event.key === "Escape" && showNotifs) {
               event.preventDefault();
               setShowNotifs(false);
@@ -161,7 +196,7 @@ export function AppLayout() {
               <ThemeIcon className="size-4" />
             </button>
             {profile?.is_admin && (
-              <NavLink to="/admin" aria-label="Admin" className="rounded-xl p-2 md:hidden">
+              <NavLink to="/admin" aria-label="Admin" className="grid size-11 place-items-center rounded-xl lg:hidden">
                 <ShieldCheck className="h-5 w-5" />
               </NavLink>
             )}
@@ -170,21 +205,24 @@ export function AppLayout() {
               onClick={() => setShowNotifs((v) => !v)}
               className="ac-control relative grid size-11 place-items-center rounded-xl"
               aria-label="Notifications"
+              aria-describedby={unreadNotifs ? "app-unread-count" : undefined}
+              aria-controls={showNotifs ? "app-notification-preview" : undefined}
               aria-expanded={showNotifs}
             >
               <Bell className="h-4 w-4" />
               {unreadNotifs > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-                  {unreadNotifs}
-                </span>
+                <>
+                  <span id="app-unread-count" className="sr-only">{unreadNotifs} unread</span>
+                  <span className="ac-notification-count" aria-hidden="true">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>
+                </>
               )}
             </button>
 
             {showNotifs && (
-              <section aria-label="Notification preview"
+              <section id="app-notification-preview" aria-label="Notification preview"
                 className="engagement-popup absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] ac-panel rounded-2xl p-3 shadow-2xl">
                 <Link className="interaction-button mb-2" to="/notifications" onClick={() => setShowNotifs(false)}>Open notification centre</Link>
-                <div className="max-h-72 overflow-y-auto">
+                <div className="ac-notification-scroll">
                   {inbox.isPending && <p role="status">Loading notifications…</p>}
                   {inbox.isError && <><p role="alert">Couldn’t load notifications.</p><button onClick={() => void inbox.refetch()}>Try again</button></>}
                   {inbox.data && <NotificationList rows={notifications} onNavigate={() => setShowNotifs(false)} compact />}
@@ -194,13 +232,13 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 p-4 md:p-8">
+        <main id="app-content" ref={main} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-5xl flex-1 p-4 md:p-8">
           <Outlet context={realtime} />
         </main>
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav aria-label="Main navigation" className={`${inConversation ? "!hidden" : ""} fixed inset-x-0 bottom-0 z-30 grid h-[var(--ac-mobile-nav)] grid-cols-5 border-t border-[var(--ac-border)] bg-[var(--ac-surface)] px-2 pb-[env(safe-area-inset-bottom)] md:hidden`}>
+      <nav aria-label="Main navigation" className={`${inConversation ? "!hidden" : ""} ac-primary-nav ac-bottom-nav fixed inset-x-0 bottom-0 z-30 grid h-[var(--ac-mobile-nav)] grid-cols-5 border-t border-[var(--ac-border)] px-2 pb-[env(safe-area-inset-bottom)] lg:hidden`}>
         {navItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}

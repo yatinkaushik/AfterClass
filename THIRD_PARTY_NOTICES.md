@@ -27,7 +27,7 @@ The lockfile identifies exact JavaScript packages and resolved versions. The Pyt
 
 | Component | Upstream license |
 | --- | --- |
-| React, React DOM, Vite, Tailwind CSS, Vitest, TanStack Query, Zustand, Framer Motion, React Router, React Hook Form and Zod | MIT |
+| React, React DOM, Vite, Tailwind CSS, Vitest, TanStack Query, Zustand, React Router, React Hook Form and Zod | MIT |
 | Lucide React | ISC and Feather-derived MIT notices |
 | TypeScript and Playwright | Apache-2.0 |
 | FastAPI, SQLAlchemy, Alembic, Pydantic, Argon2-cffi, PyJWT and Pytest | MIT |

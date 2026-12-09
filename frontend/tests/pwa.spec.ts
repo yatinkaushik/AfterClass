@@ -20,6 +20,8 @@ test("PWA updates legacy cache and keeps private data off disk caches", async ({
   const photo = page.getByRole("img", { name: "Profile photo 1", exact: true });
   await expect.poll(() => photo.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
   const url = (await photo.getAttribute("src"))!;
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#faf6f2");
   const cache = await page.evaluate(async () => {
     const names = await caches.keys();
     const urls = await Promise.all(names.map(async (name) => (await (await caches.open(name)).keys())
@@ -28,9 +30,8 @@ test("PWA updates legacy cache and keeps private data off disk caches", async ({
   });
   expect(cache.names).toEqual(["afterclass-shell-v2"]);
   expect(cache.paths).toEqual(["/icon.svg", "/manifest.webmanifest", "/offline.html"]);
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  expect((await page.request.get(url)).status()).toBe(401);
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await context.setOffline(true);
   await page.goto("/chat");
   await expect(page.getByRole("heading", { name: /offline/i })).toBeVisible();
@@ -39,5 +40,9 @@ test("PWA updates legacy cache and keeps private data off disk caches", async ({
   }, url)).toBe("network unavailable");
   await context.setOffline(false);
   await page.getByRole("link", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  expect((await page.request.get(url)).status()).toBe(401);
 });

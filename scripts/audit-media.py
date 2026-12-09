@@ -9,7 +9,7 @@ import sqlite3
 from urllib.parse import unquote, urlsplit
 
 
-def audit(database: Path, uploads: Path) -> dict:
+def audit(database: Path, uploads: Path, *, include_files: bool = False) -> dict:
     profile_names = set()
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         for (value,) in db.execute("SELECT photos_json FROM profiles"):
@@ -32,6 +32,7 @@ def audit(database: Path, uploads: Path) -> dict:
     active_groups = Counter()
     active_paths = set()
     test_directories = set()
+    files = []
     for path in sorted(uploads.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
@@ -54,10 +55,12 @@ def audit(database: Path, uploads: Path) -> dict:
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         hashes[(digest, size)] += 1
+        if include_files:
+            files.append({"path": relative.as_posix(), "category": group, "bytes": size, "sha256": digest})
         if group in ("profile_photos", "verification_evidence"):
             active_groups[(digest, size)] += 1
             active_paths.add(path.name)
-    return {
+    summary = {
         "files_by_category": dict(groups),
         "bytes_by_category": dict(sizes),
         "files": sum(groups.values()),
@@ -72,13 +75,17 @@ def audit(database: Path, uploads: Path) -> dict:
         "sqlite_voice_recordings": voice_count,
         "sqlite_voice_payload_bytes": voice_bytes,
     }
+    if include_files:
+        summary["inventory"] = files
+    return summary
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=Path("storage/afterclass.db"))
     parser.add_argument("--uploads", type=Path, default=Path("storage/uploads"))
+    parser.add_argument("--inventory", action="store_true", help="Include relative filenames and SHA-256 hashes. Keep this output private.")
     args = parser.parse_args()
     if not args.uploads.is_dir():
         parser.error("The requested uploads directory does not exist.")
-    print(json.dumps(audit(args.database, args.uploads), indent=2))
+    print(json.dumps(audit(args.database, args.uploads, include_files=args.inventory), indent=2))

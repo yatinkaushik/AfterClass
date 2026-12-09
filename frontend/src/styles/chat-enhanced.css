@@ -5,7 +5,7 @@
 .chat-list-extras { margin-top: .5rem; font-size: .83rem; color: var(--ac-muted); }
 .chat-list-extras summary { cursor: pointer; padding: .5rem 0; }
 .chat-list-extras nav { display: grid; gap: .3rem; padding: .5rem; }
-.chat-list-extras a { text-decoration: underline; }
+.chat-list-extras a { display: flex; align-items: center; min-height: 2.75rem; text-decoration: underline; }
 .chat-intro, .chat-anchor {
   background: var(--ac-surface); border: 1px solid var(--ac-border);
   border-radius: .95rem; padding: .65rem; margin: 0 auto .9rem; max-width: 36rem;
@@ -52,7 +52,12 @@
 @media (max-width: 420px) {
   .chat-thread-header { gap: .15rem; }
   .chat-thread-header .chat-avatar { width: 34px; height: 34px; }
-  .chat-thread-header .chat-icon { width: 40px; }
+  .chat-thread-header .chat-icon { width: 44px; }
   .chat-thread-header .chat-person h2 { font-size: .95rem; }
   .chat-message footer .chat-message-action { width: 44px; height: 38px; }
+}
+
+@media (max-width: 340px) {
+  .chat-thread-header .chat-avatar { display: none; }
+  .chat-thread-header .chat-person p { line-height: 1.35; }
 }

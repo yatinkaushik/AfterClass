@@ -10,15 +10,15 @@ import "@/styles/engagement.css";
 import "@/styles/campus-hub.css";
 
 const tabs = [
-  { key: "availability", label: "Free After Class", icon: Coffee },
-  { key: "events", label: "Campus Events", icon: CalendarDays },
-  { key: "study", label: "Study Buddy", icon: BookOpen },
-  { key: "requests", label: "Invitations", icon: Inbox },
+  { key: "availability", label: "Free After Class", icon: Coffee, guidance: "Post a temporary activity listing and choose friendship, dating, or either." },
+  { key: "events", label: "Campus Events", icon: CalendarDays, guidance: "Browse campus events and choose whether to look for someone to attend with." },
+  { key: "study", label: "Study Buddy", icon: BookOpen, guidance: "Find platonic company for studying or working on a project." },
+  { key: "requests", label: "Invitations", icon: Inbox, guidance: "Review the activity and its intention before accepting or declining." },
 ] as const;
 
 export function CampusHubPage() {
   const [params, setParams] = useSearchParams();
-  const view = tabs.find(tab => tab.key === params.get("view"))?.key ?? "availability";
+  const { key: view, guidance } = tabs.find(tab => tab.key === params.get("view")) ?? tabs[0];
   const profile = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>("/api/v1/profile/me") });
   const zone = profile.data?.campus.timezone_name;
   return <div className="campus-hub">
@@ -35,6 +35,7 @@ export function CampusHubPage() {
         <Icon size={17} aria-hidden="true" /> {label}
       </button>)}
     </nav>
+    <p role="status" className="text-sm text-[var(--ac-muted)]">{guidance}</p>
     {profile.data && (profile.data.is_paused || profile.data.is_incognito) && <p role="status" className="campus-hub-card">
       Your profile visibility keeps campus listings and partner discovery private. <Link className="underline" to="/profile?section=privacy">Review visibility</Link>
     </p>}

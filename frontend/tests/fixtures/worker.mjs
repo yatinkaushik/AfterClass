@@ -9,7 +9,7 @@ const python = process.env.AFTERCLASS_TEST_PYTHON ??
   path.join(backend, process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
 const reports = path.join(frontend, "playwright-report", "workers");
 
-export async function startWorker(distribution = path.join(reports, "../browser-build")) {
+export async function startWorker(distribution = process.env.AFTERCLASS_TEST_DISTRIBUTION ?? path.join(reports, "../browser-build")) {
     await mkdir(reports, { recursive: true });
     const storage = await mkdtemp(path.join(reports, "worker-"));
     const child = spawn(python, ["tests/playwright_server.py", storage, distribution], {

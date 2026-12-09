@@ -16,6 +16,7 @@ export default defineConfig({
     port: 5173,
     host: "127.0.0.1",
     fs: { allow: [path.resolve(__dirname)] },
+    watch: { ignored: /(^|[/\\])(playwright-report|test-results)([/\\]|$)/ },
     proxy: {
       "/api": {
         ws: true,

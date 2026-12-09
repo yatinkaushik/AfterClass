@@ -152,8 +152,12 @@ export function DateExperiencesPage() {
         </div>
       </div>
       {library.isPending && <p role="status">Loading date ideas…</p>}
-      {library.isError && <button className="interaction-button" onClick={() => void library.refetch()}>Retry idea library</button>}
-      {library.isSuccess && !visible.length && <p role="status">Try another filter to see more ideas.</p>}
+      {library.isError && <div><p role="alert">Couldn’t load the idea library.</p>
+        <button className="interaction-button" onClick={() => void library.refetch()}>Retry idea library</button></div>}
+      {library.isSuccess && !visible.length && <div><p role="status">No ideas match these filters.</p>
+        <button className="interaction-button" onClick={() => {
+          setActivity(""); setCategory(""); setBudget(""); setOnlySaved(false); setPage(0);
+        }}>Clear idea filters</button></div>}
       {save.error && <p role="alert" className="experience-error">{save.error.message}</p>}
       <div className="experience-grid">{visible.slice(page * 12, (page + 1) * 12).map(idea => <article className="experience-card" key={idea.id}>
         <IdeaDetails idea={idea} />
@@ -173,7 +177,8 @@ export function DateExperiencesPage() {
     {tab !== "library" && !peer && <p className="experience-muted">Choose an eligible match to open your shared plans.</p>}
     {tab !== "library" && peer && <>
       {data.isPending && <p role="status">Loading shared dates…</p>}
-      {data.isError && <button className="interaction-button" onClick={() => void data.refetch()}>Retry shared dates</button>}
+      {data.isError && <div><p role="alert">Couldn’t load shared dates.</p>
+        <button className="interaction-button" onClick={() => void data.refetch()}>Retry shared dates</button></div>}
       {!data.isError && data.data && (tab === "bucket" ? <>
         <div className="experience-actions">
           <button className="interaction-button primary" onClick={() => setEditor(true)}><Plus size={17} /> Suggest an activity</button>

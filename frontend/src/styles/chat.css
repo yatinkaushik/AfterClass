@@ -34,7 +34,7 @@
 }
 .chat-thread-header .chat-avatar { width: 42px; height: 42px; }
 .chat-person { flex: 1; min-width: 0; }
-.chat-person h2 { font-size: 1.05rem; font-weight: 800; overflow-wrap: anywhere; }
+.chat-person h2 { font-size: 1.05rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-person p, .chat-connection { font-size: .75rem; color: var(--ac-muted); }
 .chat-icon, .chat-send { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; }
 .chat-icon:hover { background: var(--ac-surface-2); }

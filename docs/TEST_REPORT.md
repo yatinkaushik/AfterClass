@@ -1,6 +1,10 @@
 # AfterClass Test Report
 
-The latest verification details are in the [Phase 2M.8 verification report](PHASE_2M_PROGRESS.md#2m8-verification). The numbered sections below document earlier checkpoints.
+Release evidence and earlier milestones are listed in the [Phase 2M handover](PHASE_2M_PROGRESS.md).
+
+## Product Polishing and Experience Refinement
+
+Phase 2M.9 adds regressions for signed-in skip navigation, Campus extras, route focus, keyboard access to optional onboarding fields, and account-form loading over a delayed chunk request. The release matrix includes 320×568 and 1024×768 alongside the five original viewport sizes. A signed-in offline test covers the public fallback, absence of cached private photos, online recovery, and media revocation after sign-out. See the [Phase 2M.9 handover](PHASE_2M_PROGRESS.md#2m9-product-polishing-and-experience-refinement) and the [acceptance review](PHASE_2M9_ACCEPTANCE.md).
 
 ## Music and Date Experiences
 
