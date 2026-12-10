@@ -148,16 +148,19 @@ def test_discovery_incognito_and_mutual_match(client: TestClient):
     assert rohan_feed.status_code == 200
     assert "tara.design" not in [c["handle"] for c in rohan_feed.json()]
 
-    # Aarav likes Ananya -> instant match because Ananya liked Aarav!
     ananya_prof = client.get("/api/v1/profile/me", headers=ananya_hdr).json()
-    swipe = client.post(
-        "/api/v1/discovery/swipe",
-        headers=aarav_hdr,
-        json={"target_user_id": ananya_prof["user_id"], "action": "like"},
-    )
-    assert swipe.status_code == 200
-    assert swipe.json()["matched"] is True
-    assert swipe.json()["match_id"] is not None
+
+    def like_ananya(_):
+        return client.post("/api/v1/discovery/swipe", headers=aarav_hdr,
+                           json={"target_user_id": ananya_prof["user_id"], "action": "like"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(like_ananya, range(2)))
+    assert all(reply.status_code == 200 for reply in replies)
+    created = [reply.json() for reply in replies if reply.json()["new_match"]]
+    assert len(created) == 1 and created[0]["matched"]
+    matches = client.get("/api/v1/matches", headers=aarav_hdr).json()
+    assert [row["id"] for row in matches if row["other_user"]["handle"] == "ananya.ece"] == [created[0]["match_id"]]
 
 
 def test_secret_crush_mutual_reveal(client: TestClient):
@@ -333,6 +336,47 @@ def test_password_reset_undo_weekly_pick_and_account_deletion(client: TestClient
     del_res = client.delete("/api/v1/profile/me", headers=rohan_hdr)
     assert del_res.status_code == 204
     assert client.post("/api/v1/auth/login", json={"email": "rohan.ai@demo.afterclass.example", "password": "NewPassword@2026"}).status_code == 401
+
+
+def test_verification_and_recovery_have_independent_lifecycles(client: TestClient):
+    auth = "/api/v1/auth"
+    email = "release.lifecycle@srmist.edu.in"
+    original = "FictionalPassphrase@2026"
+    changed = "FictionalNewPassphrase@2026"
+    registration = client.post(f"{auth}/register", json={
+        "email": email, "password": original, "display_name": "Release Student", "handle": "release.lifecycle",
+        "campus_slug": "srm-ktr", "birth_date": "2002-05-10", "age_confirmed_18_plus": True,
+    })
+    assert registration.status_code == 201
+    verification = client.get(f"{auth}/dev-outbox", params={"email": email}).json()[0]
+    assert client.post(f"{auth}/forgot-password", json={"email": email}).status_code == 200
+    messages = client.get(f"{auth}/dev-outbox", params={"email": email}).json()
+    recovery = next(message for message in messages if "reset_url" in message)
+    verification_token = verification["verify_url"].split("token=", 1)[1]
+    recovery_token = recovery["reset_url"].split("token=", 1)[1]
+    assert verification_token.startswith("verify.") and recovery_token.startswith("reset.")
+
+    verify = {"email": email, "code": verification["code"]}
+    assert client.post(f"{auth}/verify", json=verify).status_code == 200
+    assert client.post(f"{auth}/verify", json=verify).status_code == 400
+    reset = {"email": email, "token": recovery_token, "new_password": changed}
+    assert client.post(f"{auth}/reset-password", json=reset).status_code == 200
+    assert client.post(f"{auth}/reset-password", json=reset).status_code == 400
+    _login(client, email, changed)
+
+
+def test_recovery_response_stays_uniform_during_provider_failure(client: TestClient, monkeypatch):
+    from app.services.email_outbox import EmailDeliveryError, email_service
+
+    def fail_delivery(*args, **kwargs):
+        raise EmailDeliveryError("Fixture delivery failure")
+
+    monkeypatch.setattr(email_service, "send_password_reset_email", fail_delivery)
+    url = "/api/v1/auth/forgot-password"
+    known = client.post(url, json={"email": "aarav.cse@demo.afterclass.example"})
+    absent = client.post(url, json={"email": "missing.person@demo.afterclass.example"})
+    assert known.status_code == absent.status_code == 200
+    assert known.json() == absent.json()
 
 
 def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):

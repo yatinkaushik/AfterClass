@@ -47,6 +47,8 @@ Phase 2L reproduced the Blind Match opt-out dialog race on an isolated database 
 
 ## Release coverage
 
+Phase 2M.10 verified the Linux production containers on Docker Desktop with a local SMTP sink and self-signed TLS. The Playwright installation contained Chromium. Firefox, WebKit, real mobile browsers, assistive technology interoperability and trusted staging TLS still require verification. [Current release candidate](PHASE_2M10_RELEASE_CANDIDATE.md)
+
 The browser checks use installed Chromium with simulated viewport sizes. Real phone keyboards and safe areas, native installation UI, Firefox, WebKit and broader screen reader testing remain release follow-ups. The service worker precaches only the public offline page, manifest and icon. Private routes and their assets require the network. Layout checks and accessibility spot checks are recorded in the [local release candidate handover](LOCAL_RELEASE_CANDIDATE.md).
 
 Database performance checks use local fixtures. Discovery and Weekly Pick still evaluate campus candidates in application code, Likes and Hangouts lists may grow with account activity, and protected photo lookups inspect stored JSON references. Validate real workloads before selecting new indexes, pagination or storage changes.

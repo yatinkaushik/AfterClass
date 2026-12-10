@@ -314,3 +314,9 @@ Run the read-only media audit from the repository root. The optional inventory c
 | Total | 16,526 | 263,443,584 |
 
 The audit found zero missing referenced names, duplicate active files or pending verification evidence. Across the inventory, 15,963 copies beyond the first matching digest consume 131,564,107 bytes. A duplicate match or an unreferenced classification is evidence for manual review before considering cleanup. The scan leaves every file in place.
+
+## 2M.10 Final Verification and Release Candidate
+
+The release verification covered the existing feature journeys, security and moderation boundaries, performance, database integrity, and isolated recovery. The production Compose images ran locally as unprivileged users behind HTTPS with a mocked SMTP sink. Windows and container recovery passed into separate storage. The normal app startup and all 195 database rows and 16,526 upload hashes were verified after the exercise.
+
+The audit scoped email verification and recovery codes by purpose, made code use atomic, removed sensitive URL fields from production access logs, and made Windows backup traversal failures visible. The release report records the test evidence, performance measurements, readiness matrix and remaining gates for an invite-only beta. [Phase 2M.10 release candidate](PHASE_2M10_RELEASE_CANDIDATE.md)

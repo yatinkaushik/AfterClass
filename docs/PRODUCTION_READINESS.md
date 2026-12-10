@@ -1,5 +1,7 @@
 # AfterClass Phase 3 — Production Readiness Assessment
 
+The [Phase 2M.10 release candidate](PHASE_2M10_RELEASE_CANDIDATE.md) supersedes the local measurements and runtime evidence below. The current images passed loopback Docker, local mocked SMTP, HTTPS, restart and isolated restoration. Staging infrastructure, trusted TLS, campus deliverability and institutional sign-off are still beta launch gates.
+
 ## 1. Go / No-Go Recommendation
 
 - **Public Launch:** **NO-GO** (external institutional email SMTP credentials, TLS certificates, hosted PostgreSQL validation, multi-worker WebSocket pub/sub, and legal/operational sign-off are not yet provisioned).

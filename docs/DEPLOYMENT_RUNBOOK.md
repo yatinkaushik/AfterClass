@@ -11,6 +11,7 @@ The app document permits microphone access from its own origin via `Permissions-
 - Linux host with Docker & Docker Compose (or Python 3.12+ and Node 22+ for bare-metal).
 - Persistent storage volume mounted at `/app/storage` (database + uploaded photos).
 - TLS certificate and private key (`fullchain.pem`, `privkey.pem`) placed in `deploy/certs/`.
+- The Nginx process runs as UID and GID 101. Grant it read access to the mounted certificate and key without making the key readable by other host users. On a conventional Linux bind mount, use a protected directory with group traversal and a key readable by the mapped Nginx group. Reapply access on certificate renewal and verify `nginx -t` inside the container.
 - External transactional SMTP credentials (AfterClass does **not** assume SRM provides SMTP; use an authorized transactional SMTP relay).
 
 ## 2. Environment Configuration
@@ -26,17 +27,18 @@ The app document permits microphone access from its own origin via `Permissions-
 ## 3. Startup & Migrations
 
 ```bash
-# 1. Build and start services (single-worker backend + nginx TLS proxy)
-docker compose -f deploy/docker-compose.prod.yml up -d --build
+# 1. Build the single-worker backend and Nginx TLS proxy
+docker compose -f deploy/docker-compose.prod.yml build
 
 # 2. Run Alembic migrations against the persistent database
-docker compose -f deploy/docker-compose.prod.yml exec backend alembic upgrade head
+docker compose -f deploy/docker-compose.prod.yml run --rm --no-deps backend alembic upgrade head
 
 # 3. Initialize clean campus & initial administrator (no demo users)
-docker compose -f deploy/docker-compose.prod.yml exec backend \
+docker compose -f deploy/docker-compose.prod.yml run --rm --no-deps backend \
   python -m app.scripts.init_prod --campus-slug campus-demo --campus-name "Example University" --email-domain campus.example --admin-email operator@campus.example
 
-# 4. Verify health and database readiness
+# 4. Start the services and verify health and database readiness
+docker compose -f deploy/docker-compose.prod.yml up -d
 curl -fsS https://your-domain/health
 curl -fsS https://your-domain/ready
 ```
@@ -46,6 +48,7 @@ Alternatively, use `bash deploy/deploy.sh deploy` on the Linux host.
 ## 4. Backup & Restore (SQLite)
 
 - **Windows Local**: `.\scripts\backup.ps1` and `.\scripts\restore.ps1 -BackupDir <dir> [-TargetStorageDir <dir>] [-Force]`
+- The Windows wrapper also supports calling `python scripts/backup-storage.py --storage storage --destination <private-backup-root>` directly with the backend virtual environment. Run in a context that can read every upload, confirm the complete archive against the read-only inventory, and keep `.incomplete` directories out of recovery selection. Restore into an empty isolated destination first and compare media hashes before starting the restored app.
 - **Linux / Container Host**: `bash deploy/backup.sh /app/storage /var/backups/afterclass`
 - **Backup Frequency & Retention**: Recommended daily automated backups before any migration/deploy, retaining 14 days on encrypted host storage (never committed to Git).
 - **Restore**: Stop `backend`, replace `/app/storage/afterclass.db` (removing stale `-wal`/`-shm` files), restore `/app/storage/uploads/`, verify `PRAGMA integrity_check`, and restart `backend`.

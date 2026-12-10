@@ -1,5 +1,7 @@
 # AfterClass Closed-Beta Launch Checklist
 
+The Phase 2M.10 candidate was tested locally with production images, isolated volumes, mocked SMTP and a self-signed TLS certificate. Confirm physical device workflows, provide assigned campus moderation coverage and exercise recovery on the proposed host before sending invitations. [Release readiness matrix](PHASE_2M10_RELEASE_CANDIDATE.md#readiness-matrix)
+
 - [x] `APP_ENV=production` startup validation blocks unsafe defaults (`SECRET_KEY`, `DEBUG`, `*` CORS/hosts, `outbox` email, `WEB_CONCURRENCY > 1`).
 - [x] API docs (`/docs`, `/redoc`, `/openapi.json`) and dev endpoints (`/dev-outbox`, `/dev-demo/*`, demo seeding) disabled in production.
 - [x] Configurable SMTP email adapter (`SMTPEmailService`) implemented and tested with mocks; production cannot fall back to local outbox.

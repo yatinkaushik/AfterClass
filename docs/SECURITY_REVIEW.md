@@ -1,5 +1,7 @@
 # AfterClass Phase 3 — Security Review
 
+Phase 2M.10 retested the production image boundary with mocked SMTP, HTTPS and authenticated WebSockets. It added purpose checks and atomic code consumption for verification and recovery, confirmed session revocation, and audited staged publication files. The current audit results and remaining verification limits are recorded in the [release candidate report](PHASE_2M10_RELEASE_CANDIDATE.md).
+
 ## 1. Security Controls Verified
 
 - **Authentication & Sessions (`auth.py`, `deps.py`, `jwt.py`)**:

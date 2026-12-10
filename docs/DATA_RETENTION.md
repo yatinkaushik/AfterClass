@@ -2,6 +2,8 @@
 
 ## 1. Data Inventory
 
+SQLite snapshots and upload archives contain private data and need the same access controls as the live store. Keep incomplete backups out of recovery selection. An isolated restore drill should compare row and media fingerprints before app startup. [Backup and recovery verification](PHASE_2M10_RELEASE_CANDIDATE.md#container-runtime-and-data)
+
 | Data Category | Storage Location | Purpose | Access Scope |
 | --- | --- | --- | --- |
 | Account & Auth (`users`) | DB (`users`) | Login, campus & 18+ flag, suspension | Owner & campus moderators (admin fields) |

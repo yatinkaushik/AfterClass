@@ -2,6 +2,10 @@
 
 Release evidence and earlier milestones are listed in the [Phase 2M handover](PHASE_2M_PROGRESS.md).
 
+## Final Verification and Release Candidate
+
+The Phase 2M.10 backend suite passed 125 tests, including independent verification and recovery lifecycles and uniform recovery responses during provider failures. A targeted rerun confirmed that concurrent likes create one match. Both Vitest tests, TypeScript, the production Vite build, and all 77 Chromium cases in each of the serial and parallel runs passed. The release report includes the browser results, container checks, storage fingerprints and isolated recovery evidence. [Phase 2M.10 release candidate](PHASE_2M10_RELEASE_CANDIDATE.md)
+
 ## Product Polishing and Experience Refinement
 
 Phase 2M.9 adds regressions for signed-in skip navigation, Campus extras, route focus, keyboard access to optional onboarding fields, and account-form loading over a delayed chunk request. The release matrix includes 320×568 and 1024×768 alongside the five original viewport sizes. A signed-in offline test covers the public fallback, absence of cached private photos, online recovery, and media revocation after sign-out. See the [Phase 2M.9 handover](PHASE_2M_PROGRESS.md#2m9-product-polishing-and-experience-refinement) and the [acceptance review](PHASE_2M9_ACCEPTANCE.md).

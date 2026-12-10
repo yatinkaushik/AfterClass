@@ -80,6 +80,8 @@ The test script runs Pytest, Vitest, TypeScript checks and the Vite production b
 
 Phase 2M.9 refines mobile Discovery, keyboard navigation, onboarding and shared experience layouts. The release checks cover seven Chromium viewport sizes in both themes. [Acceptance review](docs/PHASE_2M9_ACCEPTANCE.md) · [Phase verification and measurements](docs/PHASE_2M_PROGRESS.md#2m9-verification)
 
+The Phase 2M.10 release candidate passed local production container checks over HTTPS with mocked SMTP. The report records the feature journeys, measured performance, data recovery and remaining beta launch requirements. [Release candidate report](docs/PHASE_2M10_RELEASE_CANDIDATE.md)
+
 ## Security and privacy
 
 - Session restoration and protected media use scoped HttpOnly, SameSite cookies. Cookie endpoints check request origins, and WebSockets authenticate the session cookie and verify the origin.
@@ -92,11 +94,11 @@ Phase 2M.9 refines mobile Discovery, keyboard navigation, onboarding and shared 
 
 ## Status and roadmap
 
-AfterClass is under active development. The application has never been publicly deployed. SRMIST is the initial campus context for the prototype. AfterClass is an independent project with no official university affiliation or endorsement. The project makes no claim of student adoption or production traffic. Physical-device testing and final production verification are outstanding.
+AfterClass is under active development. The application has never been publicly deployed. SRMIST is the initial campus context for the prototype. AfterClass is an independent project with no official university affiliation or endorsement. The project makes no claim of student adoption or production traffic. Physical-device testing and verification on the target staging infrastructure remain outstanding.
 
 | Track | Planned work |
 | --- | --- |
-| Release | Final Production Verification, Cloud Staging, and Invite-only Beta |
+| Release | Cloud Staging and Invite-only Beta |
 
 [Phase 2M handover](docs/PHASE_2M_PROGRESS.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 

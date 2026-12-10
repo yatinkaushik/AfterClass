@@ -119,15 +119,38 @@ def browser_session(request: Request, response: Response, db: Session = Depends(
     return {"access_token": None}
 
 
+VERIFICATION_PREFIX = "verify."
+RECOVERY_PREFIX = "reset."
+
+
+def _pending_codes(db: Session, user_id: int, prefix: str):
+    return db.query(VerificationToken).filter(
+        VerificationToken.user_id == user_id,
+        VerificationToken.token.startswith(prefix, autoescape=True),
+        VerificationToken.used_at.is_(None),
+    )
+
+
+def _consume_code(db: Session, user_id: int, prefix: str, token: str | None, code: str | None) -> bool:
+    now = datetime.now(timezone.utc)
+    query = _pending_codes(db, user_id, prefix).filter(VerificationToken.expires_at >= now)
+    if token:
+        query = query.filter(VerificationToken.token == token.strip())
+    else:
+        query = query.filter(VerificationToken.code == (code or "").strip())
+    latest_id = query.with_entities(VerificationToken.id).order_by(VerificationToken.id.desc()).limit(1).scalar()
+    if latest_id is None:
+        return False
+    count = query.filter(VerificationToken.id == latest_id).update({"used_at": now}, synchronize_session=False)
+    return count == 1
+
+
 def _issue_verification(db: Session, user: User, campus: Campus) -> dict:
     now = datetime.now(timezone.utc)
-    db.query(VerificationToken).filter(
-        VerificationToken.user_id == user.id,
-        VerificationToken.used_at.is_(None),
-    ).update({"used_at": now}, synchronize_session=False)
+    _pending_codes(db, user.id, VERIFICATION_PREFIX).update({"used_at": now}, synchronize_session=False)
 
     code = f"{secrets.randbelow(900000) + 100000}"
-    token = secrets.token_urlsafe(24)
+    token = VERIFICATION_PREFIX + secrets.token_urlsafe(24)
     vt = VerificationToken(
         user_id=user.id,
         code=code,
@@ -302,28 +325,12 @@ def verify_email(payload: VerifyEmailRequest, request: Request, response: Respon
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code or token is required.")
 
     user = db.query(User).filter(User.email == email).first()
-    if not user:
+    if not user or not user.is_active or user.is_verified:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
-    now = datetime.now(timezone.utc)
-    query = db.query(VerificationToken).filter(
-        VerificationToken.user_id == user.id,
-        VerificationToken.used_at.is_(None),
-    )
-    if payload.token:
-        query = query.filter(VerificationToken.token == payload.token.strip())
-    else:
-        query = query.filter(VerificationToken.code == (payload.code or "").strip())
-
-    vt = query.order_by(VerificationToken.id.desc()).first()
-    if not vt:
+    if not _consume_code(db, user.id, VERIFICATION_PREFIX, payload.token, payload.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
-    exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
-    if exp < now:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
-
-    vt.used_at = now
     user.is_verified = True
     db.commit()
 
@@ -341,10 +348,8 @@ def resend_verification(payload: ResendVerificationRequest, request: Request, db
         try:
             _issue_verification(db, user, user.campus)
         except EmailDeliveryError:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Verification email delivery is temporarily unavailable.",
-            )
+            # The SMTP adapter records delivery failures. Keep the public response uniform.
+            pass
 
     return {
         "message": (
@@ -445,12 +450,9 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
     user = db.query(User).filter(User.email == email).first()
     if user and user.is_active:
         now = datetime.now(timezone.utc)
-        db.query(VerificationToken).filter(
-            VerificationToken.user_id == user.id,
-            VerificationToken.used_at.is_(None),
-        ).update({"used_at": now}, synchronize_session=False)
+        _pending_codes(db, user.id, RECOVERY_PREFIX).update({"used_at": now}, synchronize_session=False)
         code = f"{secrets.randbelow(900000) + 100000}"
-        token = secrets.token_urlsafe(24)
+        token = RECOVERY_PREFIX + secrets.token_urlsafe(24)
         vt = VerificationToken(
             user_id=user.id,
             code=code,
@@ -463,10 +465,8 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
         try:
             get_email_service().send_password_reset_email(user.email, code, reset_url)
         except EmailDeliveryError:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Password reset email delivery is temporarily unavailable.",
-            )
+            # The SMTP adapter records delivery failures. Keep the public response uniform.
+            pass
 
     return {
         "message": (
@@ -487,28 +487,12 @@ async def reset_password(payload: ResetPasswordRequest, request: Request, db: Se
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code or token is required.")
 
     user = db.query(User).filter(User.email == email).first()
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
 
-    now = datetime.now(timezone.utc)
-    query = db.query(VerificationToken).filter(
-        VerificationToken.user_id == user.id,
-        VerificationToken.used_at.is_(None),
-    )
-    if payload.token:
-        query = query.filter(VerificationToken.token == payload.token.strip())
-    else:
-        query = query.filter(VerificationToken.code == (payload.code or "").strip())
-
-    vt = query.order_by(VerificationToken.id.desc()).first()
-    if not vt:
+    if not _consume_code(db, user.id, RECOVERY_PREFIX, payload.token, payload.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
 
-    exp = vt.expires_at if vt.expires_at.tzinfo else vt.expires_at.replace(tzinfo=timezone.utc)
-    if exp < now:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset code.")
-
-    vt.used_at = now
     user.password_hash = hash_password(payload.new_password)
     user.session_version += 1
     db.commit()
