@@ -14,9 +14,21 @@ from app.services.experiences import allowed_experience_notices
 from app.services.double_dates import allowed_notices as allowed_double_date_notices
 from app.services.moment_lifecycle import allowed_notices as allowed_moment_notices
 from app.services.moments import read_snapshot
+from app.services.features import CAMPUS_KINDS, availability
 from app.utils.profile_helpers import calculate_age
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+
+def available_category(flags: dict[str, bool], category: str) -> bool:
+    keys = {
+        "activity": ("hangouts", *CAMPUS_KINDS.values()),
+        "game": ("games", "pass_the_aux", "date_planning"),
+        "double_date": ("double_dates",),
+        "moment": ("campus_moments",),
+        "experience": ("playlists", "date_bucket_list", "date_reflections"),
+    }
+    return category not in keys or any(flags[key] for key in keys[category])
 
 
 @router.get("", response_model=list[NotificationOut])
@@ -25,9 +37,11 @@ def list_notifications(
     db: Session = Depends(get_db),
 ) -> list[Notification]:
     read_snapshot(db)
+    flags = availability(db, current_user.campus_id)
+    hidden = [category for category in CATEGORIES if not available_category(flags, category)]
     rows = (
         db.query(Notification)
-        .filter(Notification.user_id == current_user.id)
+        .filter(Notification.user_id == current_user.id, Notification.type.not_in(hidden))
         .order_by(Notification.created_at.desc())
         .limit(40)
         .all()
@@ -62,6 +76,17 @@ def list_notifications(
         db, current_user, [row.id for row in rows if row.type == "experience"], utcnow(),
     )
     for row in rows:
+        link = row.link or ""
+        kind = link.split("&kind=", 1)[-1] if "&kind=" in link else None
+        if ((link.startswith("/activities") and not flags["hangouts"])
+                or (link.startswith("/blind-match") and not flags["blind_match"])
+                or (link.startswith("/weekly-pick") and not flags["weekly_pick"])
+                or (link.startswith("/daily-question") and not flags["daily_question"])
+                or (link.startswith("/campus?view=events") and not flags["campus_events"])
+                or (link.startswith("/campus?view=requests") and not (
+                    flags[CAMPUS_KINDS[kind]] if kind in CAMPUS_KINDS else all(flags[key] for key in CAMPUS_KINDS.values())
+                ))):
+            continue
         if row.type == "game" and row.id not in game_notices:
             continue
         if row.type == "double_date" and row.id not in double_date_notices:
@@ -85,8 +110,10 @@ def list_notifications(
 
 
 @router.get("/preferences")
-def get_preferences(current_user: User = Depends(get_current_verified_user)) -> dict[str, bool]:
-    return preferences(_settings_profile(current_user))
+def get_preferences(current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)) -> dict[str, bool]:
+    flags = availability(db, current_user.campus_id)
+    return {key: value for key, value in preferences(_settings_profile(current_user)).items()
+            if available_category(flags, key)}
 
 
 def _settings_profile(user: User):
@@ -104,6 +131,9 @@ def update_preferences(
 ) -> dict[str, bool]:
     if not changes or set(changes) - set(CATEGORIES):
         raise HTTPException(status_code=422, detail="Choose a supported in-app notification category.")
+    flags = availability(db, current_user.campus_id)
+    if any(not available_category(flags, category) for category in changes):
+        raise HTTPException(404, "This notification category is unavailable.")
     if db.get_bind().dialect.name == "sqlite":
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     profile = _settings_profile(current_user)
@@ -121,7 +151,7 @@ def update_preferences(
     if changes.get("experience") is False:
         db.query(Notification).filter_by(user_id=current_user.id, type="experience").delete()
     db.commit()
-    return updated
+    return {key: value for key, value in updated.items() if available_category(flags, key)}
 
 
 @router.delete("/{notif_id}/reminder", status_code=204)

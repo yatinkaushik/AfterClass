@@ -13,6 +13,7 @@ from app.models.double_dates import (
 )
 from app.security.rate_limit import check_rate_limit
 from app.services.chat import aware, chat_write, utcnow
+from app.services.features import availability, feature_gate, require
 from app.services.double_date_content import PLAN_MENUS, QUESTIONS, STARTERS, date_options
 from app.services.double_dates import (
     OPAQUE, clean_text, conflict, delete_notices, fresh_id, group_view, notice, signals, unavailable,
@@ -85,6 +86,7 @@ def activities(gid: str, user: Verified, db: Db):
     read_scope(db)
     now = utcnow()
     room = group_view(db, gid, user, now)
+    flags = availability(db, user.campus_id)
     vibe = db.scalar(select(GroupVibe).where(GroupVibe.group_id == gid).order_by(GroupVibe.created_at.desc()).limit(1))
     plan = db.scalar(select(DatePlan).where(DatePlan.live_key == gid))
     saved = db.scalars(select(DatePlan).where(DatePlan.group_id == gid, DatePlan.status == "agreed",
@@ -99,12 +101,13 @@ def activities(gid: str, user: Verified, db: Db):
     seed = int(gid[:8], 16) % len(STARTERS)
     return {"starters": personalized + list((STARTERS + STARTERS)[seed:seed + 6]),
             "icebreakers": list(STARTERS),
-            "vibe": vibe_out(db, room, vibe, user.id, now) if vibe else None,
-            "plan": plan_out(db, plan, user.id) if plan else None, "menus": PLAN_MENUS,
-            "saved": [plan_out(db, row, user.id) for row in saved]}
+            "vibe": vibe_out(db, room, vibe, user.id, now) if vibe and flags["games"] else None,
+            "plan": plan_out(db, plan, user.id) if plan and flags["date_planning"] else None,
+            "menus": PLAN_MENUS if flags["date_planning"] else {},
+            "saved": [plan_out(db, row, user.id) for row in saved] if flags["date_planning"] else []}
 
 
-@router.post("/vibes", status_code=201)
+@router.post("/vibes", status_code=201, dependencies=[feature_gate("games")])
 async def start_vibe(gid: str, user: Verified, db: Db):
     chat_write(db)
     now = utcnow()
@@ -132,7 +135,7 @@ async def start_vibe(gid: str, user: Verified, db: Db):
     return result
 
 
-@router.put("/vibes/{vid}")
+@router.put("/vibes/{vid}", dependencies=[feature_gate("games")])
 async def answer_vibe(gid: str, vid: str, payload: VibeChoices, user: Verified, db: Db):
     chat_write(db)
     now = utcnow()
@@ -174,7 +177,7 @@ async def cancel_vibe(gid: str, vid: str, user: Verified, db: Db):
     await signals(room.seats, revoke=True)
 
 
-@router.post("/plans", status_code=201)
+@router.post("/plans", status_code=201, dependencies=[feature_gate("date_planning")])
 async def start_plan(gid: str, user: Verified, db: Db):
     chat_write(db)
     now = utcnow()
@@ -215,7 +218,7 @@ def owned_plan(db: Db, pid: str, gid: str) -> DatePlan:
     return row
 
 
-@router.put("/plans/{pid}/preferences")
+@router.put("/plans/{pid}/preferences", dependencies=[feature_gate("date_planning")])
 async def set_plan_preferences(gid: str, pid: str, payload: PlanPreferences, user: Verified, db: Db):
     chat_write(db)
     room = group_view(db, gid, user, utcnow())
@@ -249,6 +252,9 @@ async def set_plan_preferences(gid: str, pid: str, payload: PlanPreferences, use
 @router.post("/plans/{pid}/actions")
 async def plan_action(gid: str, pid: str, payload: PlanAction, user: Verified, db: Db):
     chat_write(db)
+    flags = availability(db, user.campus_id)
+    if payload.action != "cancel":
+        require(flags, "date_planning", "double_dates")
     now = utcnow()
     room = group_view(db, gid, user, now)
     row = owned_plan(db, pid, gid)

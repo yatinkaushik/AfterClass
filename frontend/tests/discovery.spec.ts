@@ -25,7 +25,7 @@ for (const viewport of viewportSizes) {
     const nav = page.getByRole("navigation", { name: "Main navigation" });
     const discover = nav.getByRole("link", { name: "Discover" });
     await expect(discover).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByRole("link")).toHaveCount(viewport.width < 768 ? 5 : 6);
+    await expect(nav.getByRole("link")).toHaveCount(5);
     const defaultColor = await nav.getByRole("link", { name: "Likes" }).evaluate((node) => getComputedStyle(node).color);
     await expect(discover).not.toHaveCSS("color", defaultColor);
 
@@ -80,7 +80,7 @@ for (const viewport of viewportSizes) {
 
     for (const [label, path] of [
       ["Likes", "/likes"],
-      ["Crush", "/secret-crush"],
+      ["Secret Crush", "/secret-crush"],
       ["Chats", "/chat"],
       ["Profile", "/profile"],
       ["Discover", "/discover"],

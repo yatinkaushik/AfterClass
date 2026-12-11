@@ -1,5 +1,7 @@
 # AfterClass Closed-Beta Launch Checklist
 
+- [ ] Confirm effective Launch V1 features for the invite-only campus and document any explicit campus overrides. Review the [Phase 2N rollout](PHASE_2N_LAUNCH_STRATEGY.md).
+
 The Phase 2M.10 candidate was tested locally with production images, isolated volumes, mocked SMTP and a self-signed TLS certificate. Confirm physical device workflows, provide assigned campus moderation coverage and exercise recovery on the proposed host before sending invitations. [Release readiness matrix](PHASE_2M10_RELEASE_CANDIDATE.md#readiness-matrix)
 
 - [x] `APP_ENV=production` startup validation blocks unsafe defaults (`SECRET_KEY`, `DEBUG`, `*` CORS/hosts, `outbox` email, `WEB_CONCURRENCY > 1`).

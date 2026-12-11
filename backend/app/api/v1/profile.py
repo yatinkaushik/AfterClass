@@ -12,6 +12,7 @@ from app.api.v1.discovery import _available_profile, _to_card
 from app.core.config import settings
 from app.matching.preferences import DiscoveryPreferences
 from app.core.database import get_db
+from app.services.features import availability, require
 from app.models import PhotoVerificationRequest, Profile, Swipe, User
 from app.models.games import Game
 from app.models.models import ProfileVoice
@@ -159,6 +160,8 @@ async def update_my_profile(
 ) -> ProfileOut:
     leave_blind = payload.blind_match_opt_in is False or payload.is_paused is True or payload.is_incognito is True
     _chat_write(db)
+    if payload.blind_match_opt_in:
+        require(availability(db, current_user.campus_id), "blind_match")
     profile = own_profile(db, current_user)
     if payload.onboarding_completed is not None and payload.onboarding_completed != profile.onboarding_completed:
         raise HTTPException(status_code=400, detail="Complete your profile through onboarding.")
@@ -502,7 +505,7 @@ def get_by_handle(
         and not _available_profile(current_user, profile.user, get_blocked_user_ids(db, current_user.id), False)
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student profile not found.")
-    return _to_card(current_user.profile, profile.user, profile)
+    return _to_card(current_user.profile, profile.user, profile, flags=availability(db, current_user.campus_id))
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

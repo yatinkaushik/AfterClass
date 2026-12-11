@@ -4,6 +4,7 @@ import { Bookmark, CalendarHeart, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExperienceFrame, MatchPicker, useExperienceMatches } from "@/components/experiences/ExperienceFrame";
 import { GamesHub } from "@/components/games/GamesHub";
+import { useFeatures } from "@/lib/features";
 import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
 import { apiFetch } from "@/lib/api";
@@ -95,6 +96,7 @@ function BucketCard({ item, match, peer, partner, show }: {
 }
 
 export function DateExperiencesPage() {
+  const flags = useFeatures();
   const [params, setParams] = useSearchParams();
   const match = Number(params.get("match")) || undefined;
   const matches = useExperienceMatches(match);
@@ -102,7 +104,8 @@ export function DateExperiencesPage() {
   const library = useQuery({ queryKey: ["experiences", "library"],
     queryFn: ({ signal }) => apiFetch<Library>(experiences + "/library", { signal }) });
   const save = useExperienceAction();
-  const [tab, setTab] = useState<"library" | "bucket" | "plans">(match ? "bucket" : "library");
+  const [selectedTab, setTab] = useState<"library" | "bucket" | "plans">(match ? "bucket" : "library");
+  const tab = selectedTab === "bucket" && !flags.date_bucket_list ? "plans" : selectedTab;
   const [category, setCategory] = useState("");
   const [activity, setActivity] = useState("");
   const [budget, setBudget] = useState("");
@@ -120,9 +123,9 @@ export function DateExperiencesPage() {
     (!activity || activity === idea.activity) && (!budget || budget === idea.budget));
   return <ExperienceFrame title="Date experiences" intro="Find an idea for two and make a plan when you both want to." icon={<CalendarHeart size={29} />}>
     <div className="experience-actions">
-      <Link to="/date-ideas" className="interaction-button">Campus Date Ideas</Link>
+      {flags.campus_date_ideas && <Link to="/date-ideas" className="interaction-button">Campus Date Ideas</Link>}
       {peer && <>
-        <button className="interaction-button primary" onClick={() => setRoom({ kind: "roulette" })}>Open Date Roulette</button>
+        {flags.date_roulette && <button className="interaction-button primary" onClick={() => setRoom({ kind: "roulette" })}>Open Date Roulette</button>}
         <button className="interaction-button" onClick={() => setRoom({ kind: "date" })}>Open Build a Date</button>
       </>}
     </div>
@@ -132,7 +135,7 @@ export function DateExperiencesPage() {
     }} />
     <nav className="experience-tabs" aria-label="Date experiences">
       <button className="interaction-button" aria-pressed={tab === "library"} onClick={() => setTab("library")}>Idea library</button>
-      <button className="interaction-button" disabled={!peer} aria-pressed={tab === "bucket"} onClick={() => setTab("bucket")}>Bucket list</button>
+      {flags.date_bucket_list && <button className="interaction-button" disabled={!peer} aria-pressed={tab === "bucket"} onClick={() => setTab("bucket")}>Bucket list</button>}
       <button className="interaction-button" disabled={!peer} aria-pressed={tab === "plans"} onClick={() => setTab("plans")}>Date plans</button>
     </nav>
     {tab === "library" && <>
@@ -166,7 +169,7 @@ export function DateExperiencesPage() {
             onClick={() => save.mutate({ path: "/api/v1/discovery/date-ideas/" + idea.id + "/bookmark", method: "PUT", body: { saved: !idea.saved } })}>
             <Bookmark size={16} /> {idea.saved ? "Bookmarked" : "Bookmark"}
           </button>
-          {peer && <button className="interaction-button" onClick={() => setEditor(idea)}>Suggest to my match</button>}
+          {peer && flags.date_bucket_list && <button className="interaction-button" onClick={() => setEditor(idea)}>Suggest to my match</button>}
         </div>
       </article>)}</div>
       <div className="experience-actions">
@@ -202,9 +205,9 @@ export function DateExperiencesPage() {
         {data.data.next_plan && <button className="interaction-button" onClick={() => setOlderPlans(data.data?.next_plan ?? undefined)}>Earlier plans</button>}
       </>)}
     </>}
-    {peer && editor && <BucketForm match={peer.id} saved={typeof editor === "object" ? editor : undefined}
+    {peer && flags.date_bucket_list && editor && <BucketForm match={peer.id} saved={typeof editor === "object" ? editor : undefined}
       close={() => { setEditor(undefined); setTab("bucket"); }} />}
-    {peer && room && <GamesHub scope="match" conversationId={peer.id}
+    {peer && room && (room.kind === "date" || flags.date_roulette) && <GamesHub scope="match" conversationId={peer.id}
       onlyKind={room.kind} initialGame={room.id} partner={peer.other_user.display_name}
       partnerId={peer.other_user.user_id} onClose={() => setRoom(undefined)} />}
   </ExperienceFrame>;

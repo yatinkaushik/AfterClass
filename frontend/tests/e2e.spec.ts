@@ -19,12 +19,13 @@ test("full campus user journey with zero console errors", async ({
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
   await expect(page.getByText(/%\s*$/m).or(page.getByText("Match")).first()).toBeVisible();
 
-  await page.getByRole("link", { name: "Crush", exact: true }).click();
+  await page.getByRole("link", { name: "Secret Crush", exact: true }).click();
   await expect(page).toHaveURL(/\/secret-crush/);
   await expect(page.getByRole("list", { name: "Five crush slots" }).getByRole("listitem")).toHaveCount(5);
 
   // Navigate to Hangouts
-  await page.getByRole("link", { name: "Hangouts" }).click();
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await page.getByRole("link", { name: "Campus Hangouts", exact: true }).click();
   await expect(page).toHaveURL(/\/activities/);
   await expect(page.getByRole("heading", { name: "Campus Hangouts" })).toBeVisible();
 

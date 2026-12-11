@@ -10,7 +10,7 @@ async function demoSignIn(page: Page, name: RegExp) {
 }
 
 async function openCrush(page: Page) {
-  await page.getByRole("link", { name: "Crush", exact: true }).click();
+  await page.getByRole("link", { name: "Secret Crush", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Secret Crush", exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Five crush slots" }).getByRole("listitem")).toHaveCount(5);
 }

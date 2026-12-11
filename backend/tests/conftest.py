@@ -13,9 +13,14 @@ def pytest_configure(config):
         UPLOAD_DIR=str(root / "uploads"),
         EMAIL_OUTBOX_DIR=str(root / "outbox"),
     )
+    # Existing feature suites exercise the full product. Launch tests select Launch V1 explicitly.
+    from app.services import features
+    defaults = features.DEFAULTS
+    features.DEFAULTS = features.PRESETS["Full Experience"]
 
     def cleanup():
         from app.core.database import engine
+        features.DEFAULTS = defaults
         engine.dispose()
         for key, value in previous.items():
             if value is None:

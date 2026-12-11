@@ -20,6 +20,7 @@ import { MatchReveal } from "@/components/MatchReveal";
 import { SafetyModal } from "@/components/SafetyModal";
 import { MomentPreviewStrip } from "@/components/moments/MomentDisplay";
 import { useAuthStore } from "@/stores/authStore";
+import { campusFeatures, useFeatures } from "@/lib/features";
 import type { DiscoveryCard } from "@/types/api";
 import "@/styles/discovery-collections.css";
 
@@ -33,6 +34,10 @@ const collections = [
   ["second-chance", "Second Chance", "Revisit eligible profiles you previously passed."],
 ] as const;
 type Collection = typeof collections[number][0];
+const collectionFlags: Partial<Record<Collection, string>> = {
+  standouts: "standouts", "same-frequency": "same_frequency", "common-ground": "extra_collections",
+  "new-faces": "extra_collections", "second-chance": "extra_collections",
+};
 
 interface DiscoveryPage {
   cards: DiscoveryCard[];
@@ -44,10 +49,22 @@ interface DiscoveryPage {
 
 export function DiscoverPage() {
   const queryClient = useQueryClient();
+  const flags = useFeatures();
+  const visibleCollections = collections.filter(([key]) => !collectionFlags[key] || flags[collectionFlags[key]!]);
+  const shortcuts = [
+    ["weekly_pick", "/weekly-pick", "Weekly Pick"], ["blind_match", "/blind-match", "Blind Match"],
+    ["double_dates", "/double-dates", "Double Dates"], ["hangouts", "/activities", "Campus Hangouts"],
+  ].filter(([feature]) => flags[feature]);
+  const extras = [
+    [campusFeatures.some((feature) => flags[feature]), "/campus", "Campus Hub"],
+    [flags.daily_question, "/daily-question", "Daily Question"], [flags.campus_date_ideas, "/date-ideas", "Campus Date Ideas"],
+    [flags.music_chemistry, "/music", "Music after class"], [flags.date_planning, "/date-experiences", "Date experiences"],
+  ].filter(([enabled]) => enabled);
   const pushToast = useAuthStore((s) => s.pushToast);
 
-  const [collection, setCollection] = useState<Collection>(() =>
+  const [selectedCollection, setCollection] = useState<Collection>(() =>
     new URLSearchParams(window.location.search).get("collection") === "same-frequency" ? "same-frequency" : "for-you");
+  const collection = visibleCollections.some(([key]) => key === selectedCollection) ? selectedCollection : "for-you";
   const [cursor, setCursor] = useState<string | null>(null);
   const recent = useRef<number[]>([]);
   const [deferProfiles, setDeferProfiles] = useState<number[]>([]);
@@ -76,7 +93,7 @@ export function DiscoverPage() {
     queryKey,
     queryFn: () => {
       const params = new URLSearchParams();
-      if (music) params.set("music", music);
+      if (music && flags.music_chemistry) params.set("music", music);
       if (intentFilter) params.set("intent", intentFilter);
       if (deptFilter) params.set("department", deptFilter);
       if (cursor) params.set("cursor", cursor);
@@ -249,12 +266,9 @@ export function DiscoverPage() {
           </button>
         </div>
       </header>
-      <nav className="discovery-shortcuts" aria-label="Campus experiences">
-        <Link to="/weekly-pick">Weekly Pick</Link>
-        <Link to="/blind-match">Blind Match</Link>
-        <Link to="/double-dates">Double Dates</Link>
-        <Link to="/activities">Campus Hangouts</Link>
-        <details onKeyDown={event => {
+      {(shortcuts.length > 0 || extras.length > 0) && <nav className="discovery-shortcuts" aria-label="Campus experiences">
+        {shortcuts.map(([, path, title]) => <Link key={path} to={path}>{title}</Link>)}
+        {extras.length > 0 && <details onKeyDown={event => {
           if (event.key !== "Escape" || !event.currentTarget.open) return;
           event.preventDefault();
           event.currentTarget.open = false;
@@ -264,18 +278,14 @@ export function DiscoverPage() {
         }}>
           <summary>Campus extras <ChevronDown size={14} aria-hidden="true" /></summary>
           <div className="discovery-extras-menu ac-panel">
-            <Link className="interaction-button" to="/campus">Campus Hub</Link>
-            <Link className="interaction-button" to="/daily-question">Daily Question</Link>
-            <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
-            <Link className="interaction-button" to="/music">Music after class</Link>
-            <Link className="interaction-button" to="/date-experiences">Date experiences</Link>
+            {extras.map(([, path, title]) => <Link key={String(path)} className="interaction-button" to={String(path)}>{title}</Link>)}
           </div>
-        </details>
-      </nav>
+        </details>}
+      </nav>}
 
-      <MomentPreviewStrip />
+      {flags.campus_moments && <MomentPreviewStrip />}
       <nav className="discovery-collections" aria-label="Discovery collections">
-        {collections.map(([key, name]) => <button key={key} type="button"
+        {visibleCollections.map(([key, name]) => <button key={key} type="button"
           className="interaction-button" aria-pressed={collection === key} disabled={isPending}
           onClick={() => {
             if (key !== collection) {
@@ -330,11 +340,11 @@ export function DiscoverPage() {
             <span>Department</span>
             <input value={draftDepartment} onChange={(event) => setDraftDepartment(event.target.value)} placeholder="e.g. CSE" className="ac-control block w-full rounded-xl p-3" />
           </label>
-          <label className="block space-y-1 text-sm font-medium">
+          {flags.music_chemistry && <label className="block space-y-1 text-sm font-medium">
             <span>Music</span>
             <input value={draftMusic} maxLength={80} onChange={(event) => setDraftMusic(event.target.value)}
               placeholder="Artist, genre or track" className="ac-control block w-full rounded-xl p-3" />
-          </label>
+          </label>}
           <p className="text-sm text-[var(--ac-muted)]">Filters narrow this view. Your dealbreakers still apply.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="ac-control rounded-xl px-4 py-2 text-sm" onClick={() => {

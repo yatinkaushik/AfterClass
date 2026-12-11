@@ -23,6 +23,7 @@ origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
 os.environ.update(
     APP_ENV="development", DEBUG="false", FRONTEND_URL=origin, CORS_ORIGINS=origin,
     SECRET_KEY=token_hex(32),
+    FEATURE_FLAG_OPERATOR_EMAILS="aarav.cse@demo.afterclass.example",
     DATABASE_URL=f"sqlite:///{(storage / 'worker.db').as_posix()}",
     UPLOAD_DIR=str(storage / "uploads"), EMAIL_OUTBOX_DIR=str(storage / "outbox"),
 )
@@ -31,6 +32,14 @@ from alembic import command
 from alembic.config import Config
 
 command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
+
+from app.core.database import SessionLocal
+from app.models.feature_flags import FeatureOverride
+from app.services.features import PRESETS
+
+with SessionLocal.begin() as db:
+    db.add_all(FeatureOverride(scope_id=0, feature=key, enabled=enabled)
+               for key, enabled in PRESETS["Full Experience"].items())
 
 from app.main import app
 

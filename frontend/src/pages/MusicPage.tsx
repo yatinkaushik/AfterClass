@@ -9,12 +9,14 @@ import { PlaylistDialog, PlaylistForm, PlaylistTile } from "@/components/experie
 import { experiences, useMusicScope, type Library } from "@/components/experiences/data";
 import { useVisibleDeadline } from "@/hooks/useVisibleDeadline";
 import { apiFetch } from "@/lib/api";
+import { useFeatures } from "@/lib/features";
 import type { Profile } from "@/types/api";
 
 const labels: Record<string, string> = { artists: "Artist", genres: "Genre", tracks: "Track", albums: "Album",
   legacy: "Anthem", experiences: "Music interest" };
 
 export function MusicPage() {
+  const flags = useFeatures();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const match = Number(params.get("match")) || undefined;
@@ -35,11 +37,11 @@ export function MusicPage() {
     setParams(match ? { match: String(match), ...changes } : {}, { replace: true });
   }
   return <ExperienceFrame title="Music after class" intro="Swap songs, find a shared favourite, or start a playlist together.">
-    <nav className="experience-actions" aria-label="Music discovery">
-      <Link to="/discover?collection=same-frequency" className="interaction-button">Same Frequency</Link>
-      <Link to="/moments?category=Music" className="interaction-button">Music Moments</Link>
-      <Link to="/daily-question" className="interaction-button">Daily Question</Link>
-    </nav>
+    {(flags.same_frequency || flags.campus_moments || flags.daily_question) && <nav className="experience-actions" aria-label="Music discovery">
+      {flags.same_frequency && <Link to="/discover?collection=same-frequency" className="interaction-button">Same Frequency</Link>}
+      {flags.campus_moments && <Link to="/moments?category=Music" className="interaction-button">Music Moments</Link>}
+      {flags.daily_question && <Link to="/daily-question" className="interaction-button">Daily Question</Link>}
+    </nav>}
     <section className="experience-card">
       <div className="experience-actions justify-between">
         <h2>My music</h2>
@@ -70,13 +72,13 @@ export function MusicPage() {
           <Link className="experience-link" to={"/chat/" + peer.id}
             state={{ engagementDraft: music.data.starter }}>Use a music conversation starter</Link>
         </section>
-        <section className="experience-card">
+        {flags.pass_the_aux && <section className="experience-card">
           <h2>Pass the Aux</h2>
           <p>Pick tracks for the same themes and reveal each round together.</p>
           <button className="interaction-button primary" onClick={() => setStart(true)}><Disc3 size={18} /> Open Pass the Aux</button>
-        </section>
+        </section>}
       </div>}
-      {music.data && !music.isError && <section className="experience-card">
+      {flags.playlists && music.data && !music.isError && <section className="experience-card">
         <div className="experience-actions justify-between"><h2>Shared playlists</h2>
           <button className="interaction-button primary" disabled={lists.filter(row => row.status === "active").length >= music.data.playlist_limit}
             onClick={() => setCreate(true)}><Plus size={17} /> New playlist</button>
@@ -85,10 +87,10 @@ export function MusicPage() {
         {!lists.length && <p>Make a playlist for a walk, a study break, or a theme you pick together.</p>}
         <div className="experience-grid">{lists.map(row => <PlaylistTile key={row.id} row={row} open={() => open({ playlist: row.id })} />)}</div>
       </section>}
-      {playlist && /^[a-f0-9]{32}$/.test(playlist) && <PlaylistDialog key={playlist} id={playlist} match={peer.id}
+      {flags.playlists && playlist && /^[a-f0-9]{32}$/.test(playlist) && <PlaylistDialog key={playlist} id={playlist} match={peer.id}
         partner={peer.other_user.display_name} peer={peer.other_user.user_id} close={() => open()} />}
-      {create && <PlaylistForm match={peer.id} close={() => setCreate(false)} created={id => open({ playlist: id })} />}
-      {(start || aux && /^[a-f0-9]{32}$/.test(aux)) && <GamesHub scope="match" conversationId={peer.id} onlyKind="aux"
+      {flags.playlists && create && <PlaylistForm match={peer.id} close={() => setCreate(false)} created={id => open({ playlist: id })} />}
+      {flags.pass_the_aux && (start || aux && /^[a-f0-9]{32}$/.test(aux)) && <GamesHub scope="match" conversationId={peer.id} onlyKind="aux"
         initialGame={aux ?? undefined} partner={peer.other_user.display_name} partnerId={peer.other_user.user_id}
         onClose={() => { setStart(false); open(); }} />}
     </>}

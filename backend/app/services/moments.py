@@ -12,6 +12,7 @@ from app.matching.discovery import available_profile, mutual_preferences
 from app.matching.preferences import normalize, public_attributes
 from app.models import BlindMatchSession, Block, Match, Profile, Report, User
 from app.models.campus_hub import CampusEvent, CampusRequest
+from app.services.features import CAMPUS_KINDS, availability
 from app.models.moments import (
     Moment, MomentAudience, MomentMedia, MomentMute, MomentOption, MomentPreference, MomentReaction, MomentReply,
     MomentViewerState, MomentVote,
@@ -99,11 +100,14 @@ class Peers:
             pair_ids(Match, owner.id), Match.is_active.is_(True), opposite.in_(ids),
         )).all())
         opposite = case((CampusRequest.sender_id == owner.id, CampusRequest.recipient_id), else_=CampusRequest.sender_id)
+        flags = availability(db, owner.campus_id)
+        campus_kinds = [kind for kind, feature in CAMPUS_KINDS.items() if flags[feature]]
         rows = db.execute(select(opposite, CampusRequest.id, CampusRequest.intention,
                                  CampusRequest.expires_at, CampusEvent.ends_at).outerjoin(
             CampusEvent, CampusRequest.event_id == CampusEvent.id,
         ).where(
             campus_ids(owner.id), opposite.in_(ids), CampusRequest.status == "accepted", CampusRequest.expires_at > now,
+            CampusRequest.kind.in_(campus_kinds),
             or_(CampusRequest.event_id.is_(None), (CampusEvent.status == "published") & (CampusEvent.ends_at > now)),
         ).order_by(CampusRequest.updated_at.desc(), CampusRequest.id))
         for uid, request_id, intent, expires_at, event_end in rows:
@@ -383,6 +387,7 @@ def reply_contexts(db: Session, viewer: User, message_ids: list[int], now: datet
         return {}
     key = MomentReply.campus_message_id if campus else MomentReply.message_id
     rows = db.execute(select(key, MomentReply.moment_id).where(key.in_(message_ids))).all()
-    allowed = context_ids(db, viewer, {moment_id for _, moment_id in rows if moment_id}, now)
+    allowed = (context_ids(db, viewer, {moment_id for _, moment_id in rows if moment_id}, now)
+               if rows and availability(db, viewer.campus_id)["campus_moments"] else {})
     return {message_id: {"id": moment_id if moment_id in allowed else None, "expires_at": allowed.get(moment_id)}
             for message_id, moment_id in rows}

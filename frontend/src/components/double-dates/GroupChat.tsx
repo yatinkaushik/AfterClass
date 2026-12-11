@@ -8,6 +8,7 @@ import { InteractionDialog } from "@/components/InteractionDialog";
 import { SafetyModal } from "@/components/SafetyModal";
 import { VoicePlayback } from "@/components/ProfileVoice";
 import { apiFetch } from "@/lib/api";
+import { useFeatures } from "@/lib/features";
 import { GroupActivities, PlanPreview, type ActivityTab } from "./GroupActivities";
 import { ActionError, Confirm, People } from "./PairProfiles";
 import { groupName, keys, path, useDoubleDateAction, type Activities, type Group, type Message, type Person } from "./data";
@@ -39,6 +40,7 @@ function Bubble({ row, sender, actions, jump }: {
 }
 
 export function GroupChat({ group, me, onBack }: { group: Group; me: number; onBack: () => void }) {
+  const flags = useFeatures();
   const base = `/groups/${group.id}`;
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
@@ -182,7 +184,7 @@ export function GroupChat({ group, me, onBack }: { group: Group; me: number; onB
         <ol className="chat-messages" aria-live="polite">{list.map(row =>
           <Bubble key={row.id} row={row} sender={roster(row.sender)?.name ?? "Group member"}
             actions={() => setMenuId(row.id)} jump={jump} />)}</ol>
-        {activities.isSuccess && activities.data.saved.filter(item => item.shared_at).map(item =>
+        {flags.date_planning && activities.isSuccess && activities.data.saved.filter(item => item.shared_at).map(item =>
           <button className="dd-shared-plan" key={item.id} onClick={() => setShared(item.id)}>
             <CalendarHeart size={20} aria-hidden="true" /><span><strong>Shared group date plan</strong>
               <small>{item.proposal?.categories.activity?.suggestion}</small></span>
@@ -194,8 +196,8 @@ export function GroupChat({ group, me, onBack }: { group: Group; me: number; onB
         <button className="interaction-button" onClick={() => setTools("starters")} disabled={!activities.isSuccess}>
           <Sparkles size={16} aria-hidden="true" /> Icebreakers
         </button>
-        <button className="interaction-button" onClick={() => setTools("vibe")} disabled={!activities.isSuccess}>Vibe Check</button>
-        <button className="interaction-button" onClick={() => setTools("plans")} disabled={!activities.isSuccess}>Date plans</button>
+        {flags.games && <button className="interaction-button" onClick={() => setTools("vibe")} disabled={!activities.isSuccess}>Vibe Check</button>}
+        {flags.date_planning && <button className="interaction-button" onClick={() => setTools("plans")} disabled={!activities.isSuccess}>Date plans</button>}
       </div>
       {activities.isError && <button className="interaction-button" onClick={() => void activities.refetch()}>Retry group activities</button>}
       {(replyId || editId) && <div className="dd-note dd-reply-banner">
@@ -217,7 +219,7 @@ export function GroupChat({ group, me, onBack }: { group: Group; me: number; onB
       onClose={() => setTools(undefined)} useStarter={starter => {
         setText(starter); setEditId(undefined); setTools(undefined); requestAnimationFrame(() => input.current?.focus());
       }} />}
-    {plan && activities.isSuccess && <InteractionDialog title="Shared date plan" onClose={() => setShared(undefined)} className="dd-dialog">
+    {flags.date_planning && plan && activities.isSuccess && <InteractionDialog title="Shared date plan" onClose={() => setShared(undefined)} className="dd-dialog">
       <PlanPreview plan={plan} />
     </InteractionDialog>}
     {search && <InteractionDialog title="Search group messages" onClose={() => setSearch(false)} className="dd-dialog">

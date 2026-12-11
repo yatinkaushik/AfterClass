@@ -56,6 +56,7 @@ export function useRealtimeSocket() {
         if (stopped) return;
         attempt = 0;
         if (connectedBefore) {
+          invalidate("release-features");
           revokeMoments();
           revalidateExperiences();
           for (const key of ["messages", "message-search", "chat-context", "games", "double-dates",
@@ -79,6 +80,14 @@ export function useRealtimeSocket() {
           const event = JSON.parse(data);
           switch (event.type) {
             case "pong": lastPong = Date.now(); break;
+            case "features_changed":
+              // Drop feature-owned responses before refreshing the account's effective release settings.
+              for (const key of ["release-features", "discovery", "notifications", "notification-preferences", "games",
+                "experiences", "campus-hub", "double-dates", "moments", "messages", "match-summary", "matches",
+                "chat-context", "profile-preview", "likes", "blind-match", "weekly-pick"]) {
+                void queryClient.resetQueries({ queryKey: [key] });
+              }
+              break;
             case "conversation_updated":
               invalidate("matches", "match-summary", "message-search", "notifications");
               void queryClient.invalidateQueries({ queryKey: ["messages", event.payload.match_id] });

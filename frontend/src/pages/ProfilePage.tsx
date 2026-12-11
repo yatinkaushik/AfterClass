@@ -10,6 +10,7 @@ import { PhotoStoryEditor, PollEditor, ProfileSuggestions } from "@/components/P
 import { DiscoveryPreferenceEditor } from "@/components/DiscoveryPreferences";
 import { VoiceEditor } from "@/components/ProfileVoice";
 import { ProfileMusic } from "@/components/experiences/MusicPreferences";
+import { useFeatures } from "@/lib/features";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 import type { DiscoveryCard, MatchUserPreview, PhotoVerification, Profile } from "@/types/api";
@@ -47,6 +48,7 @@ function csv(value: FormDataEntryValue | null, limit: number) {
 function EditForm({ profile, onSave, busy }: {
   profile: Profile; onSave: (fields: Partial<Profile>) => void; busy: boolean;
 }) {
+  const flags = useFeatures();
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -60,7 +62,9 @@ function EditForm({ profile, onSave, busy }: {
       degree_level: string("degree"), graduation_year: Number(values.get("year")), bio: string("bio"),
       intent: string("intent") as Profile["intent"], interests: csv(values.get("interests"), 12),
       prompts: readPrompts(values), personality,
-      music_taste: { artists: csv(values.get("artists"), 12), genres: csv(values.get("genres"), 12), anthem: string("anthem") },
+      ...(flags.music_chemistry ? { music_taste: {
+        artists: csv(values.get("artists"), 12), genres: csv(values.get("genres"), 12), anthem: string("anthem"),
+      } } : {}),
     });
   }
   return <form className="profile-form" onSubmit={save}>
@@ -79,11 +83,11 @@ function EditForm({ profile, onSave, busy }: {
     <details><summary>Personality prompts</summary>
       <PromptFields initial={profile.prompts} />
     </details>
-    <details><summary>Music</summary><div className="profile-fields">
+    {flags.music_chemistry && <details><summary>Music</summary><div className="profile-fields">
       <label>Artists (comma separated)<input name="artists" defaultValue={profile.music_taste.artists.join(", ")} /></label>
       <label>Genres (comma separated)<input name="genres" defaultValue={profile.music_taste.genres.join(", ")} /></label>
       <label>Favourite track<input name="anthem" defaultValue={profile.music_taste.anthem} maxLength={120} /></label>
-    </div></details>
+    </div></details>}
     <details><summary>Compatibility traits</summary>
       {Object.entries(traits).map(([key, label]) => <label className="profile-range" key={key}>{label}
         <input type="range" min={1} max={5} name={key} defaultValue={profile.personality[key as keyof Profile["personality"]]} />
@@ -119,6 +123,7 @@ function VerificationPanel({ busy, upload }: { busy: boolean; upload: (event: Ch
 }
 
 export function ProfilePage() {
+  const flags = useFeatures();
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>(root + "/me") });
   const profile = query.data;
@@ -288,8 +293,8 @@ export function ProfilePage() {
           {!!profile.interests.length && <ul className="profile-tags" aria-label="Interests">
             {profile.interests.map((interest, i) => <li key={i}>{interest}</li>)}</ul>}
           {profile.prompts.map(({ question, answer }, i) => <div className="profile-prompt" key={i}><h3>{question}</h3><p>{answer}</p></div>)}
-          <div className="profile-prompt"><h3>Music</h3><ProfileMusic taste={profile.music_taste} />
-            <Link className="interaction-button" to="/music">Music preferences</Link></div>
+          {flags.music_chemistry && <div className="profile-prompt"><h3>Music</h3><ProfileMusic taste={profile.music_taste} />
+            <Link className="interaction-button" to="/music">Music preferences</Link></div>}
         </Section>
         <Section title="Profile poll">
           <PollEditor key={profile.poll?.id ?? "new-poll"} poll={profile.poll} busy={busy}
@@ -306,8 +311,9 @@ export function ProfilePage() {
       </div>
     </> : <div className="profile-grid privacy-grid">
       {privacyGroups.map(({ title, controls }) => <Section key={title} title={title}>
-        {controls.map(([key, label, description]) => <label key={key} className="profile-toggle">
-          <span><strong>{label}</strong><small>{description}</small></span>
+        {controls.filter(([key]) => key !== "blind_match_opt_in" || flags.blind_match).map(([key, label, description]) => <label key={key} className="profile-toggle">
+          <span><strong>{label}</strong><small>{key === "is_incognito" && !flags.blind_match
+            ? "Your profile is visible to eligible students you like." : description}</small></span>
           <input type="checkbox" checked={profile[key]} disabled={busy} onChange={(event) => {
             const value = event.currentTarget.checked;
             void run(async () => { await update("/me", "PUT", { [key]: value }); }, "Privacy preference saved.");

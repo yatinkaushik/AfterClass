@@ -2,6 +2,10 @@
 
 Release evidence and earlier milestones are listed in the [Phase 2M handover](PHASE_2M_PROGRESS.md).
 
+## Launch Simplification and Feature Flags
+
+Phase 2N verifies Launch V1 and the full product using isolated fixtures. The final backend run passed 130 tests, including a regression confirming disabled music preferences do not influence enabled discovery collections. Vitest passed 2 tests, TypeScript and the production build passed, and all 78 Playwright tests passed serially and in parallel. `npm audit` and `pip-audit` reported no known vulnerabilities. The staged Gitleaks scan found no leaks. Isolated production Docker checks covered launch defaults, administrator scope, dependencies, HTTPS, authenticated feature changes, WebSocket invalidation and restart persistence. Fresh and upgrade migrations passed. The normal database retained all 196 pre-migration rows, with 16,526 upload hashes unchanged. [Phase 2N launch strategy](PHASE_2N_LAUNCH_STRATEGY.md)
+
 ## Final Verification and Release Candidate
 
 The Phase 2M.10 backend suite passed 125 tests, including independent verification and recovery lifecycles and uniform recovery responses during provider failures. A targeted rerun confirmed that concurrent likes create one match. Both Vitest tests, TypeScript, the production Vite build, and all 77 Chromium cases in each of the serial and parallel runs passed. The release report includes the browser results, container checks, storage fingerprints and isolated recovery evidence. [Phase 2M.10 release candidate](PHASE_2M10_RELEASE_CANDIDATE.md)

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Check, LockKeyhole, Moon, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { apiFetch } from "@/lib/api";
+import { useFeatures } from "@/lib/features";
 import { useAuthStore } from "@/stores/authStore";
 import type { OnboardingProfile, PhotoItem, Profile } from "@/types/api";
 import "@/styles/onboarding.css";
@@ -206,7 +207,7 @@ function collectFields(step: number, data: FormData, profile: OnboardingProfile,
     fields.bio = value("bio");
     fields.prompts = readPrompts(data);
     fields.interests = list("interests", 12);
-    fields.music_taste = { ...profile.music_taste, artists: list("artists", 12), anthem: value("anthem") };
+    if (data.has("artists")) fields.music_taste = { ...profile.music_taste, artists: list("artists", 12), anthem: value("anthem") };
   }
   if (step === 6) {
     fields.is_incognito = checked("is_incognito");
@@ -219,6 +220,7 @@ function collectFields(step: number, data: FormData, profile: OnboardingProfile,
 }
 
 export function OnboardingPage() {
+  const flags = useFeatures();
   const client = useQueryClient();
   const navigate = useNavigate();
   const theme = useAuthStore((state) => state.theme);
@@ -272,7 +274,8 @@ export function OnboardingPage() {
     if (!profile || busy.current) return;
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
     const advance = action !== "exit";
-    const validation = collectFields(step, new FormData(event.currentTarget), profile, advance);
+    const validation = action === "skip-personality" && step === 5
+      ? { fields: {}, errors: {} } : collectFields(step, new FormData(event.currentTarget), profile, advance);
     setErrors(validation.errors);
     if (Object.keys(validation.errors).length) {
       const fieldName = Object.keys(validation.errors)[0];
@@ -407,12 +410,12 @@ export function OnboardingPage() {
                     <Field label="Short bio"><textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio} placeholder="A little about you" /></Field>
                     <PromptFields initial={profile.prompts} />
                     <Field label="Interests and hobbies"><input name="interests" maxLength={300} defaultValue={profile.interests.join(", ")} placeholder="Badminton, sketching, filter coffee" /></Field>
-                    <p className="onboarding-support">Separate interests and artists with commas. Up to 12 each.</p>
-                    <details className="onboarding-optional" open={Boolean(profile.music_taste.artists.length || profile.music_taste.anthem)}>
+                    <p className="onboarding-support">Separate interests with commas. You can add up to 12.</p>
+                    {flags.music_chemistry && <details className="onboarding-optional" open={Boolean(profile.music_taste.artists.length || profile.music_taste.anthem)}>
                       <summary>Music preferences (optional)</summary>
                       <Field label="Favourite artists"><input name="artists" maxLength={300} defaultValue={profile.music_taste.artists.join(", ")} /></Field>
                       <Field label="Your anthem"><input name="anthem" maxLength={160} defaultValue={profile.music_taste.anthem} /></Field>
-                    </details>
+                    </details>}
                   </>
                 )}
                 {step === 6 && (
@@ -442,6 +445,8 @@ export function OnboardingPage() {
                 <button className="landing-button ac-primary" type="submit" value="continue" disabled={pending}>
                   {step === steps.length ? "Enter Discovery" : "Continue"} {step === steps.length ? <Check aria-hidden="true" size={17} /> : <ArrowRight aria-hidden="true" size={17} />}
                 </button>
+                {step === 5 && <button className="landing-button landing-secondary" type="submit"
+                  value="skip-personality" disabled={pending}>Add these later</button>}
               </div>
               <button className="landing-inline onboarding-exit" type="submit" value="exit" disabled={pending}>Save and sign out</button>
             </form>

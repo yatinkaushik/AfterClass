@@ -11,6 +11,7 @@ from app.models import Report, User
 from app.models.moments import MomentMedia, MomentReport
 from app.security.deps import bearer_scheme
 from app.services.chat import utcnow
+from app.services.features import availability, require
 from app.services.moments import missing, read_snapshot, require_view
 
 media = APIRouter(prefix="/uploads/moments")
@@ -28,6 +29,7 @@ def content(moment_id: str, asset: Literal["photo", "avatar"], request: Request,
     try:
         read_snapshot(db)
         viewer = _media_viewer(request, credentials, db)
+        require(availability(db, viewer.campus_id), "campus_moments")
         now = utcnow()
         moment, peers, _ = require_view(db, moment_id, viewer, now)
         if asset == "avatar":

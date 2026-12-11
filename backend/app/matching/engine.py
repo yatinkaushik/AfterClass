@@ -64,7 +64,7 @@ class RecommendationSignals:
     score: float
 
 
-def recommendation_signals(me: Profile, other: Profile) -> RecommendationSignals:
+def recommendation_signals(me: Profile, other: Profile, *, include_music: bool = True) -> RecommendationSignals:
     mine, theirs = public_attributes(me), public_attributes(other)
 
     def overlap(key: str) -> list[str]:
@@ -72,7 +72,7 @@ def recommendation_signals(me: Profile, other: Profile) -> RecommendationSignals
         return sorted({value for value in theirs.get(key, []) if value.strip().casefold() in chosen}, key=str.casefold)
 
     interests = overlap("hobbies")
-    music = shared_music_taste(me, other)
+    music = shared_music_taste(me, other) if include_music else []
     ambitions = overlap("ambitions")
     shared_intent = overlap("intent")
     intents = {

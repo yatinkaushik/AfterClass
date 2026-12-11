@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import settings
 from app.core.database import get_db
 from app.matching.engine import shared_music_taste
+from app.services.features import availability, require
 from app.matching.preferences import normalize, public_attributes
 from app.models import Match, Message, Notification, Report, Swipe, User
 from app.models.chat import ChatPreferences, ChatReportEvidence, ChatVoice, ConversationSettings, HiddenMessage, MessageReaction
@@ -58,6 +59,7 @@ def _safe_text(content: str, *, minimum: int = 1) -> str:
 
 
 def _summary_rows(db: Session, viewer: User, matches: list[Match]) -> list[MatchOut]:
+    flags = availability(db, viewer.campus_id)
     if not matches:
         return []
     partner_ids = [_partner(match, viewer.id) for match in matches]
@@ -94,7 +96,8 @@ def _summary_rows(db: Session, viewer: User, matches: list[Match]) -> list[Match
         )
         shared = [value for value in public_attributes(other).get("hobbies", [])
                   if visible and value.strip().casefold() in mine]
-        music = list(dict.fromkeys(item for _, item in shared_music_taste(viewer.profile, other))) if visible else []
+        music = (list(dict.fromkeys(item for _, item in shared_music_taste(viewer.profile, other)))
+                 if visible and flags["music_chemistry"] else [])
         result.append(MatchOut(
             id=match.id, origin=match.origin, compatibility_score=match.compatibility_score,
             created_at=match.created_at, other_user=serialize_preview(other),
@@ -396,6 +399,15 @@ async def _commit_send(db: Session, match: Match, message: Message, viewer: User
 async def send_message(match_id: int, payload: MessageCreate, current_user: User = Depends(get_current_verified_user),
                        db: Session = Depends(get_db)):
     _chat_write(db)
+    if payload.moment_id:
+        require(availability(db, current_user.campus_id), "campus_moments")
+    if payload.music:
+        flags = availability(db, current_user.campus_id)
+        require(flags, "music_chemistry")
+        if payload.music.playlist_id:
+            require(flags, "playlists")
+        if payload.music.aux_id:
+            require(flags, "pass_the_aux")
     match = _get_user_match(db, match_id, current_user.id)
     content = payload.content.strip()
     client_id = str(payload.client_id) if payload.client_id else None

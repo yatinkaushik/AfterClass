@@ -1,5 +1,6 @@
 import { VoicePlayback } from "@/components/ProfileVoice";
 import { useState } from "react";
+import { FeatureManagement } from "@/components/FeatureManagement";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -155,6 +156,11 @@ export function AdminPage() {
           </p>
         </div>
       </div>
+
+      <details>
+        <summary className="interaction-button cursor-pointer">Manage release features</summary>
+        <FeatureManagement />
+      </details>
 
       <VerificationQueue />
 

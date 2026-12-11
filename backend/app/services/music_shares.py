@@ -5,6 +5,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.models import User
+from app.services.features import availability, require
 from app.models.experiences import MusicShare, SharedPlaylist
 from app.models.games import Game
 from app.schemas.music import MusicShareDraft
@@ -27,6 +29,7 @@ def exchange_deadline(game):
 
 
 def aux_track(db, context, viewer, game_id, number, side, now) -> dict:
+    require(availability(db, db.get(User, viewer).campus_id), "pass_the_aux")
     game = get_game(db, context, game_id, viewer)
     if exchange_deadline(game) <= now or not aux_revealed(game, number):
         raise unavailable()
@@ -49,6 +52,12 @@ def chat_track(db, context, viewer, message_id, now) -> dict:
 
 
 def share_record(db, draft, viewer, now, *, context=None) -> MusicShare:
+    flags = availability(db, db.get(User, viewer).campus_id)
+    require(flags, "music_chemistry")
+    if draft.playlist_id:
+        require(flags, "playlists")
+    if draft.aux_id:
+        require(flags, "pass_the_aux")
     if sum(item is not None for item in (draft.track, draft.playlist_id, draft.aux_id)) != 1:
         raise HTTPException(422, "Choose exactly one track, playlist or music exchange to share.")
     row = MusicShare(digest=share_signature(draft), expires_at=now + timedelta(days=settings.EXPERIENCE_RETENTION_DAYS))
@@ -74,6 +83,7 @@ def share_outputs(db, message_ids, viewer, now, *, match_id=None, campus=False) 
     rows = db.scalars(select(MusicShare).where(key.in_(message_ids))).all()
     if not rows:
         return {}
+    flags = availability(db, db.get(User, viewer).campus_id)
     playlists = {}
     games = {}
     if match_id and not campus:
@@ -89,14 +99,14 @@ def share_outputs(db, message_ids, viewer, now, *, match_id=None, campus=False) 
     for row in rows:
         item = {"kind": "unavailable"}
         expiry = aware(row.expires_at)
-        if aware(row.expires_at) > now:
+        if flags["music_chemistry"] and expiry > now:
             if row.kind == "track" and row.content:
                 item = {"kind": "track", "track": row.content}
-            elif row.playlist_id in playlists:
+            elif flags["playlists"] and row.playlist_id in playlists:
                 playlist = playlists[row.playlist_id]
                 item = {"kind": "playlist", "id": playlist.id, "title": playlist.title}
                 expiry = min(expiry, aware(playlist.updated_at) + timedelta(days=settings.EXPERIENCE_RETENTION_DAYS))
-            elif row.game_seq in games:
+            elif flags["pass_the_aux"] and row.game_seq in games:
                 game = games[row.game_seq]
                 item = {"kind": "aux", "id": game.id}
                 expiry = min(expiry, exchange_deadline(game))

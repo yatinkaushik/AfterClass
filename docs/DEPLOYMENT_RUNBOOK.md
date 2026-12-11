@@ -26,6 +26,8 @@ The app document permits microphone access from its own origin via `Permissions-
 
 ## 3. Startup & Migrations
 
+Phase 2N requires Alembic revision `a3e61d24b710` before the updated API starts. With no override rows, the instance uses Launch V1. Set `FEATURE_FLAG_OPERATOR_EMAILS` to the intended administrator addresses only if global release management is needed. Confirm the effective campus features from **Admin → Manage release features** after deployment. [Launch strategy](PHASE_2N_LAUNCH_STRATEGY.md)
+
 ```bash
 # 1. Build the single-worker backend and Nginx TLS proxy
 docker compose -f deploy/docker-compose.prod.yml build

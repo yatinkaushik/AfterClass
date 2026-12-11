@@ -32,7 +32,8 @@ from app.security.passwords import hash_password, verify_password
 from app.security.rate_limit import check_rate_limit
 from app.services.email_outbox import EmailDeliveryError, email_service, get_email_service
 from app.utils.profile_helpers import calculate_age
-from app.websocket.manager import ws_manager
+from app.services.features import availability
+from app.websocket.manager import Connection, ws_manager
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -531,7 +532,16 @@ async def session_socket(socket: WebSocket, db: Session = Depends(get_db)) -> No
         await socket.close(code=4401)
         return
     digest = session_digest(token, decode_token(token) or {})
-    await ws_manager.connect(user_id, socket, digest, lambda: verified_id() == user_id)
+    campus_id = db.get(User, user_id).campus_id
+    db.rollback()
+
+    def socket_features():
+        try:
+            return availability(db, campus_id)
+        finally:
+            db.rollback()
+
+    await ws_manager.connect(user_id, socket, Connection(digest, lambda: verified_id() == user_id, campus_id, socket_features))
     last_typing = -float("inf")
     try:
         while True:

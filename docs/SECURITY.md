@@ -22,6 +22,8 @@ Game writes use the existing local rate limiter and text safety checks. They val
 
 ## Production and test boundaries
 
+Campus administrators manage releases only for their own campus. Global and cross-campus release writes require a verified administrator explicitly named in `FEATURE_FLAG_OPERATOR_EMAILS`. The API checks effective flags on protected product routes and media. Change history is scoped, and export, deletion, core reporting and moderation evidence retain their existing authorization. [Release controls and transitions](PHASE_2N_LAUNCH_STRATEGY.md#administration)
+
 Email verification and password recovery check separate token purposes and consume codes with an atomic update. After updating from Phase 2M.9, request new verification or recovery links for any pending instructions. Provider failures on recovery and resend preserve the public response. The SMTP adapter records delivery failures without recording messages or codes.
 
 The production reverse proxy runs as an unprivileged user and logs request paths without queries or referrers. The backend image keeps structured application logs and disables raw access logs. The loopback release exercise checked these controls with fictional verification and recovery messages. [Release candidate security evidence](PHASE_2M10_RELEASE_CANDIDATE.md#changes-from-the-release-audit)

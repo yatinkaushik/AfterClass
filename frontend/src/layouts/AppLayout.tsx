@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
-  CalendarHeart,
   EyeOff,
   Flame,
   Heart,
@@ -88,7 +87,7 @@ export function AppLayout() {
   const navItems = [
     { to: "/discover", label: "Discover", icon: Flame },
     { to: "/likes", label: "Likes", icon: Heart },
-    { to: "/secret-crush", label: "Crush", icon: Sparkles },
+    { to: "/secret-crush", label: "Secret Crush", icon: Sparkles },
     { to: "/chat", label: "Chats", icon: MessageCircle },
     { to: "/profile", label: "Profile", icon: UserIcon },
   ];
@@ -123,7 +122,7 @@ export function AppLayout() {
         </div>
 
         <nav aria-label="Main navigation" className="ac-primary-nav mt-7 flex-1 space-y-1">
-          {[...navItems, { to: "/activities", label: "Hangouts", icon: CalendarHeart }].map(({ to, label, icon: Icon }) => (
+          {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

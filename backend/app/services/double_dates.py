@@ -375,6 +375,7 @@ async def signals(users, *, revoke: bool = False) -> None:
 
 
 def allowed_notices(db: Session, user: User, ids: list[int], now: datetime) -> set[int]:
+    from app.services.features import availability
     if not eligible(user) or not ids or not preferences(user.profile)["double_date"]:
         return set()
     rows = list(db.scalars(select(DoubleDateNotice).where(
@@ -384,7 +385,11 @@ def allowed_notices(db: Session, user: User, ids: list[int], now: datetime) -> s
     pairs = {}
     interests = {}
     allowed = set()
+    flags = availability(db, user.campus_id)
     for row in rows:
+        if (row.dedupe.startswith("vibe:") and not flags["games"]
+                or row.dedupe.startswith("plan:") and not flags["date_planning"]):
+            continue
         if row.message_id and db.get(GroupHide, (row.message_id, user.id)):
             continue
         if row.group_id:

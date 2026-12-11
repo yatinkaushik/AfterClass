@@ -175,17 +175,22 @@ function PlanActions({ plan, base, menus, current, onPlanChange }: {
   </div>;
 }
 
+import { useFeatures } from "@/lib/features";
+
 export type ActivityTab = "starters" | "vibe" | "plans";
 
 export function GroupActivities({ group, data, base, initial, onClose, useStarter }: {
   group: Group; data: Activities; base: string; initial: ActivityTab; onClose: () => void;
   useStarter: (starter: string) => void;
 }) {
-  const [tab, setTab] = useState(initial);
+  const flags = useFeatures();
+  const [selected, setTab] = useState(initial);
+  const tab = selected === "vibe" && !flags.games || selected === "plans" && !flags.date_planning ? "starters" : selected;
   const action = useDoubleDateAction();
   return <InteractionDialog title="In this group" onClose={onClose} className="dd-dialog">
     <nav className="dd-tabs" aria-label="Group activities">
       {([["starters", "Icebreakers"], ["vibe", "Vibe Check"], ["plans", "Date plans"]] as const)
+        .filter(([key]) => key === "starters" || (key === "vibe" ? flags.games : flags.date_planning))
         .map(([key, title]) => <button className="interaction-button" key={key} aria-pressed={tab === key}
           onClick={() => setTab(key)}>{title}</button>)}
     </nav>

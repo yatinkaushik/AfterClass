@@ -196,10 +196,12 @@ def chat_profile_visible(db: Session, viewer: User, other: Profile) -> bool:
 
 
 def chat_starters(db: Session, viewer: User, other: Profile) -> list[str]:
+    from app.services.features import availability
     mine = viewer.profile
     suggestions = []
     if chat_profile_visible(db, viewer, other):
-        music = list(dict.fromkeys(item for _, item in shared_music_taste(mine, other)))
+        music = (list(dict.fromkeys(item for _, item in shared_music_taste(mine, other)))
+                 if availability(db, viewer.campus_id)["music_chemistry"] else [])
         if music:
             suggestions.append(f"What would you recommend to someone who also likes {music[0]}?")
         hobbies = normalize(public_attributes(mine).get("hobbies", []))

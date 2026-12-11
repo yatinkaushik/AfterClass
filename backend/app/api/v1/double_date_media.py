@@ -12,6 +12,7 @@ from app.models import Report, User
 from app.models.chat import ChatReportEvidence
 from app.models.double_dates import DoubleDateMediaReport, Group, GroupVoice, PairPhoto, PairRevision
 from app.security.deps import bearer_scheme
+from app.services.features import availability, require
 from app.security.rate_limit import check_rate_limit
 from app.services.chat import aware, chat_write, utcnow
 from app.services.double_date_chat import message
@@ -93,6 +94,7 @@ def pair_photo(pair_id: str, photo_id: str, request: Request, db: Db, credential
     try:
         read_scope(db)
         viewer = _media_viewer(request, credentials, db)
+        require(availability(db, viewer.campus_id), "double_dates")
         pair, _, is_own = photo_scope(db, viewer, pair_id, group)
         row = db.get(PairPhoto, photo_id) if OPAQUE.fullmatch(photo_id) else None
         if not row or row.pair_id != pair_id:
@@ -115,6 +117,7 @@ def avatar(pair_id: str, uid: int, request: Request, db: Db, credentials=Depends
     try:
         read_scope(db)
         viewer = _media_viewer(request, credentials, db)
+        require(availability(db, viewer.campus_id), "double_dates")
         pair, people, _ = photo_scope(db, viewer, pair_id, group)
         if uid not in members(pair):
             raise unavailable()
@@ -132,6 +135,7 @@ def voice(gid: str, mid: int, request: Request, db: Db, credentials=Depends(bear
     try:
         read_scope(db)
         viewer = _media_viewer(request, credentials, db)
+        require(availability(db, viewer.campus_id), "double_dates")
         now = utcnow()
         group_view(db, gid, viewer, now)
         item = message(db, gid, mid, viewer.id)

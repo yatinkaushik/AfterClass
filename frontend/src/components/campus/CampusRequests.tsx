@@ -21,7 +21,10 @@ type Message = { id: number; mine: boolean; content: string; created_at: string;
 type MessagePage = { items: Message[]; next_before: number | null };
 const conversationTypes = { availability: "Free After Class", study: "Study Buddy", event: "Campus event connection" };
 
+import { useFeatures } from "@/lib/features";
+
 function Conversation({ invitation, zone, onClose }: { invitation: Invitation; zone?: string; onClose: () => void }) {
+  const flags = useFeatures();
   const [draft, setDraft] = useState("");
   const [games, setGames] = useState<string | true>();
   const [shareMusic, setShareMusic] = useState(false);
@@ -53,11 +56,11 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
           <small>{timeLabel(message.created_at, zone)}</small>
         </li>)}
       </ol> : <p>Say hello or suggest a public campus meeting spot.</p>}
-      <GameShelf scope="campus" conversationId={invitation.id} onSelect={setGames} />
-      <button className="interaction-button game-campus-entry" onClick={() => setGames(true)}>
+      {flags.games && <GameShelf scope="campus" conversationId={invitation.id} onSelect={setGames} />}
+      {flags.games && <button className="interaction-button game-campus-entry" onClick={() => setGames(true)}>
         <Gamepad2 size={18} aria-hidden="true" /> Conversation games
-      </button>
-      <button className="interaction-button" onClick={() => setShareMusic(true)}>Share a track</button>
+      </button>}
+      {flags.music_chemistry && <button className="interaction-button" onClick={() => setShareMusic(true)}>Share a track</button>}
       <details>
         <summary>Conversation starters</summary>
         <div className="campus-hub-actions">{suggestions.map(suggestion =>
@@ -79,11 +82,11 @@ function Conversation({ invitation, zone, onClose }: { invitation: Invitation; z
         <button className="interaction-button primary" disabled={!draft.trim() || sending.isPending}>Send message</button>
       </form>
     </>}
-    {games && !messages.isError && <GamesHub scope="campus" conversationId={invitation.id} partner={invitation.peer_name}
+    {flags.games && games && !messages.isError && <GamesHub scope="campus" conversationId={invitation.id} partner={invitation.peer_name}
       partnerId={invitation.peer_id} initialGame={typeof games === "string" ? games : undefined}
       onClose={() => setGames(undefined)}
       onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
-    {shareMusic && !messages.isError && <ShareMusicDialog campus={invitation.id} onClose={() => setShareMusic(false)} />}
+    {flags.music_chemistry && shareMusic && !messages.isError && <ShareMusicDialog campus={invitation.id} onClose={() => setShareMusic(false)} />}
   </InteractionDialog>;
 }
 

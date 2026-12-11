@@ -31,7 +31,11 @@ const quickStarters = [
 
 type Outgoing = { id: string; content: string; type: "text" | "icebreaker"; error?: string; replyId?: number; openingId?: string };
 
+import { conversationFeatures, useFeatures } from "@/lib/features";
+
 export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match: MatchItem; myId: number; realtime: RealtimeChat; initialDraft?: string }) {
+  const flags = useFeatures();
+  const gamesAvailable = conversationFeatures.some((feature) => flags[feature]);
   const client = useQueryClient();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -286,15 +290,15 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const suggestions = context.data?.starters ?? interests;
   const unavailable = history.error && "status" in history.error && history.error.status === 404;
   const origin = match.origin === "secret_crush" ? "Secret Crush match"
-    : match.origin === "blind_match" ? "Blind Match reveal"
-    : match.origin === "weekly_pick" ? "Weekly Pick match" : "Romantic match";
+    : match.origin === "blind_match" && flags.blind_match ? "Blind Match reveal"
+    : match.origin === "weekly_pick" && flags.weekly_pick ? "Weekly Pick match" : "Romantic match";
 
   return <section className="chat-thread" aria-label={`Conversation with ${name}`}>
     <header className="chat-thread-header">
       <Link className="chat-icon" aria-label="Back to conversations" to="/chat"><ChevronLeft aria-hidden="true" size={20} /></Link>
       <ChatAvatar name={name} photo={match.other_user.photos[0]?.thumb_url} />
       <div className="chat-person"><h2 ref={heading} tabIndex={-1}>{name}</h2><p>{origin}</p></div>
-      {!unavailable && <button className="chat-icon chat-games-button" aria-label="Open conversation games"
+      {gamesAvailable && !unavailable && <button className="chat-icon chat-games-button" aria-label="Open conversation games"
         title="Conversation games" onClick={() => setGames(true)}><Gamepad2 size={21} aria-hidden="true" /></button>}
       <button className="chat-icon" aria-label="Conversation options" onClick={() => { setActionError(""); setDialog("settings"); }}>
         <Ellipsis size={20} aria-hidden="true" />
@@ -360,7 +364,7 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
             })}
             {pendingItems.map((entry) => <MessageBubble key={entry.id} content={entry.content} mine
               status={entry.error ? `Failed: ${entry.error}` : "Sending…"} retry={entry.error && !pending ? () => void send(entry) : undefined} />)}
-            <li className="game-thread-slot"><GameShelf scope="match" conversationId={match.id} onSelect={setGames} /></li>
+            {gamesAvailable && <li className="game-thread-slot"><GameShelf scope="match" conversationId={match.id} onSelect={setGames} /></li>}
           </ol>
         </>}
     </div>
@@ -368,17 +372,17 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
     {!unavailable && <div className="chat-bottom">
       {realtime.typing === match.id && <p className="chat-typing" role="status">{name.split(" ")[0]} is typing…</p>}
       <details className="chat-starters">
-        <summary><Sparkles size={15} aria-hidden="true" /> Conversation starters and games</summary>
+        <summary><Sparkles size={15} aria-hidden="true" /> {gamesAvailable ? "Conversation starters and games" : "Conversation starters"}</summary>
         <div>
           {suggestions.map((value) => <button key={value} type="button" disabled={!!draft.trim()}
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{value}</button>)}
           {quickStarters.map(([label, value]) => <button key={label} type="button" disabled={!!draft.trim()}
             onClick={(event) => useSuggestion(value, event.currentTarget)}>{label}</button>)}
         </div>
-        <div className="experience-actions">
-          <Link className="interaction-button" to={"/music?match=" + match.id}>Music after class</Link>
-          <Link className="interaction-button" to={"/date-experiences?match=" + match.id}>Date experiences</Link>
-        </div>
+        {(flags.music_chemistry || flags.date_planning) && <div className="experience-actions">
+          {flags.music_chemistry && <Link className="interaction-button" to={"/music?match=" + match.id}>Music after class</Link>}
+          {flags.date_planning && <Link className="interaction-button" to={"/date-experiences?match=" + match.id}>Date experiences</Link>}
+        </div>}
       </details>
       {(opening || replyMessage || editing) && <div className="chat-draft-context">
         <span>{editing ? "Editing your message" : opening ? "Opening Move · " + opening.question
@@ -392,17 +396,17 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
       {recording && <ChatVoiceRecorder thread={thread} replyId={replyMessage && !replyMessage.withdrawn ? replyMessage.id : undefined}
         onSent={() => { setRecording(false); setReplyId(undefined); toLatest(); void refresh(); }} />}
       <div className="chat-compose-row">
-        {!editing && !opening && <button ref={musicTrigger} type="button" className="chat-icon"
+        {flags.music_chemistry && !editing && !opening && <button ref={musicTrigger} type="button" className="chat-icon"
           aria-label="Share music" onClick={() => setShareMusic(true)}><Music2 size={18} aria-hidden="true" /></button>}
         {!editing && !opening && <button type="button" className="chat-icon" aria-label={recording ? "Close voice recorder" : "Record voice message"}
           aria-expanded={recording} onClick={() => setRecording(!recording)}><Mic size={18} aria-hidden="true" /></button>}
         <ChatComposer draft={draft} onChange={updateDraft} pending={pending || actionBusy || recording} input={input} onSend={submit} />
       </div>
     </div>}
-    {games && !unavailable && <GamesHub scope="match" conversationId={match.id} partner={name} partnerId={match.other_user.user_id}
+    {gamesAvailable && games && !unavailable && <GamesHub scope="match" conversationId={match.id} partner={name} partnerId={match.other_user.user_id}
       initialGame={typeof games === "string" ? games : undefined} onClose={() => setGames(undefined)}
       onChat={() => { setGames(undefined); window.requestAnimationFrame(() => input.current?.focus()); }} />}
-    {shareMusic && !unavailable && <ShareMusicDialog match={match.id} onClose={() => {
+    {flags.music_chemistry && shareMusic && !unavailable && <ShareMusicDialog match={match.id} onClose={() => {
       setShareMusic(false); window.requestAnimationFrame(() => musicTrigger.current?.focus());
     }} />}
     {dialog === "safety" && <SafetyModal targetUserId={match.other_user.user_id} targetName={name}

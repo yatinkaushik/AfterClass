@@ -31,6 +31,7 @@ from app.services.notifications import add_notification, push_notification
 from app.services.date_ideas import IDEAS
 from app.services.moment_lifecycle import moment_notice, signals as moment_signals
 from app.services.moments import missing as moment_missing, require_view
+from app.services.features import COLLECTIONS, availability, feature_gate, require
 from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, campus_timezone, daily_window, shared_answer
 from app.security.rate_limit import check_rate_limit
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids, voice_prompt
@@ -47,8 +48,15 @@ def _to_card(
     liked_item_ref: str | None = None,
     poll_context: dict[str, str] | None = None,
     candidate: Candidate | None = None,
+    *,
+    flags: dict[str, bool],
 ) -> DiscoveryCardOut:
-    signals = candidate.signals if candidate else recommendation_signals(me, target_profile)
+    signals = candidate.signals if candidate and flags["music_chemistry"] else recommendation_signals(
+        me, target_profile, include_music=flags["music_chemistry"],
+    )
+    if (liked_item_type == "moment" and not flags["campus_moments"]
+            or liked_item_type == "daily_answer" and not flags["daily_question"]):
+        liked_item_type, liked_item_ref = None, None
     public = public_attributes(target_profile)
     voice = voice_prompt(target_user) if candidate is None else (
         VoicePrompt(id=candidate.voice_id, url=f"/uploads/voice/{candidate.voice_id}",
@@ -72,8 +80,9 @@ def _to_card(
         intent=next(iter(public.get("intent", [])), ""),
         prompts=[PromptItem(**p) for p in (target_profile.prompts_json or [])],
         interests=public.get("hobbies", []),
-        music_taste=public_music(target_profile.music_taste_json),
-        daily_answer=shared_answer(target_profile),
+        music_taste=(public_music(target_profile.music_taste_json) if flags["music_chemistry"]
+                     else public_music(None).model_copy(update={"visible": False})),
+        daily_answer=shared_answer(target_profile) if flags["daily_question"] else None,
         photos=[PhotoItem(**ph) for ph in (target_profile.photos_json or [])],
         campus_name=target_user.campus.short_name,
         photo_verified=target_profile.photo_verified,
@@ -86,7 +95,7 @@ def _to_card(
     )
 
 
-def _candidate_card(viewer: User, candidate: Candidate) -> DiscoveryCardOut:
+def _candidate_card(viewer: User, candidate: Candidate, flags: dict[str, bool]) -> DiscoveryCardOut:
     incoming = candidate.incoming
     return _to_card(
         viewer.profile, candidate.user, candidate.user.profile,
@@ -95,6 +104,7 @@ def _candidate_card(viewer: User, candidate: Candidate) -> DiscoveryCardOut:
         liked_item_ref=incoming.liked_item_ref if incoming else None,
         poll_context=incoming.poll_context_json if incoming else None,
         candidate=candidate,
+        flags=flags,
     )
 
 
@@ -108,14 +118,17 @@ def _day_window(viewer: User, now: datetime | None = None) -> tuple[date, dateti
 def _daily_candidate(db: Session, viewer: User, day: date, refresh: datetime) -> Candidate | None:
     _start_interaction_write(db)
     db.expire_all()
+    include_music = availability(db, viewer.campus_id)["music_chemistry"]
     saved = db.get(DailyRecommendation, viewer.id)
     if saved and saved.day == day:
         if saved.candidate_id is None:
             return None
-        cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(), only=saved.candidate_id)
+        cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(),
+                                  only=saved.candidate_id, include_music=include_music)
         return next(iter(cards), None)
 
-    cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(), size=144)
+    cards, _ = candidate_page(db, viewer, day, refresh, "most-compatible", BrowseFilters(), size=144,
+                              include_music=include_music)
     week_start, _ = _week_window()
     weekly = db.get(WeeklyPick, (viewer.id, week_start))
     history = saved.recent_ids if saved else []
@@ -147,6 +160,11 @@ def get_discovery_collection(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> DiscoveryPageOut:
+    flags = availability(db, current_user.campus_id)
+    if collection in COLLECTIONS:
+        require(flags, COLLECTIONS[collection])
+    if music:
+        require(flags, "music_chemistry")
     response.headers["Cache-Control"] = "private, no-store"
     day, refresh = _day_window(current_user)
     profile = current_user.profile
@@ -159,10 +177,11 @@ def get_discovery_collection(
     if collection == "most-compatible":
         candidate = _daily_candidate(db, current_user, day, refresh)
         if candidate and filters.includes(candidate.user):
-            page.cards = [_candidate_card(current_user, candidate)]
+            page.cards = [_candidate_card(current_user, candidate, flags)]
         return page
-    candidates, page.next_cursor = candidate_page(db, current_user, day, refresh, collection, filters, cursor=cursor)
-    page.cards = [_candidate_card(current_user, candidate) for candidate in candidates]
+    candidates, page.next_cursor = candidate_page(db, current_user, day, refresh, collection, filters,
+                                                  cursor=cursor, include_music=flags["music_chemistry"])
+    page.cards = [_candidate_card(current_user, candidate, flags) for candidate in candidates]
     return page
 
 
@@ -180,10 +199,14 @@ def get_discovery_feed(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> list[DiscoveryCardOut]:
+    flags = availability(db, current_user.campus_id)
+    if music:
+        require(flags, "music_chemistry")
     day, refresh = _day_window(current_user)
     filters = BrowseFilters(intent, department, graduation_year, interest, music, gender, min_age, max_age)
-    candidates, _ = candidate_page(db, current_user, day, refresh, "for-you", filters, size=max(96, limit))
-    return [_candidate_card(current_user, candidate) for candidate in candidates[:limit]]
+    candidates, _ = candidate_page(db, current_user, day, refresh, "for-you", filters, size=max(96, limit),
+                                  include_music=flags["music_chemistry"])
+    return [_candidate_card(current_user, candidate, flags) for candidate in candidates[:limit]]
 
 
 def _positive_swipe(db: Session, sender: int, recipient: int) -> Swipe | None:
@@ -198,13 +221,14 @@ def _pair_match(db: Session, first: int, second: int) -> Match | None:
 
 
 def _like_card(viewer: User, target: User, swipe: Swipe | None, activity_at: datetime,
-               incoming: bool, match_id: int | None = None) -> LikeCardOut:
-    card = _to_card(viewer.profile, target, target.profile)
+               incoming: bool, match_id: int | None = None, *, flags: dict[str, bool]) -> LikeCardOut:
+    card = _to_card(viewer.profile, target, target.profile, liked_item_type=swipe.liked_item_type if swipe else None,
+                    liked_item_ref=swipe.liked_item_ref if swipe else None, flags=flags)
     return LikeCardOut(
         **card.model_dump(exclude={"liked_you_note", "liked_item_type", "liked_item_ref", "poll_context"}),
         liked_you_note=swipe.note if swipe else None,
-        liked_item_type=swipe.liked_item_type if swipe else None,
-        liked_item_ref=swipe.liked_item_ref if swipe and swipe.liked_item_type != "moment" else None,
+        liked_item_type=card.liked_item_type,
+        liked_item_ref=card.liked_item_ref,
         poll_context=swipe.poll_context_json if swipe else None,
         interaction_kind=swipe.action if swipe else None,
         activity_at=activity_at,
@@ -214,6 +238,7 @@ def _like_card(viewer: User, target: User, swipe: Swipe | None, activity_at: dat
 
 
 def _list_likes(db: Session, viewer: User, incoming: bool) -> list[LikeCardOut]:
+    flags = availability(db, viewer.campus_id)
     owner_column = Swipe.to_user_id if incoming else Swipe.from_user_id
     rows = db.query(Swipe).filter(owner_column == viewer.id, Swipe.action.in_(POSITIVE_ACTIONS)).order_by(
         Swipe.created_at.desc(), Swipe.id.desc()
@@ -229,7 +254,7 @@ def _list_likes(db: Session, viewer: User, incoming: bool) -> list[LikeCardOut]:
             continue
         if incoming and db.query(Swipe).filter_by(from_user_id=viewer.id, to_user_id=other_id).first():
             continue
-        cards.append(_like_card(viewer, target, swipe, swipe.created_at, incoming))
+        cards.append(_like_card(viewer, target, swipe, swipe.created_at, incoming, flags=flags))
     return cards
 
 
@@ -254,6 +279,7 @@ def get_likes_matched(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> list[LikeCardOut]:
+    flags = availability(db, current_user.campus_id)
     blocked = get_blocked_user_ids(db, current_user.id)
     matches = db.query(Match).filter(
         Match.is_active.is_(True),
@@ -265,7 +291,7 @@ def get_likes_matched(
         swipe = _positive_swipe(db, other_id, current_user.id)
         target = db.get(User, other_id)
         if _available_profile(current_user, target, blocked, bool(swipe)):
-            cards.append(_like_card(current_user, target, swipe, match.created_at, True, match.id))
+            cards.append(_like_card(current_user, target, swipe, match.created_at, True, match.id, flags=flags))
     return cards
 
 
@@ -344,6 +370,15 @@ async def swipe_user(
 ) -> SwipeResultOut:
     _start_interaction_write(db)
     db.expire_all()
+    flags = availability(db, current_user.campus_id)
+    for key, enabled in (
+        (COLLECTIONS.get(payload.collection), True),
+        ("weekly_pick", payload.weekly_period is not None),
+        ("daily_question", payload.daily_period is not None or payload.liked_item_type == "daily_answer"),
+        ("campus_moments", payload.liked_item_type == "moment"),
+    ):
+        if key and enabled:
+            require(flags, key)
     if payload.weekly_period and (payload.daily_period or payload.collection):
         raise HTTPException(422, 'Choose one recommendation context.')
     if not current_user.profile or not current_user.profile.onboarding_completed:
@@ -415,7 +450,8 @@ async def swipe_user(
         saved = db.get(DailyRecommendation, current_user.id)
         if (payload.daily_period != day or not saved or saved.day != day or saved.candidate_id != target.id
                 or current_user.profile.is_paused or swipe is not None
-                or not candidate_page(db, current_user, day, refresh, "most-compatible", BrowseFilters(), only=target.id)[0]):
+                or not candidate_page(db, current_user, day, refresh, "most-compatible", BrowseFilters(),
+                                      only=target.id, include_music=flags["music_chemistry"])[0]):
             raise HTTPException(409, "Refresh Most Compatible to see your current recommendation.")
     if payload.collection == "second-chance" and (
         not swipe or swipe.action != "pass" or swipe.second_chance_dismissed
@@ -498,7 +534,7 @@ def undo_last_pass(
         return None
     db.delete(last_pass)
     db.commit()
-    return _to_card(my_profile, target_user, target_user.profile)
+    return _to_card(my_profile, target_user, target_user.profile, flags=availability(db, current_user.campus_id))
 
 
 def _week_window(now: datetime | None = None) -> tuple[date, datetime]:
@@ -514,12 +550,14 @@ def _weekly_cards(db: Session, viewer: User, only_user_id: int | None = None) ->
         WeeklyPick.user_id == viewer.id, WeeklyPick.decision == "pass",
         WeeklyPick.candidate_id.is_not(None),
     ).order_by(WeeklyPick.week_start.desc()).limit(52)
+    flags = availability(db, viewer.campus_id)
     cards, _ = candidate_page(db, viewer, day, refresh, "weekly", BrowseFilters(), only=only_user_id,
-                              size=144, excluded={candidate_id for (candidate_id,) in rejected})
-    return [_candidate_card(viewer, candidate) for candidate in cards]
+                              size=144, excluded={candidate_id for (candidate_id,) in rejected},
+                              include_music=flags["music_chemistry"])
+    return [_candidate_card(viewer, candidate, flags) for candidate in cards]
 
 
-@router.get("/weekly-pick", response_model=WeeklyPickOut)
+@router.get("/weekly-pick", response_model=WeeklyPickOut, dependencies=[feature_gate("weekly_pick")])
 def get_weekly_pick(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -564,7 +602,7 @@ def _engagement_profile(user: User) -> Profile:
     return user.profile
 
 
-@router.get("/daily-question")
+@router.get("/daily-question", dependencies=[feature_gate("daily_question")])
 def get_daily_question(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -605,7 +643,7 @@ def get_daily_question(
             "my_answer": own if own and own.get("date") == day else None, "answers": answers}
 
 
-@router.post("/daily-question")
+@router.post("/daily-question", dependencies=[feature_gate("daily_question")])
 def answer_daily_question(
     answer: str = Body(..., min_length=2, max_length=240),
     shared: bool = Body(False),
@@ -630,7 +668,7 @@ def answer_daily_question(
     return profile.daily_answer_json
 
 
-@router.delete("/daily-question", status_code=204)
+@router.delete("/daily-question", status_code=204, dependencies=[feature_gate("daily_question")])
 def remove_daily_answer(
     question_date: date,
     current_user: User = Depends(get_current_verified_user),
@@ -643,14 +681,14 @@ def remove_daily_answer(
         db.commit()
 
 
-@router.get("/date-ideas")
+@router.get("/date-ideas", dependencies=[feature_gate("campus_date_ideas")])
 def get_date_ideas(current_user: User = Depends(get_current_verified_user)) -> list[dict]:
     profile = _engagement_profile(current_user)
     saved = (profile.personality_json or {}).get("_saved_date_ideas", [])
     return [{**idea, "saved": idea["id"] in saved} for idea in campus_ideas(current_user.campus.slug)]
 
 
-@router.put("/date-ideas/{idea_id}/bookmark")
+@router.put("/date-ideas/{idea_id}/bookmark", dependencies=[feature_gate("campus_date_ideas")])
 def bookmark_date_idea(
     idea_id: str,
     saved: bool = Body(..., embed=True),

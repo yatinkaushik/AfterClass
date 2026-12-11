@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta, timezone
 
 from fastapi import HTTPException
+from app.services.features import CAMPUS_KINDS, availability, require
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -114,6 +115,7 @@ def authorized_request(db: Session, request_id: str, viewer: User) -> tuple[Camp
 
 def accepted_request(db: Session, request_id: str, viewer: User) -> tuple[CampusRequest, User]:
     row, peer = authorized_request(db, request_id, viewer)
+    require(availability(db, viewer.campus_id), CAMPUS_KINDS[row.kind])
     now = datetime.now(timezone.utc)
     event = db.get(CampusEvent, row.event_id) if row.event_id else None
     if state(row, now) != "accepted" or row.event_id and (not event or not event_open(event, now)):

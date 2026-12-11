@@ -11,7 +11,7 @@ const LandingAuthDialog = lazy(() => import("@/components/LandingAuthDialog")
 const features = [
   { icon: Sparkles, title: "Secret Crush", description: "Save up to five campus handles in private. A crush is revealed only when you both add each other." },
   { icon: HeartHandshake, title: "Mutual matches", description: "See what you have in common. If you both like each other, you can start a chat." },
-  { icon: CalendarDays, title: "Campus Hangouts", description: "Find people for coffee at Java Green, badminton at Tech Park, or your next study session." },
+  { icon: CalendarDays, title: "Most Compatible", description: "Explore a daily recommendation based on your dating preferences and what you share." },
   { icon: LockKeyhole, title: "Privacy on your terms", description: "Use Incognito to limit who can discover you. Block or report someone directly in the app." },
 ];
 
@@ -50,7 +50,7 @@ export function LandingAuthPage() {
           <div className="landing-hero-copy">
             <p className="landing-eyebrow">Campus dating &amp; discovery</p>
             <h1 id="landing-title">Something more<br className="hidden sm:inline" /> than <em>attendance.</em></h1>
-            <p className="landing-intro">Your next favourite person might already be on campus. Meet fellow SRM Kattankulathur students for dates, friendship, and plans after class.</p>
+            <p className="landing-intro">Meet verified students on your campus, get to know their personalities, and start a conversation when the interest is mutual.</p>
             <div className="landing-actions">
               <button type="button" className="landing-button ac-primary" onClick={() => openAuth("register")}>
                 Create an account <ArrowRight size={18} aria-hidden="true" />

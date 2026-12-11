@@ -12,7 +12,11 @@ import type { MatchItem, Profile } from "@/types/api";
 import "@/styles/chat.css";
 import "@/styles/chat-enhanced.css";
 
+import { campusFeatures, useFeatures } from "@/lib/features";
+
 export function ChatPage() {
+  const flags = useFeatures();
+  const campusChat = campusFeatures.some((feature) => flags[feature]);
   const { matchId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -83,12 +87,12 @@ export function ChatPage() {
           <button className="interaction-button" type="button" onClick={() => setDialog("search")}>Search messages</button>
         </div>
         <details className="chat-list-extras">
-          <summary>Conversation preferences and campus chats</summary>
+          <summary>{campusChat || flags.blind_match ? "Conversation preferences and campus chats" : "Conversation preferences"}</summary>
           <button className="interaction-button" onClick={() => setDialog("preferences")}>Opening Moves and Match Note</button>
-          <nav aria-label="Other conversation types">
-            <Link to="/campus?view=requests">Study Buddy and campus connections</Link>
-            <Link to="/blind-match">Anonymous Blind Match</Link>
-          </nav>
+          {(campusChat || flags.blind_match) && <nav aria-label="Other conversation types">
+            {campusChat && <Link to="/campus?view=requests">Campus connections</Link>}
+            {flags.blind_match && <Link to="/blind-match">Anonymous Blind Match</Link>}
+          </nav>}
         </details>
       </header>
       {matches.isPending ? <p className="chat-feedback" role="status">Loading conversations…</p>

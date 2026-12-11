@@ -10,7 +10,7 @@ const labels = { match: "Matches and notes", secret_crush: "Secret Crush", messa
   conversation_reminder: "Conversation reminders", game: "Conversation games", double_date: "Double Dates", moment: "Campus Moments",
   experience: "Music and date experiences" };
 type Category = keyof typeof labels;
-type Preferences = Record<Category, boolean>;
+type Preferences = Partial<Record<Category, boolean>>;
 
 export function NotificationsPage() {
   const client = useQueryClient();
@@ -30,7 +30,8 @@ export function NotificationsPage() {
       <h2>In-app preferences</h2><p>Choose which future updates appear in this inbox.</p>
       {settings.isPending && <p role="status">Loading preferences…</p>}
       {settings.isError && <Retry label="Couldn’t load preferences." run={() => void settings.refetch()} />}
-      {settings.data && <div className="engagement-preferences">{Object.entries(labels).map(([key, value]) =>
+      {settings.data && <div className="engagement-preferences">{Object.entries(labels)
+        .filter(([key]) => settings.data?.[key as Category] !== undefined).map(([key, value]) =>
         <label className="engagement-check" key={key}>
           <input type="checkbox" checked={settings.data![key as Category]} disabled={save.isPending}
             onChange={(event) => save.mutate({ [key]: event.currentTarget.checked })} /> {value}

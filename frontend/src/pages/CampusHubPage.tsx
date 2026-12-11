@@ -5,6 +5,7 @@ import { CampusEvents } from "@/components/campus/CampusEvents";
 import { CampusListings } from "@/components/campus/CampusListings";
 import { CampusRequests } from "@/components/campus/CampusRequests";
 import { apiFetch } from "@/lib/api";
+import { useFeatures } from "@/lib/features";
 import type { Profile } from "@/types/api";
 import "@/styles/engagement.css";
 import "@/styles/campus-hub.css";
@@ -18,19 +19,22 @@ const tabs = [
 
 export function CampusHubPage() {
   const [params, setParams] = useSearchParams();
-  const { key: view, guidance } = tabs.find(tab => tab.key === params.get("view")) ?? tabs[0];
+  const flags = useFeatures();
+  const visible = tabs.filter(({ key }) => key === "requests" ||
+    (key === "availability" ? flags.free_after_class : key === "events" ? flags.campus_events : flags.study_buddy));
+  const { key: view, guidance } = visible.find(tab => tab.key === params.get("view")) ?? visible[0];
   const profile = useQuery({ queryKey: ["me"], queryFn: () => apiFetch<Profile>("/api/v1/profile/me") });
   const zone = profile.data?.campus.timezone_name;
   return <div className="campus-hub">
     <header className="campus-hub-hero">
       <div><h1>Campus Hub</h1><p>Find company for the time you have after class.</p></div>
       <div className="campus-hub-actions">
-        <Link className="interaction-button" to="/activities">Hangouts</Link>
-        <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>
+        {flags.hangouts && <Link className="interaction-button" to="/activities">Hangouts</Link>}
+        {flags.campus_date_ideas && <Link className="interaction-button" to="/date-ideas">Campus Date Ideas</Link>}
       </div>
     </header>
     <nav className="campus-hub-nav" aria-label="Campus Hub sections">
-      {tabs.map(({ key, label, icon: Icon }) => <button type="button" className="interaction-button" aria-pressed={view === key}
+      {visible.map(({ key, label, icon: Icon }) => <button type="button" className="interaction-button" aria-pressed={view === key}
         key={key} onClick={() => setParams(key === "availability" ? {} : { view: key })}>
         <Icon size={17} aria-hidden="true" /> {label}
       </button>)}

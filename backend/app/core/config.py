@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     BETA_MAX_USERS: int = 0
     ALLOWED_CAMPUS_DOMAINS: str = ""
 
+    # Only verified administrators at these addresses can manage global releases.
+    FEATURE_FLAG_OPERATOR_EMAILS: str = ""
+
     # Configurable retention (days)
     RETENTION_VERIFICATION_DAYS: int = 7
     RETENTION_REVOKED_SESSION_DAYS: int = 30

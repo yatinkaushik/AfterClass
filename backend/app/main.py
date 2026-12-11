@@ -120,7 +120,9 @@ def create_app() -> FastAPI:
 
         response = await call_next(request)
         if request.url.path.startswith(('/api/v1/campus-hub/', '/api/v1/matches', '/api/v1/notifications',
-                                        '/api/v1/admin/reports', '/api/v1/games/', '/api/v1/double-dates',
+                                        '/api/v1/discovery', '/api/v1/activities', '/api/v1/blind-match',
+                                        '/api/v1/admin/reports', '/api/v1/features', '/api/v1/admin/features',
+                                        '/api/v1/games/', '/api/v1/double-dates',
                                         '/api/v1/moments', '/uploads/moments', '/api/v1/experiences')):
             response.headers.setdefault('Cache-Control', 'private, no-store')
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

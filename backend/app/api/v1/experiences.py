@@ -33,6 +33,8 @@ from app.services.games import game_hidden, game_notice, new_game
 from app.services.music_content import track_content, track_key
 from app.services.music_shares import aux_track, chat_track
 
+from app.services.features import availability, feature_gate, require
+
 router = APIRouter(prefix="/experiences", tags=["music and date experiences"])
 Verified = Annotated[User, Depends(get_current_verified_user)]
 Db = Annotated[Session, Depends(get_db)]
@@ -152,14 +154,17 @@ def track_row(db, playlist, track_id):
     return row
 
 
-@router.get("/library")
-def library(user: Verified):
+@router.get("/library", dependencies=[feature_gate("music_chemistry", "date_planning", "campus_date_ideas", any_of=True)])
+def library(user: Verified, db: Db):
+    flags = availability(db, user.campus_id)
     saved = (user.profile.personality_json or {}).get("_saved_date_ideas", []) if user.profile else []
-    return {"version": LIBRARY_VERSION, "ideas": [{**idea, "saved": key in saved} for key, idea in IDEAS.items()],
-            "music_prompts": MUSIC_PROMPTS}
+    return {"version": LIBRARY_VERSION,
+            "ideas": [{**idea, "saved": key in saved} for key, idea in IDEAS.items()]
+            if flags["date_planning"] or flags["campus_date_ideas"] else [],
+            "music_prompts": MUSIC_PROMPTS if flags["music_chemistry"] else []}
 
 
-@router.get("/{match_id}/music")
+@router.get("/{match_id}/music", dependencies=[feature_gate("music_chemistry")])
 def music(match_id: int, user: Verified, db: Db):
     game_read(db)
     context = experience_scope(db, match_id, user)
@@ -170,11 +175,12 @@ def music(match_id: int, user: Verified, db: Db):
                else "What song would you put on a playlist for the walk home?")
     now = utcnow()
     rows = playlist_query(db, match_id, now).order_by(SharedPlaylist.updated_at.desc(), SharedPlaylist.id).limit(48)
-    return {"playlists": [playlist_card(row, user.id) for row in rows], "shared": shared, "starter": starter,
+    return {"playlists": [playlist_card(row, user.id) for row in rows] if availability(db, user.campus_id)["playlists"] else [],
+            "shared": shared, "starter": starter,
             "playlist_limit": settings.PLAYLIST_ACTIVE_LIMIT, "track_limit": settings.PLAYLIST_TRACK_LIMIT}
 
 
-@router.post("/{match_id}/playlists", status_code=201)
+@router.post("/{match_id}/playlists", status_code=201, dependencies=[feature_gate("playlists")])
 async def create_playlist(match_id: int, payload: PlaylistCreate, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     title, description = required(payload.title), clean_text(payload.description, public_plan=True)
@@ -199,14 +205,14 @@ async def create_playlist(match_id: int, payload: PlaylistCreate, user: Verified
     return result
 
 
-@router.get("/{match_id}/playlists/{pid}")
+@router.get("/{match_id}/playlists/{pid}", dependencies=[feature_gate("playlists")])
 def playlist(match_id: int, pid: str, user: Verified, db: Db):
     game_read(db)
     context = experience_scope(db, match_id, user)
     return playlist_output(db, playlist_row(db, context, pid, utcnow()), user, context)
 
 
-@router.patch("/{match_id}/playlists/{pid}")
+@router.patch("/{match_id}/playlists/{pid}", dependencies=[feature_gate("playlists")])
 async def edit_playlist(match_id: int, pid: str, payload: PlaylistEdit, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = playlist_row(db, context, pid, utcnow(), editable=True)
@@ -220,7 +226,7 @@ async def edit_playlist(match_id: int, pid: str, payload: PlaylistEdit, user: Ve
     return result
 
 
-@router.post("/{match_id}/playlists/{pid}/state", status_code=204)
+@router.post("/{match_id}/playlists/{pid}/state", status_code=204, dependencies=[feature_gate("playlists")])
 async def playlist_state(match_id: int, pid: str, payload: PlaylistState, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     now = utcnow()
@@ -250,7 +256,7 @@ async def playlist_state(match_id: int, pid: str, payload: PlaylistState, user: 
     await finish(db, user, context, revoke=closed)
 
 
-@router.post("/{match_id}/playlists/{pid}/tracks", status_code=201)
+@router.post("/{match_id}/playlists/{pid}/tracks", status_code=201, dependencies=[feature_gate("playlists")])
 async def add_track(match_id: int, pid: str, payload: TrackCreate, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     now = utcnow()
@@ -288,7 +294,7 @@ async def add_track(match_id: int, pid: str, payload: TrackCreate, user: Verifie
     return result
 
 
-@router.put("/{match_id}/playlists/{pid}/order", status_code=204)
+@router.put("/{match_id}/playlists/{pid}/order", status_code=204, dependencies=[feature_gate("playlists")])
 async def order_tracks(match_id: int, pid: str, payload: TrackOrder, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = playlist_row(db, context, pid, utcnow(), editable=True)
@@ -304,7 +310,7 @@ async def order_tracks(match_id: int, pid: str, payload: TrackOrder, user: Verif
     await finish(db, user, context)
 
 
-@router.delete("/{match_id}/playlists/{pid}/tracks/{tid}", status_code=204)
+@router.delete("/{match_id}/playlists/{pid}/tracks/{tid}", status_code=204, dependencies=[feature_gate("playlists")])
 async def remove_track(match_id: int, pid: str, tid: str, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = playlist_row(db, context, pid, utcnow(), editable=True)
@@ -318,7 +324,7 @@ async def remove_track(match_id: int, pid: str, tid: str, user: Verified, db: Db
     await finish(db, user, context)
 
 
-@router.put("/{match_id}/playlists/{pid}/tracks/{tid}/reaction", status_code=204)
+@router.put("/{match_id}/playlists/{pid}/tracks/{tid}/reaction", status_code=204, dependencies=[feature_gate("playlists")])
 async def react(match_id: int, pid: str, tid: str, payload: React, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = playlist_row(db, context, pid, utcnow(), editable=True)
@@ -337,14 +343,16 @@ async def react(match_id: int, pid: str, tid: str, payload: React, user: Verifie
     await finish(db, user, context)
 
 
-@router.get("/{match_id}/dates")
+@router.get("/{match_id}/dates", dependencies=[feature_gate("date_planning")])
 def dates(match_id: int, user: Verified, db: Db, after: int = Query(0, ge=0, le=1200),
           before_plan: int | None = Query(None, gt=0, le=2**63 - 1)):
     game_read(db)
     context = experience_scope(db, match_id, user)
     now = utcnow()
-    items, next_after = bucket_items(db, context, user.id, now, after)
-    query = context.query(db).filter(Game.kind.in_(("date", "roulette")), Game.plan.is_not(None), ~game_hidden(user.id))
+    flags = availability(db, user.campus_id)
+    items, next_after = bucket_items(db, context, user.id, now, after) if flags["date_bucket_list"] else ([], None)
+    kinds = ("date", "roulette") if flags["date_roulette"] else ("date",)
+    query = context.query(db).filter(Game.kind.in_(kinds), Game.plan.is_not(None), ~game_hidden(user.id))
     if before_plan:
         query = query.filter(Game.seq < before_plan)
     games = query.order_by(Game.seq.desc()).limit(21).all()
@@ -358,7 +366,7 @@ def dates(match_id: int, user: Verified, db: Db, after: int = Query(0, ge=0, le=
             "next_plan": games[19].seq if len(games) == 21 else None}
 
 
-@router.post("/{match_id}/bucket", status_code=201)
+@router.post("/{match_id}/bucket", status_code=201, dependencies=[feature_gate("date_bucket_list")])
 async def add_bucket(match_id: int, payload: BucketCreate, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     now = utcnow()
@@ -399,7 +407,7 @@ async def add_bucket(match_id: int, payload: BucketCreate, user: Verified, db: D
     return result
 
 
-@router.put("/{match_id}/bucket/{bid}/choice", status_code=204)
+@router.put("/{match_id}/bucket/{bid}/choice", status_code=204, dependencies=[feature_gate("date_bucket_list")])
 async def bucket_choice(match_id: int, bid: str, payload: BucketChoice, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = bucket_row(db, context, bid, utcnow())
@@ -421,7 +429,7 @@ async def bucket_choice(match_id: int, bid: str, payload: BucketChoice, user: Ve
     await signal_experiences({uid})
 
 
-@router.delete("/{match_id}/bucket/{bid}", status_code=204)
+@router.delete("/{match_id}/bucket/{bid}", status_code=204, dependencies=[feature_gate("date_bucket_list")])
 async def remove_bucket(match_id: int, bid: str, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     row = bucket_row(db, context, bid, utcnow())
@@ -432,7 +440,7 @@ async def remove_bucket(match_id: int, bid: str, user: Verified, db: Db):
     await finish(db, user, context, revoke=True)
 
 
-@router.post("/{match_id}/bucket/{bid}/plan", status_code=201)
+@router.post("/{match_id}/bucket/{bid}/plan", status_code=201, dependencies=[feature_gate("date_bucket_list")])
 async def propose_bucket(match_id: int, bid: str, payload: Proposal, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     now = utcnow()
@@ -458,14 +466,14 @@ async def propose_bucket(match_id: int, bid: str, payload: Proposal, user: Verif
     return result
 
 
-@router.get("/{match_id}/plans/{gid}/reflection")
+@router.get("/{match_id}/plans/{gid}/reflection", dependencies=[feature_gate("date_reflections")])
 def get_reflection(match_id: int, gid: str, user: Verified, db: Db):
     game_read(db)
     context = experience_scope(db, match_id, user)
     return reflection_view(db, date_plan(db, context, gid, user.id), user.id)
 
 
-@router.put("/{match_id}/plans/{gid}/reflection")
+@router.put("/{match_id}/plans/{gid}/reflection", dependencies=[feature_gate("date_reflections")])
 async def save_reflection(match_id: int, gid: str, payload: Reflection, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     game = date_plan(db, context, gid, user.id)
@@ -499,7 +507,7 @@ async def save_reflection(match_id: int, gid: str, payload: Reflection, user: Ve
     return response
 
 
-@router.delete("/{match_id}/plans/{gid}/reflection", status_code=204)
+@router.delete("/{match_id}/plans/{gid}/reflection", status_code=204, dependencies=[feature_gate("date_reflections")])
 async def remove_reflection(match_id: int, gid: str, user: Verified, db: Db):
     context = scope_write(db, match_id, user)
     game = date_plan(db, context, gid, user.id)

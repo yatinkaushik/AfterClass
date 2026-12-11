@@ -97,10 +97,15 @@ export function AddTrackDialog({ match, source, close }: { match: number; source
   </InteractionDialog>;
 }
 
+import { useFeatures } from "@/lib/features";
+
 export function MusicCard({ music, match, messageId }: { music: MusicAttachment; match?: number; messageId?: number }) {
+  const flags = useFeatures();
   const [add, setAdd] = useState(false);
   const now = useVisibleDeadline([music.expires_at]);
-  if (music.kind === "unavailable" || music.expires_at && Date.parse(music.expires_at) <= now) {
+  if (!flags.music_chemistry || music.kind === "playlist" && !flags.playlists
+      || music.kind === "aux" && !flags.pass_the_aux || music.kind === "unavailable"
+      || music.expires_at && Date.parse(music.expires_at) <= now) {
     return <p className="experience-attachment">Music unavailable</p>;
   }
   return <div className="experience-attachment">
@@ -110,7 +115,7 @@ export function MusicCard({ music, match, messageId }: { music: MusicAttachment;
       </Link> : <Link to={"/music?match=" + match + "&aux=" + music.id} className="interaction-button">
         <Disc3 size={17} aria-hidden="true" /> Pass the Aux picks
       </Link>}
-    {music.kind === "track" && match && messageId && <button type="button" className="interaction-button" onClick={() => setAdd(true)}>Add to playlist</button>}
-    {add && match && messageId && <AddTrackDialog match={match} source={{ message_id: messageId }} close={() => setAdd(false)} />}
+    {flags.playlists && music.kind === "track" && match && messageId && <button type="button" className="interaction-button" onClick={() => setAdd(true)}>Add to playlist</button>}
+    {flags.playlists && add && match && messageId && <AddTrackDialog match={match} source={{ message_id: messageId }} close={() => setAdd(false)} />}
   </div>;
 }

@@ -8,6 +8,8 @@ AfterClass is a campus-exclusive dating, discovery and social connection platfor
 
 ## What’s implemented
 
+AfterClass opens in Launch V1 with verified campus discovery, personality profiles, likes, matches and conversations. Administrators can release additional experiences by campus. The feature inventory below includes the retained optional experiences. [Launch strategy and presets](docs/PHASE_2N_LAUNCH_STRATEGY.md)
+
 | Area | Features |
 | --- | --- |
 | Accounts | Institutional email verification, an 18+ gate, campus-scoped onboarding, and closed-beta registration and invitation controls |

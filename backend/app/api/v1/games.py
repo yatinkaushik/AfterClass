@@ -18,6 +18,7 @@ from app.security.deps import get_current_verified_user
 from app.security.rate_limit import check_rate_limit
 from app.services.chat import chat_write, utcnow
 from app.services.game_content import CATALOGUE
+from app.services.features import GAME_KINDS, GAME_OPTIONS, allowed_game_kinds, availability, feature_gate, require
 from app.services.experiences import discard_notices
 from app.services.game_play import conflict, game_status, game_view
 from app.services.games import (
@@ -84,12 +85,12 @@ async def broadcast(db: Session, scope: str, key: str, user: User, context: Conv
             await ws_manager.send_to_user(player, "notification", {})
 
 
-@router.get("")
+@router.get("", dependencies=[feature_gate(*GAME_OPTIONS, any_of=True)])
 def index(scope: str, conversation_id: str, before: int | None = Query(default=None, gt=0, le=2**63 - 1),
           user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
     game_read(db)
     context = conversation(db, scope, conversation_id, user)
-    return list_games(db, context, user.id, utcnow(), before)
+    return list_games(db, context, user.id, utcnow(), before, allowed_game_kinds(availability(db, user.campus_id), CATALOGUE))
 
 
 @router.post("")
@@ -98,6 +99,7 @@ async def invite(scope: str, conversation_id: str, request: Request,
     draft = await read_draft(request, Invitation)
     chat_write(db)
     context = conversation(db, scope, conversation_id, user, write=True)
+    require(availability(db, user.campus_id), GAME_KINDS.get(draft.kind, "games"))
     now = utcnow()
     game, created = new_game(db, context, user.id, draft.kind, draft.rounds, draft.client_id.hex, now, draft.replay_of)
     view = game_view(game, game_rows(db, game), user.id, now)
@@ -108,7 +110,7 @@ async def invite(scope: str, conversation_id: str, request: Request,
     return view
 
 
-@router.put("/notifications")
+@router.put("/notifications", dependencies=[feature_gate("games")])
 async def set_notifications(scope: str, conversation_id: str, request: Request,
                             user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
     draft = await read_draft(request, Mute)
@@ -135,6 +137,7 @@ def detail(scope: str, conversation_id: str, game_id: str, user: User = Depends(
     game_read(db)
     context = conversation(db, scope, conversation_id, user)
     game = get_game(db, context, game_id, user.id)
+    require(availability(db, user.campus_id), GAME_KINDS.get(game.kind, "games"))
     return game_view(game, game_rows(db, game), user.id, utcnow())
 
 
@@ -145,6 +148,10 @@ async def act(scope: str, conversation_id: str, game_id: str, request: Request,
     chat_write(db)
     context = conversation(db, scope, conversation_id, user, write=True)
     game = get_game(db, context, game_id, user.id)
+    flag = GAME_KINDS.get(game.kind, "games")
+    flags = availability(db, user.campus_id)
+    if draft.action not in {"cancel", "withdraw", "decline", "cancel_plan", "withdraw_confirmation"}:
+        require(flags, flag)
     now = utcnow()
     digest = sha256(json.dumps(draft.model_dump(mode="json", exclude={"client_id"}), sort_keys=True).encode()).hexdigest()
     prior = db.get(GameOperation, (game.seq, user.id, draft.client_id.hex))
@@ -158,7 +165,7 @@ async def act(scope: str, conversation_id: str, game_id: str, request: Request,
     if terminal.get(draft.action) == game.status:
         if draft.action == "decline" and user.id != game.invitee_id or draft.action == "withdraw" and user.id != game.inviter_id:
             conflict()
-        return game_view(game, {}, user.id, now)
+        return game_view(game, {}, user.id, now) if flags[flag] else {"id": game.id, "status": game.status}
     if (draft.action in {"refine", "confirm", "finish", "reroll", "reject_idea", "propose", "withdraw_confirmation",
                          "cancel_plan", "confirm_occurrence"}
             and (not game.plan or draft.plan_revision != game.plan["revision"])):
@@ -187,6 +194,8 @@ async def act(scope: str, conversation_id: str, game_id: str, request: Request,
         await broadcast(db, scope, conversation_id, user, context, notify_peer=notice is not None,
                         clear_inbox=draft.action in {"accept", "cancel", "decline", "withdraw", "cancel_plan"},
                         remove_content=draft.action in ("cancel", "cancel_plan"))
+    if not flags[flag]:
+        return {"id": game.id, "status": game.status}
     return view
 
 
@@ -196,6 +205,7 @@ async def hide(scope: str, conversation_id: str, game_id: str,
     chat_write(db)
     context = conversation(db, scope, conversation_id, user, write=True)
     game = get_game(db, context, game_id, user.id, hidden=True)
+    require(availability(db, user.campus_id), GAME_KINDS.get(game.kind, "games"))
     if game_status(game, utcnow()) != "completed":
         conflict("Only completed games can be hidden.")
     if not db.get(HiddenGame, (user.id, game.seq)):

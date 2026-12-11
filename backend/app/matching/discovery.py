@@ -95,7 +95,7 @@ class Candidate:
 def candidate_page(
     db: Session, viewer: User, day: date, refresh: datetime, collection: str,
     filters: BrowseFilters, *, cursor: str | None = None, size: int = PAGE_SIZE,
-    only: int | None = None, excluded: set[int] | None = None,
+    only: int | None = None, excluded: set[int] | None = None, include_music: bool = False,
 ) -> tuple[list[Candidate], str | None]:
     if not viewer.profile or viewer.profile.is_paused or not viewer.profile.onboarding_completed or not viewer.campus.is_active:
         return [], None
@@ -156,7 +156,7 @@ def candidate_page(
         intentions = [public_attributes(profile).get('intent', ['open_to_anything'])[0] for profile in profiles]
         if collection == "weekly" and intentions[0] != intentions[1] and "open_to_anything" not in intentions:
             continue
-        signals = recommendation_signals(*profiles)
+        signals = recommendation_signals(*profiles, include_music=include_music)
         is_relevant = {
             "most-compatible": bool(signals.reasons),
             "standouts": signals.content >= 2 and bool(signals.interests or signals.music or signals.reasons),

@@ -111,8 +111,11 @@ def bucket_items(db: Session, context: Conversation, viewer: int, now, offset: i
 
 def date_plan(db: Session, context: Conversation, game_id: str, viewer: int) -> Game:
     from app.services.games import get_game
+    from app.services.features import availability, require
 
     game = get_game(db, context, game_id, viewer)
+    if game.kind == "roulette":
+        require(availability(db, db.get(User, viewer).campus_id), "date_roulette")
     if game.kind not in ("date", "roulette") or not visible_date_plan(game, utcnow()):
         raise unavailable()
     return game
@@ -161,6 +164,7 @@ def discard_notices(db: Session, scope) -> None:
 
 
 def allowed_experience_notices(db: Session, user: User, ids: list[int], now) -> set[int]:
+    from app.services.features import availability
     if not ids or not chat_enabled(user) or not preferences(user.profile)["experience"]:
         return set()
     matches = eligible_matches(db, user).with_entities(Match.id).filter(~exists().where(
@@ -183,8 +187,12 @@ def allowed_experience_notices(db: Session, user: User, ids: list[int], now) -> 
     )):
         if visible_date_plan(game, now) and plan_state(game) in ("agreed", "completed") and reflection_view(db, game, user.id)["mutual_interest"]:
             revealed.add(game.seq)
-    return {row.notification_id for row in rows
-            if row.playlist_id in playlists or row.bucket_id in buckets or row.game_seq in revealed}
+    flags = availability(db, user.campus_id)
+    return {row.notification_id for row in rows if (
+        flags["playlists"] and row.playlist_id in playlists
+        or flags["date_bucket_list"] and row.bucket_id in buckets
+        or flags["date_reflections"] and row.game_seq in revealed
+    )}
 
 
 async def signal_experiences(users: set[int], *, revoke=False, notices: set[int] | None = None):

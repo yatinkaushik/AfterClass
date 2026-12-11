@@ -17,6 +17,7 @@ from app.services.campus_hub import accepted_request, require_campus
 from app.services.chat import aware, chat_enabled, eligible_matches, get_user_match, partner_id, utcnow
 from app.services.date_ideas import WINDOWS
 from app.services.game_content import CATALOGUE, snapshot
+from app.services.features import allowed_game_kinds, availability
 from app.services.experience_games import change_theme, react_aux, roulette_preferences, suggest_date
 from app.services.game_play import (
     LIVE, SURVEYS, answer, close_game, conflict, counterpart, date_answer, game_status,
@@ -94,8 +95,11 @@ def game_rows(db: Session, game: Game) -> dict:
     return submissions(db.query(GameSubmission).filter_by(game_seq=game.seq).all())
 
 
-def list_games(db: Session, context: Conversation, player: int, now: datetime, before: int | None) -> dict:
+def list_games(db: Session, context: Conversation, player: int, now: datetime, before: int | None,
+               kinds: list[str] | None = None) -> dict:
+    kinds = list(CATALOGUE) if kinds is None else kinds
     base = context.query(db).filter(
+        Game.kind.in_(kinds),
         game_participant(player),
         or_(and_(Game.inviter_id == player, Game.invitee_id == context.peer_id),
             and_(Game.invitee_id == player, Game.inviter_id == context.peer_id)),
@@ -124,7 +128,7 @@ def list_games(db: Session, context: Conversation, player: int, now: datetime, b
         "history": [summary(game, player, now) for game in recent[:PAGE_SIZE]],
         "next_before": recent[PAGE_SIZE - 1].seq if len(recent) > PAGE_SIZE else None,
         "catalogue": [{"kind": kind, **info} for kind, info in CATALOGUE.items()
-                      if context.match_id or info.get("campus")],
+                      if kind in kinds and (context.match_id or info.get("campus"))],
         "muted": notifications_muted(db, context, player),
         "archived": archived(db, context, player),
     }
@@ -244,6 +248,7 @@ def allowed_game_notices(db: Session, user: User, ids: list[int], now: datetime)
         Game, Game.seq == GameNotice.game_seq,
     ).filter(
         GameNotice.notification_id.in_(ids), game_participant(user.id), ~game_hidden(user.id),
+        Game.kind.in_(allowed_game_kinds(availability(db, user.campus_id), CATALOGUE)),
         or_(Game.status == "completed", and_(Game.status.in_(LIVE), Game.expires_at > now)),
     ).all()
     matches = {row.match_id for row in rows if row.match_id}

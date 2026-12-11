@@ -21,6 +21,8 @@ flowchart LR
 
 ## Authentication and authorization
 
+Release availability is resolved from the global and campus override rows and the feature dependency graph. The audited administrator control plane uses the same database as feature requests. App routes and navigation read the effective flags for the authenticated campus. WebSocket refreshes carry no feature content. See the [launch strategy](PHASE_2N_LAUNCH_STRATEGY.md).
+
 Verification and recovery share a storage table with separate token namespaces. The API filters each action by purpose and atomically consumes a pending code. In Compose, Nginx runs as an unprivileged user on internal ports 8080 and 8443, while the API runs as a separate unprivileged user on the private project network. [Container verification](PHASE_2M10_RELEASE_CANDIDATE.md#container-runtime-and-data)
 
 The signed-in shell owns the five primary navigation destinations. Discovery links to campus experiences, while conversation and match context opens shared games, playlists and date plans. Existing URLs remain direct entry points. The landing account form and experience routes use separate JavaScript chunks. The service worker requests navigation HTML from the network and falls back to a public offline document.

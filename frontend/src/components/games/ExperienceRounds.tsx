@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AddTrackDialog, TrackDisplay, TrackFields } from "@/components/experiences/MusicControls";
 import { ReflectionDialog } from "@/components/experiences/ReflectionDialog";
+import { useFeatures } from "@/lib/features";
 import { blankTrack, musicReactions, useExperienceAction, type Reaction } from "@/components/experiences/data";
 import { Waiting } from "./GameRounds";
 import type { GameAction, GameDetail, RouletteChoices } from "./gameTypes";
@@ -9,6 +10,7 @@ import type { GameAction, GameDetail, RouletteChoices } from "./gameTypes";
 export function AuxRounds({ game, partner, busy, act, match }: {
   game: GameDetail; partner: string; busy: boolean; act: GameAction; match: number;
 }) {
+  const { playlists } = useFeatures();
   const [track, setTrack] = useState(blankTrack);
   const [theme, setTheme] = useState("");
   const [pick, setPick] = useState<{ number: number; side: "you" | "partner" }>();
@@ -45,8 +47,8 @@ export function AuxRounds({ game, partner, busy, act, match }: {
     {(game.aux_rounds ?? []).map(round => <section className="experience-card" key={round.number}>
       <h3>{round.theme}</h3>
       <p className="experience-muted">Your pick{round.partner_reaction ? " · " + partner + " reacted: " + musicReactions[round.partner_reaction] : ""}</p>
-      {round.yours ? <><TrackDisplay track={round.yours} /><button className="interaction-button"
-        onClick={() => setPick({ number: round.number, side: "you" })}>Add my pick to playlist</button></> : <p>Skipped</p>}
+      {round.yours ? <><TrackDisplay track={round.yours} />{playlists && <button className="interaction-button"
+        onClick={() => setPick({ number: round.number, side: "you" })}>Add my pick to playlist</button>}</> : <p>Skipped</p>}
       <p className="experience-muted">{partner}’s pick</p>
       {round.partner ? <>
         <TrackDisplay track={round.partner} />
@@ -55,7 +57,7 @@ export function AuxRounds({ game, partner, busy, act, match }: {
             aria-pressed={round.your_reaction === value} onClick={() => act("react_music", {
               round: round.number, value: round.your_reaction === value ? null : value,
             })}>{musicReactions[value]}</button>)}
-          <button className="interaction-button" onClick={() => setPick({ number: round.number, side: "partner" })}>Add their pick to playlist</button>
+          {playlists && <button className="interaction-button" onClick={() => setPick({ number: round.number, side: "partner" })}>Add their pick to playlist</button>}
         </div>
       </> : <p>Skipped</p>}
     </section>)}
@@ -68,11 +70,12 @@ export function AuxRounds({ game, partner, busy, act, match }: {
       <Link className="interaction-button" to={"/chat/" + match} state={{ engagementDraft: "What made you pick your song?" }}>Discuss a pick</Link>
     </div>}
     {share.error && <p role="alert" className="experience-error">{share.error.message}</p>}
-    {pick && <AddTrackDialog match={match} source={{ aux: { game_id: game.id, round: pick.number, side: pick.side } }} close={() => setPick(undefined)} />}
+    {playlists && pick && <AddTrackDialog match={match} source={{ aux: { game_id: game.id, round: pick.number, side: pick.side } }} close={() => setPick(undefined)} />}
   </div>;
 }
 
 export function PlanFollowUp({ game, match, busy, act }: { game: GameDetail; match: number; busy: boolean; act: GameAction }) {
+  const { date_reflections } = useFeatures();
   const [cancel, setCancel] = useState(false);
   const [reflection, setReflection] = useState(false);
   const plan = game.plan;
@@ -87,7 +90,7 @@ export function PlanFollowUp({ game, match, busy, act }: { game: GameDetail; mat
         <button className="interaction-button" disabled={busy} onClick={() => act("withdraw_confirmation")}>Withdraw confirmation</button>}
       {plan.state === "agreed" && <button className="interaction-button" disabled={busy || plan.confirmed_occurrence}
         onClick={() => act("confirm_occurrence")}>{plan.confirmed_occurrence ? "You confirmed it took place" : "Confirm activity took place"}</button>}
-      {agreed && <button className="interaction-button" onClick={() => setReflection(true)}>Private reflection</button>}
+      {date_reflections && agreed && <button className="interaction-button" onClick={() => setReflection(true)}>Private reflection</button>}
       {cancellable && <button className="interaction-button" onClick={() => setCancel(true)}>Cancel date plan</button>}
     </div>
     {cancel && cancellable && <div className="experience-card">
@@ -97,7 +100,7 @@ export function PlanFollowUp({ game, match, busy, act }: { game: GameDetail; mat
         <button className="interaction-button primary" disabled={busy} onClick={() => { setCancel(false); act("cancel_plan"); }}>Confirm cancellation</button>
       </div>
     </div>}
-    {reflection && agreed && <ReflectionDialog match={match} game={game.id} close={() => setReflection(false)} />}
+    {date_reflections && reflection && agreed && <ReflectionDialog match={match} game={game.id} close={() => setReflection(false)} />}
   </div>;
 }
 

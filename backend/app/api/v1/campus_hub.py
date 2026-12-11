@@ -33,6 +33,8 @@ from app.services.music_shares import share_outputs, share_record, share_signatu
 from app.utils.profile_helpers import get_blocked_user_ids
 from app.websocket.manager import ws_manager
 
+from app.services.features import CAMPUS_KINDS, availability, feature_gate, require
+
 router = APIRouter(prefix="/campus-hub", tags=["campus hub"])
 PRIVATE_PLANS = re.compile(
     r"\b(?:gps|live location|my (?:class schedule|timetable)|hostel room|classroom)\b"
@@ -69,9 +71,10 @@ def write(db: Session, user: User) -> None:
         raise HTTPException(403, "Campus Hub is unavailable.")
 
 
-def notice(db: Session, user_id: int, title: str, body: str, panel: str = "requests") -> Notification | None:
+def notice(db: Session, user_id: int, title: str, body: str, panel: str = "requests", *, kind: str | None = None) -> Notification | None:
+    link = f"/campus?view={panel}" + (f"&kind={kind}" if kind else "")
     return add_notification(db, Notification(user_id=user_id, type="activity", title=title, body=body,
-                                             link=f"/campus?view={panel}"))
+                                             link=link))
 
 
 def listing_out(row: CampusListing, now: datetime) -> dict:
@@ -81,7 +84,11 @@ def listing_out(row: CampusListing, now: datetime) -> dict:
 
 @router.get("/listings/me")
 def my_listings(user: User = Depends(student), db: Session = Depends(get_db)):
-    return {row.kind: listing_out(row, now_utc()) for row in db.query(CampusListing).filter_by(user_id=user.id)}
+    flags = availability(db, user.campus_id)
+    kinds = [kind for kind in ("availability", "study") if flags[CAMPUS_KINDS[kind]]]
+    require(flags, "free_after_class", "study_buddy", any_of=True)
+    return {row.kind: listing_out(row, now_utc()) for row in db.query(CampusListing).filter(
+        CampusListing.user_id == user.id, CampusListing.kind.in_(kinds))}
 
 
 def save_listing(db: Session, user: User, kind: str, details: dict, start: datetime, end: datetime, now: datetime):
@@ -97,7 +104,7 @@ def save_listing(db: Session, user: User, kind: str, details: dict, start: datet
     return listing_out(row, now)
 
 
-@router.put("/listings/availability")
+@router.put("/listings/availability", dependencies=[feature_gate("free_after_class")])
 def publish_availability(payload: AvailabilityDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
     now = now_utc()
@@ -108,7 +115,7 @@ def publish_availability(payload: AvailabilityDraft, user: User = Depends(studen
     return save_listing(db, user, "availability", details, start, end, now)
 
 
-@router.put("/listings/study")
+@router.put("/listings/study", dependencies=[feature_gate("study_buddy")])
 def publish_study(payload: StudyDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
     now = now_utc()
@@ -121,6 +128,7 @@ def publish_study(payload: StudyDraft, user: User = Depends(student), db: Sessio
 @router.patch("/listings/{kind}")
 def pause_listing(kind: ListingKind, paused: bool, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
+    require(availability(db, user.campus_id), CAMPUS_KINDS[kind])
     now = now_utc()
     row = db.get(CampusListing, (user.id, kind))
     if not row or utc(row.expires_at) <= now:
@@ -162,6 +170,7 @@ def browse_listings(
     user: User = Depends(student), db: Session = Depends(get_db),
 ):
     now = now_utc()
+    require(availability(db, user.campus_id), CAMPUS_KINDS[kind])
     own = active_listing(db, user.id, kind, now)
     if not visible(user) or (kind == "study" and not own):
         return {"items": [], "next_after": None}
@@ -216,7 +225,7 @@ def event_out(event: CampusEvent, interest: EventInterest | None, now: datetime)
     }
 
 
-@router.get("/events")
+@router.get("/events", dependencies=[feature_gate("campus_events")])
 def events(category: EventCategory | None = None, before: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
            user: User = Depends(student), db: Session = Depends(get_db)):
     now = now_utc()
@@ -259,7 +268,7 @@ def event_fields(payload: EventDraft, user: User, now: datetime) -> dict:
             "starts_at": utc(payload.starts_at), "ends_at": utc(payload.ends_at)}
 
 
-@router.post("/events", status_code=201)
+@router.post("/events", status_code=201, dependencies=[feature_gate("campus_events")])
 def suggest_event(payload: EventDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
     now = now_utc()
@@ -283,7 +292,7 @@ def interest_notices(db: Session, event: CampusEvent, title: str, body: str):
             if (created := notice(db, attendee.user_id, title, body, "events"))]
 
 
-@router.put("/events/{event_id}")
+@router.put("/events/{event_id}", dependencies=[feature_gate("campus_events")])
 async def edit_event(event_id: str, payload: EventDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     event = manage_event(db, event_id, user)
     now = now_utc()
@@ -307,7 +316,7 @@ async def edit_event(event_id: str, payload: EventDraft, user: User = Depends(st
     return event_out(event, None, now)
 
 
-@router.post("/events/{event_id}/publish")
+@router.post("/events/{event_id}/publish", dependencies=[feature_gate("campus_events")])
 def publish_event(event_id: str, user: User = Depends(student), db: Session = Depends(get_db)):
     event = manage_event(db, event_id, user)
     now = now_utc()
@@ -318,7 +327,7 @@ def publish_event(event_id: str, user: User = Depends(student), db: Session = De
     return event_out(event, None, now)
 
 
-@router.post("/events/{event_id}/cancel")
+@router.post("/events/{event_id}/cancel", dependencies=[feature_gate("campus_events")])
 async def cancel_event(event_id: str, user: User = Depends(student), db: Session = Depends(get_db)):
     event = manage_event(db, event_id, user)
     now = now_utc()
@@ -347,7 +356,7 @@ async def cancel_event(event_id: str, user: User = Depends(student), db: Session
     return event_out(event, None, now)
 
 
-@router.put("/events/{event_id}/interest")
+@router.put("/events/{event_id}/interest", dependencies=[feature_gate("campus_events")])
 def set_interest(event_id: str, payload: InterestDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
     event = event_row(db, event_id, user)
@@ -378,7 +387,7 @@ def withdraw_interest(event_id: str, user: User = Depends(student), db: Session 
         db.commit()
 
 
-@router.get("/events/{event_id}/partners")
+@router.get("/events/{event_id}/partners", dependencies=[feature_gate("campus_events")])
 def event_partners(event_id: str, after: int = Query(0, ge=0), user: User = Depends(student), db: Session = Depends(get_db)):
     event = event_row(db, event_id, user)
     own = db.get(EventInterest, (event.id, user.id))
@@ -433,6 +442,7 @@ def request_out(row: CampusRequest, viewer: User, peer: User, now: datetime) -> 
 @router.post("/requests", status_code=201)
 async def send_request(payload: RequestDraft, user: User = Depends(student), db: Session = Depends(get_db)):
     write(db, user)
+    require(availability(db, user.campus_id), CAMPUS_KINDS[payload.kind])
     now = now_utc()
     peer = db.get(User, payload.target_user_id)
     if not pair_allowed(db, user, peer, payload.intention):
@@ -462,7 +472,7 @@ async def send_request(payload: RequestDraft, user: User = Depends(student), db:
         expires_at=min(end, now + timedelta(days=2)),
     )
     db.add(row)
-    alert = notice(db, peer.id, "New campus invitation", "Open Campus Hub to decide if you want to connect.")
+    alert = notice(db, peer.id, "New campus invitation", "Open Campus Hub to decide if you want to connect.", kind=row.kind)
     db.commit()
     if alert:
         await push_notification(alert)
@@ -475,10 +485,13 @@ def participants(user_id: int):
 
 @router.get("/requests")
 def requests(user: User = Depends(student), db: Session = Depends(get_db)):
+    flags = availability(db, user.campus_id)
+    require(flags, *CAMPUS_KINDS.values(), any_of=True)
+    kinds = [kind for kind, flag in CAMPUS_KINDS.items() if flags[flag]]
     now = now_utc()
     blocked = get_blocked_user_ids(db, user.id)
     result = []
-    for row in db.query(CampusRequest).filter(participants(user.id)).order_by(CampusRequest.created_at.desc()).limit(60):
+    for row in db.query(CampusRequest).filter(participants(user.id), CampusRequest.kind.in_(kinds)).order_by(CampusRequest.created_at.desc()).limit(60):
         peer = db.get(User, row.recipient_id if user.id == row.sender_id else row.sender_id)
         if pair_allowed(db, user, peer, row.intention, blocked):
             result.append(request_out(row, user, peer, now))
@@ -490,6 +503,9 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
     write(db, user)
     now = now_utc()
     row, peer = authorized_request(db, request_id, user)
+    enabled = availability(db, user.campus_id)[CAMPUS_KINDS[row.kind]]
+    if not enabled and action not in {"decline", "withdraw", "end"}:
+        raise HTTPException(404, "Campus invitation not found.")
     current = state(row, now)
     sender = row.sender_id == user.id
     alerts = []
@@ -500,7 +516,7 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
                        row.topic if row.kind != "event" else None, row.event_id, now)
         row.status = "accepted"
         row.expires_at = min(end, now + timedelta(days=14)) if row.event_id else now + timedelta(days=14)
-        alerts.append(notice(db, peer.id, "Campus invitation accepted", "Your activity conversation is ready in Campus Hub."))
+        alerts.append(notice(db, peer.id, "Campus invitation accepted", "Your activity conversation is ready in Campus Hub.", kind=row.kind))
     elif action == "decline" and not sender and current == "pending":
         row.status = "declined"
     elif action == "withdraw" and sender and current == "pending":
@@ -519,7 +535,7 @@ async def respond(request_id: str, action: str, user: User = Depends(student), d
         await moment_signals({user.id, peer.id}, revoke=True)
     if action == "end":
         await ws_manager.revoke_game_views((user.id, peer.id))
-    return request_out(row, user, peer, now)
+    return request_out(row, user, peer, now) if enabled else {"id": row.id, "status": row.status}
 
 
 @router.post("/reports/{request_id}", status_code=204)
@@ -567,6 +583,9 @@ async def send_message(request_id: str, payload: CampusMessageDraft, user: User 
                        db: Session = Depends(get_db)):
     write(db, user)
     connection, peer = accepted_request(db, request_id, user)
+    if payload.music or payload.moment_id:
+        flags = availability(db, user.campus_id)
+        require(flags, "music_chemistry" if payload.music else "campus_moments")
     now = now_utc()
     content = payload.content.strip()
     if not content:
@@ -597,7 +616,7 @@ async def send_message(request_id: str, payload: CampusMessageDraft, user: User 
             alert = moment_notice(db, moment, peer, user.id, "reply", "A connection replied to your Moment",
                                   link="/campus?view=requests")
     elif first:
-        alert = notice(db, peer.id, "New campus conversation message", "Open Campus Hub to read your message.")
+        alert = notice(db, peer.id, "New campus conversation message", "Open Campus Hub to read your message.", kind=connection.kind)
     db.flush()
     if payload.music:
         music = share_record(db, payload.music, user.id, now)

@@ -5,6 +5,7 @@ import { ToastHost } from "@/components/ToastHost";
 import { LandingAuthPage } from "@/pages/LandingAuthPage";
 import { useAuthStore } from "@/stores/authStore";
 import { apiFetch } from "@/lib/api";
+import { campusFeatures, useFeatureConfiguration } from "@/lib/features";
 import type { Profile } from "@/types/api";
 
 function warmRoute(importRoute: () => Promise<{ default: ComponentType }>) {
@@ -65,9 +66,17 @@ function RouteView({ children }: { children: ReactNode }) {
   </RouteError>;
 }
 
+function OptionalRoute({ features, children }: { features: string[]; children: ReactNode }) {
+  const configuration = useFeatureConfiguration();
+  if (configuration.isPending) return <p className="p-6" role="status">Opening page…</p>;
+  if (!features.some((feature) => configuration.data?.[feature])) return <Navigate to="/discover" replace />;
+  return <RouteView>{children}</RouteView>;
+}
+
 function AccountRoute({ onboarding = false }: { onboarding?: boolean }) {
   const { pathname } = useLocation();
   const token = useAuthStore((state) => state.accessToken);
+  useFeatureConfiguration();
   const prepareDiscovery = Boolean(token) && pathname === "/discover" && (!layoutRoute.ready() || !discoveryRoute.ready());
   const code = useQuery({
     queryKey: ["discovery-route-code"],
@@ -125,19 +134,19 @@ export function App() {
             <AppLayout />
           </Suspense></RouteError>}>
             <Route path="/discover" element={<RouteView><DiscoverPage /></RouteView>} />
-            <Route path="/double-dates" element={<RouteView><DoubleDatesPage /></RouteView>} />
-            <Route path="/moments" element={<RouteView><MomentsPage /></RouteView>} />
-            <Route path="/music" element={<RouteView><MusicPage /></RouteView>} />
-            <Route path="/date-experiences" element={<RouteView><DateExperiencesPage /></RouteView>} />
-            <Route path="/daily-question" element={<RouteView><DailyQuestionPage /></RouteView>} />
-            <Route path="/date-ideas" element={<RouteView><DateIdeasPage /></RouteView>} />
+            <Route path="/double-dates" element={<OptionalRoute features={["double_dates"]}><DoubleDatesPage /></OptionalRoute>} />
+            <Route path="/moments" element={<OptionalRoute features={["campus_moments"]}><MomentsPage /></OptionalRoute>} />
+            <Route path="/music" element={<OptionalRoute features={["music_chemistry"]}><MusicPage /></OptionalRoute>} />
+            <Route path="/date-experiences" element={<OptionalRoute features={["date_planning"]}><DateExperiencesPage /></OptionalRoute>} />
+            <Route path="/daily-question" element={<OptionalRoute features={["daily_question"]}><DailyQuestionPage /></OptionalRoute>} />
+            <Route path="/date-ideas" element={<OptionalRoute features={["campus_date_ideas"]}><DateIdeasPage /></OptionalRoute>} />
             <Route path="/notifications" element={<RouteView><NotificationsPage /></RouteView>} />
-            <Route path="/weekly-pick" element={<RouteView><WeeklyPickPage /></RouteView>} />
-            <Route path="/blind-match" element={<RouteView><BlindMatchPage /></RouteView>} />
+            <Route path="/weekly-pick" element={<OptionalRoute features={["weekly_pick"]}><WeeklyPickPage /></OptionalRoute>} />
+            <Route path="/blind-match" element={<OptionalRoute features={["blind_match"]}><BlindMatchPage /></OptionalRoute>} />
             <Route path="/likes" element={<RouteView><LikesPage /></RouteView>} />
             <Route path="/secret-crush" element={<RouteView><SecretCrushPage /></RouteView>} />
-            <Route path="/campus" element={<RouteView><CampusHubPage /></RouteView>} />
-            <Route path="/activities" element={<RouteView><ActivitiesPage /></RouteView>} />
+            <Route path="/campus" element={<OptionalRoute features={[...campusFeatures]}><CampusHubPage /></OptionalRoute>} />
+            <Route path="/activities" element={<OptionalRoute features={["hangouts"]}><ActivitiesPage /></OptionalRoute>} />
             <Route path="/chat" element={<RouteView><ChatPage /></RouteView>} />
             <Route path="/chat/:matchId" element={<RouteView><ChatPage /></RouteView>} />
             <Route path="/profile" element={<RouteView><ProfilePage /></RouteView>} />
