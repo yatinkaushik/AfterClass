@@ -94,7 +94,7 @@ test("register, verify, sign in and recover a password against the local API", a
   await registration.getByLabel("Campus", { exact: true }).selectOption("srm-ktr");
   await registration.getByLabel("Institutional email").fill(email);
   await registration.getByLabel("Display name").fill("Fictional Landing Tester");
-  await registration.getByLabel("Campus handle").fill(account);
+  await expect(registration.getByLabel(/handle|username/i)).toHaveCount(0);
   await registration.getByLabel("Department").fill("Computer Science");
   await registration.getByLabel("Graduation year").fill("2027");
   await registration.getByLabel("Date of birth").fill("2003-01-10");

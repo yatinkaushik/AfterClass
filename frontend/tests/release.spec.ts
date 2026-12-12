@@ -85,12 +85,13 @@ test("release screens fit phones, tablet and desktop in both themes", async ({ p
   await expect(page.getByRole("heading", { name: "Discovery visibility" })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
-  const bell = page.getByRole("button", { name: "Notifications", exact: true });
-  await bell.click();
-  await page.getByRole("link", { name: "Open notification centre" }).focus();
-  await page.keyboard.press("Escape");
-  await expect(bell).toBeFocused();
-  await expect(page.getByRole("region", { name: "Notification preview" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Notifications", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  const centre = page.getByRole("link", { name: "Open notification centre" });
+  await centre.focus();
+  await expect(centre).toBeFocused();
+  await centre.press("Enter");
+  await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
 
   await page.goto("/chat");
   await page.getByRole("link", { name: /Meera Nair/ }).click();

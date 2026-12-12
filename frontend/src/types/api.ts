@@ -59,7 +59,6 @@ export interface Profile {
   poll?: ProfilePoll | null;
   voice?: VoicePrompt | null;
   user_id: number;
-  handle: string;
   display_name: string;
   gender: string;
   pronouns: string | null;
@@ -113,7 +112,6 @@ export interface DiscoveryCard {
   voice?: VoicePrompt | null;
   poll_context?: { question: string; answer: string } | null;
   user_id: number;
-  handle: string;
   display_name: string;
   age: number;
   gender: string;
@@ -147,7 +145,6 @@ export interface LikeCard extends DiscoveryCard {
 
 export interface MatchUserPreview {
   user_id: number;
-  handle: string;
   display_name: string;
   department: string | null;
   graduation_year: number | null;
@@ -174,11 +171,11 @@ export interface MatchItem {
 
 export interface SecretCrushItem {
   id: number;
-  target_handle: string;
+  display_name: string;
   is_revealed: boolean;
   revealed_at: string | null;
   created_at: string;
-  matched_user: { handle: string; display_name: string; photo_url: string | null } | null;
+  matched_user: { display_name: string; photo_url: string | null } | null;
   match_id: number | null;
   new_reveal: boolean;
 }
@@ -273,7 +270,7 @@ export interface ReportItem {
   id: number;
   reporter_id: number;
   reported_user_id: number;
-  reported_handle: string;
+  reported_name: string;
   category: string;
   details: string;
   status: string;

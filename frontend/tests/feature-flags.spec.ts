@@ -19,6 +19,8 @@ test("Launch V1 and Full Experience share the same account and respond to live r
   await expect(page.getByRole("link", { name: "Weekly Pick", exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Discovery collections" }).getByRole("button")).toHaveText(["For You", "Most Compatible"]);
   const navLabels = ["Discover", "Likes", "Secret Crush", "Chats", "Profile"];
+  const received = await page.request.get("/api/v1/discovery/likes-received", { headers });
+  const unseen = (await received.json()).filter((card: {unread: boolean}) => card.unread).length;
   for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     for (const theme of ["light", "dark"]) {
@@ -26,7 +28,19 @@ test("Launch V1 and Full Experience share the same account and respond to live r
       if (await themeSwitch.isVisible()) await themeSwitch.click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       const visible = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link");
-      await expect(visible).toHaveText(navLabels);
+      await expect(visible).toHaveCount(navLabels.length);
+      for (const [index, label] of navLabels.entries()) {
+        await expect(visible.nth(index)).toHaveAccessibleName(label);
+      }
+      // Check visible labels separately from the live unread counters.
+      expect(await visible.evaluateAll(links => links.map(link => {
+        const copy = link.cloneNode(true) as HTMLElement;
+        copy.querySelector(".ac-tab-badge")?.remove();
+        return copy.textContent?.trim();
+      }))).toEqual(navLabels);
+      if (unseen) await expect(visible.nth(1)).toHaveAttribute("aria-description", unseen + " unread");
+      else await expect(visible.nth(1)).not.toHaveAttribute("aria-description", /unread/);
+      if (width === 390) await page.screenshot({ path: "playwright-report/round2/launch-" + theme + ".png" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
   }

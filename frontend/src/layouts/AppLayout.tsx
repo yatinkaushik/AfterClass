@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Bell,
   EyeOff,
   Flame,
   Heart,
@@ -16,13 +15,11 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { clearMomentDrafts } from "@/lib/momentDrafts";
-import { useVisibleDeadline } from "@/hooks/useVisibleDeadline";
-import { NotificationList } from "@/components/NotificationList";
 import "@/styles/likes.css";
 import { BrandMark } from "@/components/BrandMark";
 import { useRealtimeSocket } from "@/hooks/useWebSocket";
 import { useAuthStore } from "@/stores/authStore";
-import type { NotificationItem, Profile } from "@/types/api";
+import type { Profile } from "@/types/api";
 
 const pageTitles: Record<string, string> = {
   "/discover": "Discover", "/likes": "Likes", "/secret-crush": "Secret Crush", "/chat": "Chats", "/profile": "Your profile",
@@ -41,11 +38,8 @@ export function AppLayout() {
   const toggleTheme = useAuthStore((s) => s.toggleTheme);
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const logout = useAuthStore((s) => s.logout);
-  const [showNotifs, setShowNotifs] = useState(false);
   const main = useRef<HTMLElement>(null);
   const previousPage = useRef(pathname);
-  const notificationArea = useRef<HTMLDivElement>(null);
-  const notificationTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const title = inConversation ? "Conversation" : pageTitles[pathname];
@@ -54,18 +48,8 @@ export function AppLayout() {
       main.current?.focus({ preventScroll: true });
     }
     previousPage.current = pathname;
-    setShowNotifs(false);
     return () => { document.title = "AfterClass"; };
   }, [pathname, inConversation]);
-
-  useEffect(() => {
-    if (!showNotifs) return;
-    function dismissOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !notificationArea.current?.contains(event.target)) setShowNotifs(false);
-    }
-    document.addEventListener("pointerdown", dismissOutside);
-    return () => document.removeEventListener("pointerdown", dismissOutside);
-  }, [showNotifs]);
 
   const { data: profile } = useQuery({
     queryKey: ["me"],
@@ -74,16 +58,32 @@ export function AppLayout() {
   const userId = profile?.user_id;
   useEffect(() => { if (userId) clearMomentDrafts(userId); }, [userId]);
 
-  const inbox = useQuery({
-    queryKey: ["notifications"],
-    queryFn: () => apiFetch<NotificationItem[]>("/api/v1/notifications"),
-    refetchInterval: 30000,
+  const { data: indicators } = useQuery({
+    queryKey: ["notifications", "indicators"],
+    queryFn: ({ signal }) => apiFetch<Record<string, boolean | number>>("/api/v1/notifications/indicators", { signal }),
+    staleTime: 0,
   });
-
-  const now = useVisibleDeadline((inbox.data ?? []).map(row => row.expires_at));
-  const notifications = (inbox.data ?? []).filter(row => !row.expires_at || Date.parse(row.expires_at) > now);
-  const unreadNotifs = notifications.filter((n) => !n.is_read).length;
-
+  const client = useQueryClient();
+  const section = pathname.slice(1);
+  const visibleUpdate = indicators?.[section] === true;
+  useEffect(() => {
+    if (!visibleUpdate || !["discover", "secret-crush"].includes(section)) return;
+    function acknowledge() {
+      if (document.hidden) return;
+      void apiFetch("/api/v1/notifications/seen/" + section, { method: "POST" })
+        .then(() => client.invalidateQueries({ queryKey: ["notifications"] })).catch(() => {});
+    }
+    acknowledge();
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => document.removeEventListener("visibilitychange", acknowledge);
+  }, [section, visibleUpdate, client]);
+  function badge(to: string) {
+    const count = indicators?.[to.slice(1)];
+    if (!count) return null;
+    return <span className="ac-tab-badge" aria-hidden="true">
+      {typeof count === "number" && (count > 99 ? "99+" : count)}
+    </span>;
+  }
   const navItems = [
     { to: "/discover", label: "Discover", icon: Flame },
     { to: "/likes", label: "Likes", icon: Heart },
@@ -125,6 +125,9 @@ export function AppLayout() {
           {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
+              aria-label={label}
+              aria-description={indicators?.[to.slice(1)] ? (typeof indicators[to.slice(1)] === "number"
+                ? `${Number(indicators[to.slice(1)]) > 99 ? "99+" : indicators[to.slice(1)]} unread` : "New update") : undefined}
               to={to}
               className={({ isActive }) =>
                 `flex min-h-11 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition ${
@@ -134,7 +137,7 @@ export function AppLayout() {
                 }`
               }
             >
-              <Icon className="h-4 w-4" />
+              <span className="relative"><Icon className="h-4 w-4" />{badge(to)}</span>
               {label}
             </NavLink>
           ))}
@@ -169,7 +172,7 @@ export function AppLayout() {
           <div className="hidden text-xs text-[var(--ac-muted)] lg:block">
             {profile ? (
               <span>
-                Signed in as <strong className="text-[var(--ac-text)]">@{profile.handle}</strong> ·{" "}
+                Signed in as <strong className="text-[var(--ac-text)]">{profile.display_name}</strong> ·{" "}
                 {profile.campus.name}
               </span>
             ) : (
@@ -177,15 +180,7 @@ export function AppLayout() {
             )}
           </div>
 
-          <div ref={notificationArea} className="relative flex items-center gap-2"
-            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowNotifs(false); }}
-            onKeyDown={(event) => {
-            if (event.key === "Escape" && showNotifs) {
-              event.preventDefault();
-              setShowNotifs(false);
-              notificationTrigger.current?.focus();
-            }
-          }}>
+          <div className="relative flex items-center gap-2">
             <button
               type="button"
               onClick={toggleTheme}
@@ -198,35 +193,6 @@ export function AppLayout() {
               <NavLink to="/admin" aria-label="Admin" className="grid size-11 place-items-center rounded-xl lg:hidden">
                 <ShieldCheck className="h-5 w-5" />
               </NavLink>
-            )}
-            <button
-              ref={notificationTrigger}
-              onClick={() => setShowNotifs((v) => !v)}
-              className="ac-control relative grid size-11 place-items-center rounded-xl"
-              aria-label="Notifications"
-              aria-describedby={unreadNotifs ? "app-unread-count" : undefined}
-              aria-controls={showNotifs ? "app-notification-preview" : undefined}
-              aria-expanded={showNotifs}
-            >
-              <Bell className="h-4 w-4" />
-              {unreadNotifs > 0 && (
-                <>
-                  <span id="app-unread-count" className="sr-only">{unreadNotifs} unread</span>
-                  <span className="ac-notification-count" aria-hidden="true">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>
-                </>
-              )}
-            </button>
-
-            {showNotifs && (
-              <section id="app-notification-preview" aria-label="Notification preview"
-                className="engagement-popup absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] ac-panel rounded-2xl p-3 shadow-2xl">
-                <Link className="interaction-button mb-2" to="/notifications" onClick={() => setShowNotifs(false)}>Open notification centre</Link>
-                <div className="ac-notification-scroll">
-                  {inbox.isPending && <p role="status">Loading notifications…</p>}
-                  {inbox.isError && <><p role="alert">Couldn’t load notifications.</p><button onClick={() => void inbox.refetch()}>Try again</button></>}
-                  {inbox.data && <NotificationList rows={notifications} onNavigate={() => setShowNotifs(false)} compact />}
-                </div>
-              </section>
             )}
           </div>
         </header>
@@ -241,6 +207,9 @@ export function AppLayout() {
         {navItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
+              aria-label={label}
+              aria-description={indicators?.[to.slice(1)] ? (typeof indicators[to.slice(1)] === "number"
+                ? `${Number(indicators[to.slice(1)]) > 99 ? "99+" : indicators[to.slice(1)]} unread` : "New update") : undefined}
             to={to}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-semibold ${
@@ -248,7 +217,7 @@ export function AppLayout() {
               }`
             }
           >
-            <Icon className="h-5 w-5" />
+            <span className="relative"><Icon className="h-5 w-5" />{badge(to)}</span>
             {label}
           </NavLink>
         ))}

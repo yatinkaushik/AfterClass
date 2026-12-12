@@ -28,6 +28,26 @@ export function useRealtimeSocket() {
     const invalidate = (...keys: string[]) => keys.forEach((key) => {
       void queryClient.invalidateQueries({ queryKey: [key] });
     });
+    // A hint can arrive while the first HTTP snapshot is in flight. React Query
+    // coalesces that fetch, so queue a second snapshot after it settles.
+    const pending = new Map<number, () => void>();
+    function syncThread(id: number) {
+      if (!Number.isSafeInteger(id) || pending.has(id)) return;
+      const queryKey = ["messages", id];
+      const initial = queryClient.getQueryState(queryKey);
+      if (initial?.fetchStatus === "fetching" && !initial.data) {
+        const off = queryClient.getQueryCache().subscribe(({ query }) => {
+          if (query.queryKey[0] !== "messages" || query.queryKey[1] !== id ||
+              query.queryKey.length !== 2 || query.state.fetchStatus !== "idle") return;
+          off();
+          pending.delete(id);
+          if (!stopped) void queryClient.invalidateQueries({ queryKey });
+        });
+        pending.set(id, off);
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey });
+    }
     function revokeMoments() {
       for (const key of ["feed", "preview", "item", "mine", "connections"]) {
         void queryClient.resetQueries({ queryKey: ["moments", key] });
@@ -49,17 +69,22 @@ export function useRealtimeSocket() {
 
     function connect() {
       if (stopped) return;
+      window.clearTimeout(retry);
+      window.clearInterval(heartbeat);
+      const previous = socket.current;
       const current = new WebSocket(url);
+      previous?.close();
       socket.current = current;
       let lastPong = Date.now();
       current.onopen = () => {
-        if (stopped) return;
+        if (stopped || socket.current !== current) return;
+        lastPong = Date.now();
         attempt = 0;
         if (connectedBefore) {
           invalidate("release-features");
           revokeMoments();
           revalidateExperiences();
-          for (const key of ["messages", "message-search", "chat-context", "games", "double-dates",
+          for (const key of ["message-search", "chat-context", "games", "double-dates",
             "discovery", "weekly-pick"]) {
             void queryClient.resetQueries({ queryKey: [key] });
           }
@@ -70,12 +95,15 @@ export function useRealtimeSocket() {
           "notifications", "likes", "secret-crushes", "blind-match", "games", "campus-hub", "double-dates", "moments", "experiences");
         heartbeat = window.setInterval(() => {
           if (current.readyState !== WebSocket.OPEN) return;
-          if (Date.now() - lastPong > 45_000) current.close();
+          if (Date.now() - lastPong > 45_000) {
+            setConnection("reconnecting");
+            connect();
+          }
           else current.send(JSON.stringify({ type: "ping" }));
         }, 15_000);
       };
       current.onmessage = ({ data }) => {
-        if (stopped) return;
+        if (stopped || socket.current !== current) return;
         try {
           const event = JSON.parse(data);
           switch (event.type) {
@@ -89,8 +117,8 @@ export function useRealtimeSocket() {
               }
               break;
             case "conversation_updated":
+              syncThread(event.payload.match_id);
               invalidate("matches", "match-summary", "message-search", "notifications");
-              void queryClient.invalidateQueries({ queryKey: ["messages", event.payload.match_id] });
               break;
             case "conversation_closed":
             case "message_visibility_changed": {
@@ -102,7 +130,7 @@ export function useRealtimeSocket() {
                 invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "notifications"));
               break;
             }
-            case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes", "games"); break;
+            case "conversations_changed": invalidate("matches", "messages", "match-summary", "message-search", "chat-context", "likes", "games", "notifications"); break;
             case "games_changed": invalidate("games", "experiences", "messages"); break;
             case "experiences_changed": invalidate("experiences", "games", "messages"); break;
             case "experience_access_changed":
@@ -130,7 +158,7 @@ export function useRealtimeSocket() {
               typingTimer = window.setTimeout(() => setTyping(undefined), 3800);
               break;
             case "blind_match_changed": invalidate("blind-match"); revokeMoments(); break;
-            case "likes_changed": invalidate("likes", "matches"); break;
+            case "likes_changed": invalidate("likes", "notifications"); break;
             case "secret_crush_reveal": invalidate("secret-crushes", "likes", "matches", "notifications"); break;
             case "notification": invalidate("notifications"); break;
           }
@@ -139,13 +167,15 @@ export function useRealtimeSocket() {
         }
       };
       current.onclose = ({ code }) => {
+        if (socket.current !== current) return;
         window.clearInterval(heartbeat);
-        if (socket.current === current) socket.current = null;
+        socket.current = null;
+        console.debug("AfterClass socket closed", code, document.visibilityState);
         if (stopped) return;
         setTyping(undefined);
         if (code === 4401) {
           void useAuthStore.getState().recoverSession().then((result) => {
-            if (result === "unavailable" && !stopped) {
+            if (result !== "anonymous" && !stopped && !socket.current) {
               setConnection("reconnecting");
               retry = window.setTimeout(connect, Math.min(1000 * 2 ** attempt++, 15000));
             }
@@ -157,9 +187,26 @@ export function useRealtimeSocket() {
       };
     }
 
+    function resume() {
+      if (document.hidden || !navigator.onLine || stopped) return;
+      // A mobile OS may suspend timers without closing the old TCP connection.
+      setConnection("reconnecting");
+      connect();
+      invalidate("messages", "matches", "notifications");
+    }
+    function pageShown(event: PageTransitionEvent) {
+      if (event.persisted) resume();
+    }
+    window.addEventListener("pageshow", pageShown);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
     connect();
     return () => {
+      window.removeEventListener("pageshow", pageShown);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
       stopped = true;
+      pending.forEach(off => off());
       window.clearTimeout(retry);
       window.clearTimeout(typingTimer);
       window.clearInterval(heartbeat);

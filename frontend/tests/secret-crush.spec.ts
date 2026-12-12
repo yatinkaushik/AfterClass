@@ -37,7 +37,7 @@ test("five crush slots in both themes at all four requested sizes", async ({ pag
       await add.focus();
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Add a Secret Crush" });
-      await expect(dialog.getByLabel("Campus handle")).toBeFocused();
+      await expect(dialog.getByLabel("Display name")).toBeFocused();
       const bounds = (await dialog.boundingBox())!;
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.y).toBeGreaterThanOrEqual(0);
@@ -64,22 +64,22 @@ test("private additions, mutual reveal, refresh and conversation from independen
     async function add(slot: number, handle: string) {
       const dialog = page.getByRole("dialog", { name: "Add a Secret Crush" });
       if (!(await dialog.isVisible())) await page.getByRole("button", { name: `Add a crush to slot ${slot}` }).click();
-      await dialog.getByLabel("Campus handle").fill(handle);
+      await dialog.getByLabel("Display name").fill(handle);
       await dialog.getByRole("button", { name: "Add Secret Crush" }).click();
     }
 
-    await add(1, " @AARAV.CSE ");
-    await expect(page.getByRole("alert")).toHaveText("You cannot add your own handle.");
+    await add(1, " Aarav Sharma ");
+    await expect(page.getByRole("alert")).toHaveText("You cannot add yourself.");
     await add(1, "fictional.unknown");
-    await expect(page.getByRole("status")).toHaveText("Handle saved privately.");
-    await expect(page.getByText("@fictional.unknown", { exact: true })).toBeVisible();
+    await expect(page.getByRole("status")).toHaveText("Name saved privately.");
+    await expect(page.getByText("fictional.unknown", { exact: true })).toBeVisible();
     await add(2, "FICTIONAL.UNKNOWN");
-    await expect(page.getByRole("alert")).toHaveText("That handle is already in your private list.");
+    await expect(page.getByRole("alert")).toHaveText("Already in your private list.");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Remove @fictional.unknown" }).click();
-    await expect(page.getByText("@fictional.unknown", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove fictional.unknown" }).click();
+    await expect(page.getByText("fictional.unknown", { exact: true })).toHaveCount(0);
 
-    await add(1, "ananya.ece");
+    await add(1, "Ananya Iyer");
     const reveal = page.getByRole("dialog", { name: "It’s mutual." });
     await expect(reveal.getByText(/Ananya Iyer/)).toBeVisible();
     await expect(reveal.locator(".crush-celebrate")).toHaveCSS("animation-name", "crush-arrive");
@@ -88,19 +88,19 @@ test("private additions, mutual reveal, refresh and conversation from independen
     await page.screenshot({ path: "playwright-report/phase-2l/crush-390x844-reveal-dark.png" });
     await expect(recipient.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
     await expect(recipient.getByText(/Secret Crush Mutual Reveal!/)).toHaveCount(0);
-    await recipient.getByRole("button", { name: "Notifications" }).click();
-    await expect(recipient.getByText("A Secret Crush is mutual", { exact: true })).toHaveCount(1);
-    await recipient.getByRole("button", { name: "Notifications" }).click();
+    const nav = recipient.getByRole("link", { name: "Secret Crush", exact: true });
+    await expect(nav).toHaveAttribute("aria-description", "New update");
     await openCrush(recipient);
+    await expect(nav).not.toHaveAttribute("aria-description", "New update");
     await expect(recipient.getByText(/Mutual Reveal! Aarav/)).toBeVisible();
     await expect(recipient.getByRole("dialog")).toBeHidden();
 
     await page.reload();
     await expect(page.getByText(/Mutual Reveal! Ananya/)).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await page.getByRole("button", { name: "Remove @ananya.ece" }).click();
+    await page.getByRole("button", { name: "Remove Ananya Iyer" }).click();
     await expect(page.getByText(/Mutual Reveal! Ananya/)).toHaveCount(0);
-    await add(1, "ananya.ece");
+    await add(1, "Ananya Iyer");
     await expect(page.getByText(/Mutual Reveal! Ananya/)).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
     await page.getByRole("button", { name: "View reveal" }).click();

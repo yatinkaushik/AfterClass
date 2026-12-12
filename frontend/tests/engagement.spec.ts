@@ -69,7 +69,7 @@ test("campus extras preserve answers, authorize chat drafts and save inbox prefe
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(/^Coffee and a campus catch-up/);
     await expect(page.getByRole("listitem").filter({ hasText: /Coffee and a campus catch-up/ })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    await page.getByRole("link", { name: "Profile", exact: true }).click();
     await page.getByRole("link", { name: "Open notification centre" }).click();
     const messages = page.getByRole("checkbox", { name: "Messages", exact: true });
     await expect(messages).toBeChecked();

@@ -4,7 +4,7 @@ import secrets
 from time import monotonic
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -241,7 +241,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         )
 
     # Serialize closed-beta capacity & invite redemption atomically
-    if (settings.BETA_INVITE_ONLY or settings.BETA_MAX_USERS > 0) and db.get_bind().dialect.name == "sqlite":
+    if db.get_bind().dialect.name == "sqlite":
         db.commit()
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
@@ -296,10 +296,6 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
-    if db.query(Profile).filter(Profile.handle == payload.handle).first():
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This campus handle is already taken.")
-
     user = User(
         email=payload.email,
         password_hash=hash_password(payload.password),
@@ -313,7 +309,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
     profile = Profile(
         user_id=user.id,
-        handle=payload.handle,
+        handle=uuid4().hex,
         display_name=payload.display_name.strip(),
         gender=payload.gender,
         interested_in_json=["all"],
@@ -367,6 +363,7 @@ def verify_email(payload: VerifyEmailRequest, request: Request, response: Respon
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
 
     user.is_verified = True
+    user.email_verified_at = datetime.now(timezone.utc)
     db.commit()
 
     return _start_browser_session(user, request, response)
@@ -553,6 +550,11 @@ async def reset_password(payload: ResetPasswordRequest, request: Request, db: Se
     db.commit()
     await ws_manager.close_invalid(user.id)
     return {"message": "Password updated successfully. You can now sign in."}
+
+
+@router.post("/dev-outbox")
+def read_dev_code(email: str = Body(..., embed=True, min_length=5, max_length=255)) -> list[dict]:
+    return dev_outbox(email)
 
 
 @router.get("/dev-outbox")

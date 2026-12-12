@@ -96,7 +96,7 @@ Poll choices are local until sent as a contextual swipe. The stored question and
 4. **Local Rate Limiting**:
    - Database-backed fixed-window rate limiter (`rate_limits` table) on `/auth/register`, `/auth/login`, and `/auth/resend`.
 5. **Privacy-by-Design**:
-   - **Incognito Discovery**: Users with `is_incognito=True` are excluded from the general discovery feed and handle lookups; they are only visible to users they explicitly like.
+   - **Incognito Discovery**: Incognito profiles are excluded from general discovery and Secret Crush name choices. Existing connection and explicit-like visibility rules still apply.
    - **Secret Crush**: Unrevealed entries never notify or expose the target.
    - **EXIF Stripping**: Pillow re-encodes uploaded photos to WebP, stripping GPS/camera EXIF metadata.
    - **Bidirectional Blocking**: Blocking hides profiles, deactivates matches, and prevents activity/crush interactions.

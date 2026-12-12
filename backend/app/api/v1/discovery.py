@@ -69,7 +69,6 @@ def _to_card(
         voice=voice,
         attributes={key: values for key, values in public.items() if key not in ('hobbies', 'intent')},
         poll_context=poll_context,
-        handle=target_profile.handle,
         display_name=target_profile.display_name,
         pronouns=target_profile.pronouns,
         age=calculate_age(target_user.birth_date),
@@ -247,6 +246,8 @@ def _list_likes(db: Session, viewer: User, incoming: bool) -> list[LikeCardOut]:
     blocked = get_blocked_user_ids(db, viewer.id)
     cards = []
     for swipe in rows:
+        if (swipe.liked_item_type == "moment" and not flags["campus_moments"]) or (swipe.liked_item_type == "daily_answer" and not flags["daily_question"]):
+            continue
         other_id = swipe.from_user_id if incoming else swipe.to_user_id
         target = db.get(User, other_id)
         if not _available_profile(viewer, target, blocked, incoming or bool(_positive_swipe(db, other_id, viewer.id))):
@@ -303,7 +304,7 @@ def _start_interaction_write(db: Session) -> None:
 
 
 @router.post("/likes-received/{sender_id}/seen", status_code=204)
-def mark_like_seen(
+async def mark_like_seen(
     sender_id: int,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -313,6 +314,7 @@ def mark_like_seen(
     if swipe and not swipe.seen_at:
         swipe.seen_at = datetime.now(timezone.utc)
     db.commit()
+    await ws_manager.send_to_user(current_user.id, "likes_changed", {})
 
 
 @router.delete("/likes-sent/{target_id}", status_code=204)
@@ -523,6 +525,7 @@ async def swipe_user(
         await push_notification(notification)
     if payload.action in POSITIVE_ACTIONS:
         await ws_manager.send_to_user(target.id, "likes_changed", {})
+    await ws_manager.send_to_user(current_user.id, "likes_changed", {})
     if result.match_id:
         await ws_manager.send_to_user(current_user.id, "conversation_updated", {"match_id": result.match_id})
         await ws_manager.send_to_user(target.id, "conversation_updated", {"match_id": result.match_id})

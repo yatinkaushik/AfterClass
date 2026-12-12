@@ -492,14 +492,13 @@ def delete_voice(user: User = Depends(get_current_verified_user), db: Session = 
     return serialize_profile(user, profile)
 
 
-@router.get("/by-handle/{handle}", response_model=DiscoveryCardOut)
-def get_by_handle(
-    handle: str,
+@router.get("/card/{user_id}", response_model=DiscoveryCardOut)
+def get_card(
+    user_id: int,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> DiscoveryCardOut:
-    clean = handle.strip().lstrip("@").lower()
-    profile = db.query(Profile).filter(Profile.handle == clean).first()
+    profile = db.query(Profile).filter(Profile.user_id == user_id).first() if 0 < user_id < 2**63 else None
     if not profile or not current_user.profile or (
         profile.user_id != current_user.id
         and not _available_profile(current_user, profile.user, get_blocked_user_ids(db, current_user.id), False)
@@ -552,6 +551,7 @@ def export_my_data(
     profile = db.query(Profile).filter(Profile.user_id == current_user.id).first()
     return {
         "email": current_user.email,
+        "email_verified_at": current_user.email_verified_at,
         "created_at": current_user.created_at.isoformat(),
         "campus": current_user.campus.name,
         "profile": serialize_profile(current_user, profile).model_dump() if profile else None,

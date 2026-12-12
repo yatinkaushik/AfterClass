@@ -149,8 +149,8 @@ export function ProfilePage() {
     queryFn: () => apiFetch<MatchUserPreview[]>("/api/v1/safety/blocks"),
   });
   const preview = useQuery({
-    queryKey: ["profile-preview", profile?.handle], enabled: panel === "preview" && !!profile?.handle,
-    queryFn: () => apiFetch<DiscoveryCard>(root + "/by-handle/" + encodeURIComponent(profile!.handle)),
+    queryKey: ["profile-preview", profile?.user_id], enabled: panel === "preview" && !!profile?.user_id,
+    queryFn: () => apiFetch<DiscoveryCard>(root + "/card/" + profile!.user_id),
   });
 
   async function run(action: () => Promise<void>, success: string, close = false) {
@@ -241,6 +241,7 @@ export function ProfilePage() {
       <button className="interaction-button" aria-pressed={mode === "privacy"} onClick={() => setMode("privacy")}>Privacy &amp; safety</button>
       <button className="interaction-button profile-signout" onClick={() => show("signout")}>Sign out</button>
     </nav>
+    <Link className="interaction-button" to="/notifications">Open notification centre</Link>
     {status && <p className="profile-notice" role="status">{status}</p>}
     {error && !panel && <p className="profile-error" role="alert">{error}</p>}
     {mode === "profile" ? <>

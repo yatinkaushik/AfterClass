@@ -41,6 +41,8 @@ All screenshots use isolated fictional demo profiles, illustrated avatars, and f
 - **Operations** · Docker and Nginx provide production-style container and reverse-proxy templates. The supported local workflow runs directly on loopback.
 - **Tests** · Pytest, Vitest and Playwright Chromium.
 
+Launch V1 uses non-unique display names and five navigation tabs. Unread counts appear on Likes and Chats. Open the notification centre from Profile for account and safety notices. See the [mobile testing notes](docs/PHYSICAL_MOBILE_FOLLOWUP.md) for chat recovery, private identity and device verification limits.
+
 The [architecture guide](docs/ARCHITECTURE.md) diagrams the system, authentication, messaging, matching and protected media.
 
 ## Local development

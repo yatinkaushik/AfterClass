@@ -1,5 +1,11 @@
-from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
+from sqlalchemy import exists, or_, and_
+from sqlalchemy.orm import Session, aliased, joinedload
+from app.models import Swipe
+from app.matching.discovery import POSITIVE_ACTIONS, available_profile
+from app.utils.profile_helpers import get_blocked_user_ids
+from app.websocket.manager import ws_manager
+from app.api.v1.secret_crush import list_secret_crushes
 
 from app.core.database import get_db
 from app.models import Match, Message, Notification, User
@@ -75,7 +81,10 @@ def list_notifications(
     experience_notices = allowed_experience_notices(
         db, current_user, [row.id for row in rows if row.type == "experience"], utcnow(),
     )
+    reveals = reveal_links(db, current_user) if any(row.type == "secret_crush" for row in rows) else []
     for row in rows:
+        if row.type == "secret_crush" and row.link not in reveals:
+            continue
         link = row.link or ""
         kind = link.split("&kind=", 1)[-1] if "&kind=" in link else None
         if ((link.startswith("/activities") and not flags["hangouts"])
@@ -109,6 +118,79 @@ def list_notifications(
     return result
 
 
+def unread_likes(db: Session, viewer: User, flags: dict[str, bool]) -> int:
+    mine = aliased(Swipe)
+    pairs = exists().where(or_(
+        and_(Match.user1_id == viewer.id, Match.user2_id == User.id),
+        and_(Match.user2_id == viewer.id, Match.user1_id == User.id),
+    ))
+    incoming = db.query(User).join(Swipe, Swipe.from_user_id == User.id).options(joinedload(User.profile)).filter(
+        Swipe.to_user_id == viewer.id, Swipe.seen_at.is_(None), Swipe.action.in_(POSITIVE_ACTIONS),
+        User.campus_id == viewer.campus_id, ~pairs,
+        ~exists().where(and_(mine.from_user_id == viewer.id, mine.to_user_id == User.id)),
+    )
+    for kind, flag in (("moment", "campus_moments"), ("daily_answer", "daily_question")):
+        if not flags[flag]:
+            incoming = incoming.filter(or_(Swipe.liked_item_type.is_(None), Swipe.liked_item_type != kind))
+    blocked = get_blocked_user_ids(db, viewer.id)
+    count = 0
+    for user in incoming.yield_per(64):
+        if available_profile(viewer, user, blocked, True):
+            count += 1
+            if count >= 100:
+                break
+    return count
+
+
+def reveal_links(db: Session, user: User) -> list[str]:
+    return [f"/chat/{entry.match_id}" for entry in list_secret_crushes(Response(), user, db) if entry.is_revealed]
+
+
+@router.get("/indicators")
+def indicators(current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)):
+    read_snapshot(db)
+    viewer = current_user
+    flags = availability(db, viewer.campus_id)
+    prefs = preferences(viewer.profile)
+    chats = 0
+    if chat_enabled(viewer) and prefs["message"]:
+        excluded = db.query(ConversationSettings.match_id).filter(
+            ConversationSettings.user_id == viewer.id,
+            or_(ConversationSettings.muted.is_(True), ConversationSettings.archived.is_(True)),
+        )
+        chats = db.query(Message.id).filter(
+            Message.match_id.in_(eligible_matches(db, viewer).with_entities(Match.id)),
+            Message.match_id.not_in(excluded), Message.sender_id != viewer.id,
+            Message.is_read.is_(False), Message.withdrawn_at.is_(None), ~is_hidden(viewer.id),
+        ).limit(100).count()
+    unread = db.query(Notification.id).filter_by(user_id=viewer.id, is_read=False)
+    crushes = unread.filter(Notification.type == "secret_crush")
+    return {
+        "likes": unread_likes(db, viewer, flags) if prefs["match"] else 0,
+        "chat": chats,
+        "secret-crush": bool(prefs["secret_crush"] and crushes.first() and
+                             crushes.filter(Notification.link.in_(reveal_links(db, viewer))).first()),
+        "discover": bool(unread.filter(Notification.type == "discovery", Notification.link == "/discover").first()),
+        "profile": bool(unread.filter(Notification.type.in_(("account", "safety", "verification", "profile"))).first()),
+    }
+
+
+@router.post("/seen/{section}", status_code=204)
+async def seen_section(section: str, current_user: User = Depends(get_current_verified_user),
+                       db: Session = Depends(get_db)):
+    rows = db.query(Notification).filter_by(user_id=current_user.id, is_read=False)
+    if section == "secret-crush":
+        rows = rows.filter(Notification.type == "secret_crush", Notification.link.in_(reveal_links(db, current_user)))
+    elif section == "discover":
+        rows = rows.filter(Notification.type == "discovery", Notification.link == "/discover")
+    else:
+        raise HTTPException(404, "Unknown section.")
+    changed = rows.update({"is_read": True}, synchronize_session=False)
+    db.commit()
+    if changed:
+        await ws_manager.send_to_user(current_user.id, "notification", {})
+
+
 @router.get("/preferences")
 def get_preferences(current_user: User = Depends(get_current_verified_user), db: Session = Depends(get_db)) -> dict[str, bool]:
     flags = availability(db, current_user.campus_id)
@@ -124,7 +206,7 @@ def _settings_profile(user: User):
 
 
 @router.put("/preferences")
-def update_preferences(
+async def update_preferences(
     changes: dict[str, bool] = Body(...),
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -151,6 +233,7 @@ def update_preferences(
     if changes.get("experience") is False:
         db.query(Notification).filter_by(user_id=current_user.id, type="experience").delete()
     db.commit()
+    await ws_manager.send_to_user(current_user.id, "notification", {})
     return {key: value for key, value in updated.items() if available_category(flags, key)}
 
 
@@ -164,7 +247,7 @@ def dismiss_reminder(notif_id: int, current_user: User = Depends(get_current_ver
 
 
 @router.post("/read-all")
-def mark_all_read(
+async def mark_all_read(
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -173,11 +256,12 @@ def mark_all_read(
         Notification.is_read == False,  # noqa: E712
     ).update({"is_read": True})
     db.commit()
+    await ws_manager.send_to_user(current_user.id, "notification", {})
     return {"ok": True}
 
 
 @router.post("/{notif_id}/read")
-def mark_read(
+async def mark_read(
     notif_id: int,
     current_user: User = Depends(get_current_verified_user),
     db: Session = Depends(get_db),
@@ -191,4 +275,5 @@ def mark_read(
         raise HTTPException(status_code=404, detail="Notification unavailable.")
     notif.is_read = True
     db.commit()
+    await ws_manager.send_to_user(current_user.id, "notification", {})
     return {"ok": True}

@@ -24,7 +24,7 @@ def pair(client):
     sender = _login(client, "aarav.cse@demo.afterclass.example")
     peer = _login(client, "meera.arch@demo.afterclass.example")
     rows = client.get(API + "/matches", headers=sender).json()
-    match = next(item for item in rows if item["other_user"]["handle"] == "meera.arch")
+    match = next(item for item in rows if item["other_user"]["display_name"] == "Meera Nair")
     return sender, peer, f"{API}/matches/{match['id']}", match["id"]
 
 

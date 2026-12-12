@@ -2,6 +2,16 @@
 
 Release evidence and earlier milestones are listed in the [Phase 2M handover](PHASE_2M_PROGRESS.md).
 
+## Mobile Round 2
+
+See the [mobile verification report](PHYSICAL_MOBILE_FOLLOWUP.md#round-2--delivery-and-loading) for baseline measurements, proxy setup, identity changes, migration and remaining physical checks.
+
+- Pytest passed 135 tests with one Starlette test-client deprecation warning. A unique temporary base directory avoided Windows fixture directory permissions. Vitest passed all four tests. TypeScript and production build passed.
+- Serial Chromium passed 79 of 82 on the initial run. The three affected tests passed together in a one-worker rerun. The navigation assertion now checks labels and counts separately, the multi-session test owns its unread fixture, and the date test passed after an isolated server startup timeout.
+- Parallel Chromium passed 81 of 82 initially. One discovery test hit the same 25-second isolated server startup deadline during overlapping workloads. It passed in a two-worker rerun with all five landing tests on the final copy. All 82 distinct cases passed in each mode including retries. No application assertion was removed to excuse a timeout.
+- Launch V1 navigation was exercised at widths 320, 360, 390, 430, 768, 1024 and 1440 in light and dark themes. Coverage includes contextual comments, protected context withdrawal, session recovery, visible sign-out, duplicate display names, reveal privacy, unread counts and missed messages after foreground restoration.
+- npm audit and pip-audit reported no known vulnerabilities in the checked dependencies. No dependency or bundled asset changes. Physical-device confirmation remains outstanding.
+
 ## Launch Simplification and Feature Flags
 
 Phase 2N verifies Launch V1 and the full product using isolated fixtures. The final backend run passed 130 tests, including a regression confirming disabled music preferences do not influence enabled discovery collections. Vitest passed 2 tests, TypeScript and the production build passed, and all 78 Playwright tests passed serially and in parallel. `npm audit` and `pip-audit` reported no known vulnerabilities. The staged Gitleaks scan found no leaks. Isolated production Docker checks covered launch defaults, administrator scope, dependencies, HTTPS, authenticated feature changes, WebSocket invalidation and restart persistence. Fresh and upgrade migrations passed. The normal database retained all 196 pre-migration rows, with 16,526 upload hashes unchanged. [Phase 2N launch strategy](PHASE_2N_LAUNCH_STRATEGY.md)

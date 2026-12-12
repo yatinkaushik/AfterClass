@@ -10,7 +10,7 @@ import type { PhotoVerification } from "@/types/api";
 
 type VerificationItem = Pick<PhotoVerification, "status" | "pose_prompt" | "image_url"> & {
   id: number;
-  handle: string;
+  display_name: string;
   reference_url: string | null;
 };
 
@@ -32,7 +32,7 @@ function VerificationQueue() {
     {review.isSuccess && <p role="status">Review saved.</p>}
     {review.error && <p role="alert">{review.error.message}</p>}
     {pending?.map((request) => <div className="profile-stack" key={request.id}>
-      <h3>@{request.handle}</h3>
+      <h3>{request.display_name}</h3>
       <p>{request.pose_prompt}</p>
       <div className="profile-actions">
         {request.reference_url && <figure><img className="profile-evidence" src={request.reference_url} alt="" /><figcaption>Current cover photo</figcaption></figure>}
@@ -200,7 +200,7 @@ export function AdminPage() {
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--ac-text)]">@{r.reported_handle}</span>
+                    <span className="text-sm font-semibold text-[var(--ac-text)]">{r.reported_name}</span>
                     <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] uppercase text-[var(--ac-text)]">
                       {r.category}
                     </span>

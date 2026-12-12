@@ -50,6 +50,16 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     campus_id: Mapped[int] = mapped_column(ForeignKey("campuses.id", ondelete="RESTRICT"), nullable=False, index=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    email_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def institutional_identifier(self) -> str | None:
+        return self.email.strip().lower().rsplit("@", 1)[0] if self.is_verified and "@" in self.email else None
+
+    @property
+    def institutional_domain(self) -> str | None:
+        return self.email.strip().lower().rsplit("@", 1)[1] if self.institutional_identifier else None
+
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -210,6 +220,7 @@ class SecretCrush(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    private_label: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     target_handle: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
     target_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_revealed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

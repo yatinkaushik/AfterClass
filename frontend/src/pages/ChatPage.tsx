@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, MessageCircleHeart, Search } from "lucide-react";
 import { Link, useOutletContext, useParams, useLocation, useNavigate } from "react-router-dom";
 import { ChatAvatar, messageDate } from "@/components/chat/ChatElements";
-import { ChatThread } from "@/components/chat/ChatThread";
+import { ChatThread, useHistoryPage } from "@/components/chat/ChatThread";
 import { ChatPreferencesEditor } from "@/components/chat/ChatPreferencesEditor";
 import { ChatSearch } from "@/components/chat/ChatSearch";
 import type { RealtimeChat } from "@/hooks/useWebSocket";
@@ -26,6 +26,7 @@ export function ChatPage() {
   const [search, setSearch] = useState("");
   const [archive, setArchive] = useState(false);
   const [dialog, setDialog] = useState<"preferences" | "search">();
+  const history = useHistoryPage(Number(matchId), realtime);
   const matches = useInfiniteQuery({
     queryKey: ["matches", "chat-list"], initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => apiFetch<MatchItem[]>(
@@ -40,11 +41,11 @@ export function ChatPage() {
   const all = matches.data?.pages.flat() ?? [];
   const inList = all.find((item) => String(item.id) === matchId);
   const direct = useQuery({
-    queryKey: ["match-summary", Number(matchId)], enabled: Boolean(matchId && matches.isSuccess && !inList),
+    queryKey: ["match-summary", Number(matchId)], enabled: Boolean(matchId && !inList),
     queryFn: ({ signal }) => apiFetch<MatchItem>("/api/v1/matches/" + matchId + "/summary", { signal }),
     retry: false,
   });
-  const active = inList ?? (direct.isSuccess && direct.fetchStatus !== "fetching" ? direct.data : undefined);
+  const active = inList ?? (direct.isSuccess ? direct.data : undefined);
   const rows = all.filter(({ other_user, archived }) => Boolean(archived) === archive &&
     other_user.display_name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
 
@@ -128,7 +129,7 @@ export function ChatPage() {
       {matches.hasNextPage && <button className="interaction-button" disabled={matches.isFetchingNextPage}
         onClick={() => void matches.fetchNextPage()}>Load more conversations</button>}
     </section>
-    {matchId && active && me ? <ChatThread key={active.id} match={active} myId={me.user_id} realtime={realtime} initialDraft={initialDraft} />
+    {matchId && active && me ? <ChatThread history={history} key={active.id} match={active} myId={me.user_id} realtime={realtime} initialDraft={initialDraft} />
       : <section className="chat-placeholder" aria-label="Conversation">
         {matchId && <Link to="/chat" className="interaction-button"><ChevronLeft size={18} aria-hidden="true" /> Back to conversations</Link>}
         <MessageCircleHeart size={34} aria-hidden="true" />

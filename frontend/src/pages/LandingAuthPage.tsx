@@ -9,7 +9,7 @@ const LandingAuthDialog = lazy(() => import("@/components/LandingAuthDialog")
   .then(({ LandingAuthDialog }) => ({ default: LandingAuthDialog })));
 
 const features = [
-  { icon: Sparkles, title: "Secret Crush", description: "Save up to five campus handles in private. A crush is revealed only when you both add each other." },
+  { icon: Sparkles, title: "Secret Crush", description: "Add up to five people privately by display name. A crush is revealed only when you both add each other." },
   { icon: HeartHandshake, title: "Mutual matches", description: "See what you have in common. If you both like each other, you can start a chat." },
   { icon: CalendarDays, title: "Most Compatible", description: "Explore a daily recommendation based on your dating preferences and what you share." },
   { icon: LockKeyhole, title: "Privacy on your terms", description: "Use Incognito to limit who can discover you. Block or report someone directly in the app." },

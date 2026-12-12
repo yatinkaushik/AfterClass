@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models import (
     Activity,
+    Notification,
     AdminAuditLog,
     BetaInvite,
     Campus,
@@ -66,7 +67,7 @@ def list_reports(
     read_snapshot(db)
     now = datetime.now(timezone.utc)
     query = (
-        db.query(Report, Profile.handle, ChatReportEvidence.text, ChatReportEvidence.byte_count, DoubleDateMediaReport.photo_id,
+        db.query(Report, Profile.display_name, ChatReportEvidence.text, ChatReportEvidence.byte_count, DoubleDateMediaReport.photo_id,
                  MomentReport.snapshot, MomentReport.byte_count, Moment.status)
         .join(User, User.id == Report.reported_user_id)
         .outerjoin(Profile, Profile.user_id == Report.reported_user_id)
@@ -97,7 +98,7 @@ def list_reports(
                 can_remove_moment=moment_status in ("active", "expired"),
                 reporter_id=r.reporter_id,
                 reported_user_id=r.reported_user_id,
-                reported_handle=handle or f"user_{r.reported_user_id}",
+                reported_name=handle or f"user_{r.reported_user_id}",
                 category=r.category,
                 details=r.details,
                 status=r.status,
@@ -210,7 +211,7 @@ async def resolve_report(
         voice_id=report.voice_id,
         reporter_id=report.reporter_id,
         reported_user_id=report.reported_user_id,
-        reported_handle=prof.handle if prof else f"user_{report.reported_user_id}",
+        reported_name=prof.display_name if prof else f"user_{report.reported_user_id}",
         category=report.category,
         details=report.details,
         status=report.status,
@@ -283,7 +284,7 @@ def list_photo_verifications(
     for r, prof in reqs:
         out.append({
             "id": r.id,
-            "handle": prof.handle,
+            "display_name": prof.display_name,
             "pose_prompt": r.pose_prompt,
             "image_url": r.image_url if r.status == "pending" else None,
             "reference_url": f"/uploads/review/{r.id}" if r.status == "pending" and prof.photos_json else None,
@@ -294,7 +295,7 @@ def list_photo_verifications(
 
 
 @router.post("/verifications/{req_id}/review")
-def review_photo_verification(
+async def review_photo_verification(
     req_id: int,
     decision: str = Body(..., embed=True),
     notes: str = Body("", embed=True, max_length=400),
@@ -323,11 +324,14 @@ def review_photo_verification(
     req.reviewed_at = datetime.now(timezone.utc)
     if decision == "approved":
         prof.photo_verified = True
+    db.add(Notification(user_id=req.user_id, type="verification", title="Photo review complete",
+                        body="Open your profile to see the verification result.", link="/profile"))
 
     # Delete stored verification evidence image once reviewed
     db.add(AdminAuditLog(admin_id=admin.id, action=f"photo_verification_{decision}", target_type="user", target_id=req.user_id, details=notes))
     db.commit()
     remove_photo(req.image_id, evidence=True)
+    await ws_manager.send_to_user(req.user_id, "notification", {})
     return {"ok": True, "status": req.status}
 
 
@@ -348,7 +352,6 @@ def admin_list_users(
         {
             "id": u.id,
             "email": u.email,
-            "handle": p.handle if p else None,
             "display_name": p.display_name if p else None,
             "is_verified": u.is_verified,
             "is_suspended": u.is_suspended,
@@ -387,6 +390,8 @@ async def admin_toggle_suspend(
     db.flush()
     if not target.is_suspended:
         moment_people |= author_targets(db, target.id, now)
+        db.add(Notification(user_id=target.id, type="discovery", title="Discovery access restored",
+                            body="You can return to Discover when you are ready.", link="/discover"))
     db.commit()
     await moment_signals(moment_people, revoke=True)
     await signal_experiences(experience_people, revoke=True)

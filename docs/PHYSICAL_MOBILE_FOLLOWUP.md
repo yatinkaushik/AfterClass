@@ -21,4 +21,40 @@ The final isolated regression run passed **132 backend tests**, **4 Vitest tests
 
 The LAN logs inspected for this report showed successful session, profile, discovery and chat API responses in the captured period, plus intermittent Vite WebSocket proxy resets (`ECONNRESET`). They did not contain enough correlated evidence to prove the exact physical-phone logout timestamp or whether a particular logout was caused by expiry versus a network interruption. Account credentials were not read or exposed. Test databases and media were isolated; no normal database, account or upload was modified by these checks.
 
-Automated browser emulation is not a physical-phone retest. The user must recheck the three reported physical behaviors on `https://192.168.1.14:5174/`, especially a real background/lock, Wi-Fi interruption/reconnection, photo compliment match, and sign-out followed by re-login. The currently running LAN processes were started outside this session and Windows denied stopping them; source changes therefore require a restart from the process owner’s elevated PowerShell session before the updated backend migration and code are active there.
+Physical follow-up still requires a trusted phone, a real screen lock and Wi-Fi interruption, a contextual match and an explicit sign-out and re-login.
+
+## Round 2 · delivery and loading
+
+Both participants already received post-commit WebSocket hints from the same server path. The inspected LAN logs included successful message reads, sends and read acknowledgements. They did not establish when the affected phone received a frame. Neither the reported 20-second wait nor persistent one-way delivery reproduced in the baseline browser exercise.
+
+The client did have three concrete failure modes.
+
+1. A suspended connection could still look open on resume. A silent socket then depended on the heartbeat timeout. Returning to the foreground, reconnecting to the network or restoring from browser history now replaces that socket and requests an authenticated snapshot. Obsolete socket events are ignored. The cookie recovery path can reconnect after successful reauthentication.
+2. An event during the initial history fetch could coalesce with that older request. A pending conversation hint now schedules a follow-up snapshot once the initial request settles. Rendering deduplicates by server ID and orders by ID. Visibility changes and withdrawal still purge sensitive previews. The existing eight-second fallback only runs while disconnected.
+3. Opening a thread previously waited for list resolution and sometimes a second summary request. History, summary and list can now load concurrently without waiting for WSS. History keeps cursor pagination and refreshes on reopen. A stalled history request is aborted after eight seconds with no automatic retry loop. Retry remains available. Browser debug output records slow history duration, online state and socket close code/visibility without message bodies or account identifiers.
+
+### Identity and navigation
+
+Migration `d7e4a326b501` adds nullable verification time and private Secret Crush label fields. Existing IDs, profile keys and relationships remain intact. New private compatibility keys use random UUIDs. Display names can repeat. Exact-name collisions require a choice among eligible, visible profiles. Unknown names do not auto-bind to future registrations. Legacy unrevealed entries without a label display “Private entry”.
+
+The existing normalized full email remains unique. Verified local part and domain are derived for existing and new accounts without copying identifiers. Identical local parts at different domains are distinct. Campus membership remains tied to the account. No registration number, department, graduation year or historical verification time is inferred. Profile edits cannot change verified email. Any future address change must verify the new address before replacing the old identity.
+
+Navigation indicators use authorized server state. Likes count unseen incoming likes, Chats count unread eligible messages across conversations and both cap at 99+. Preferences, mute/archive, blocks and enabled features apply. Secret Crush signals eligible mutual reveals only. Discover signals meaningful changes such as restored access. Viewing these sections acknowledges only the relevant notices. Profile links to the notification centre for verification, account and safety notices. Read changes invalidate the owner’s other sessions.
+
+### Verification method
+
+Two independently authenticated Chromium contexts used synthetic accounts, the LAN address and the local TLS/WSS proxy configuration on alternate ports with an isolated API, database, uploads and outbox. The test browser accepted the local test certificate. Both clients ran on the laptop. The benchmark measures click to visible composer with loading gone and send click to visible recipient text, including browser automation overhead. Two samples per direction cannot predict phone performance or establish a speedup.
+
+Fresh initialization and an isolated upgrade passed. A verified backup preceded the live additive migration. All prior application table columns were compared to the immediate pre-upgrade snapshot. Integrity, foreign keys and all 16,536 upload hashes checked out. No private snapshots or test screenshots belong in Git.
+
+| Milliseconds | Baseline 452e8cf | Round 2 |
+| --- | ---: | ---: |
+| Mobile thread, first open / reopen | 259 / 225 | 178 / 206 |
+| Desktop thread, first open / reopen | 159 / 189 | 286 / 206 |
+| Mobile to desktop, two sends | 392 / 310 | 415 / 352 |
+| Desktop to mobile, two sends | 902 / 927 | 883 / 401 |
+| First history GET, mobile / desktop | 51 / 26 | 39 / 45 |
+
+In the second run a DOM observer saw recipient text in 301–452 ms. The browser visibility waits in the table can take longer. Desktop session restoration took 12 ms, profile 22 ms, first match list 96 ms and sampled protected media 20 ms. Selected SQLite message cursor executions took 0.16–12.30 ms, excluding fetching and serialization. The first mobile socket was observed about 5.6 seconds into cold development navigation versus 0.78 seconds for the subsequent desktop client. These are navigation-to-socket observations, not handshake durations. Thread timings start from the already visible chat list. Two messages sent during simulated offline time appeared once each, in order, after returning online and simulating foreground restoration.
+
+On a real device, retest both directions, cold navigation, reopening, screen lock and Wi-Fi recovery. If the delay returns, record time, foreground state, live status, slow-history timing and close code. Keep message contents, credentials, cookies and raw network captures private.

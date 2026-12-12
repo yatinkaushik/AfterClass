@@ -33,7 +33,34 @@ type Outgoing = { id: string; content: string; type: "text" | "icebreaker"; erro
 
 import { conversationFeatures, useFeatures } from "@/lib/features";
 
-export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match: MatchItem; myId: number; realtime: RealtimeChat; initialDraft?: string }) {
+export function useHistoryPage(matchId: number, realtime: RealtimeChat) {
+  return useInfiniteQuery({
+    queryKey: ["messages", matchId],
+    enabled: Number.isSafeInteger(matchId) && matchId > 0,
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      const started = performance.now();
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal.addEventListener("abort", abort);
+      const timeout = window.setTimeout(abort, 8000);
+      try {
+        return await apiFetch<MessageItem[]>(`/api/v1/matches/${matchId}/messages?limit=${pageSize}${pageParam ? `&before_id=${pageParam}` : ""}`, { signal: controller.signal });
+      } finally {
+        signal.removeEventListener("abort", abort);
+        window.clearTimeout(timeout);
+        const ms = Math.round(performance.now() - started);
+        if (ms > 1500) console.debug("Slow chat history (ms)", ms, navigator.onLine);
+      }
+    },
+    retry: false,
+    refetchOnMount: "always",
+    getNextPageParam: (page) => page.length === pageSize ? page[0].id : undefined,
+    refetchInterval: realtime.connection === "connected" ? false : 8000,
+  });
+}
+
+export function ChatThread({ history, match, myId, realtime, initialDraft = "" }: { history: ReturnType<typeof useHistoryPage>; match: MatchItem; myId: number; realtime: RealtimeChat; initialDraft?: string }) {
   const flags = useFeatures();
   const gamesAvailable = conversationFeatures.some((feature) => flags[feature]);
   const client = useQueryClient();
@@ -68,14 +95,9 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
   const [shareMusic, setShareMusic] = useState(false);
   const musicTrigger = useRef<HTMLButtonElement>(null);
   const thread = `/api/v1/matches/${match.id}`;
-  const history = useInfiniteQuery({
-    queryKey: ["messages", match.id],
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => apiFetch<MessageItem[]>(`${thread}/messages?limit=${pageSize}${pageParam ? `&before_id=${pageParam}` : ""}`, { signal }),
-    getNextPageParam: (page) => page.length === pageSize ? page[0].id : undefined,
-    refetchInterval: realtime.connection === "connected" ? false : 8000,
-  });
-  const items = history.data?.pages.slice().reverse().flat() ?? [];
+
+  const items = [...new Map(history.data?.pages.slice().reverse().flat().map(row => [row.id, row])).values()]
+    .sort((a, b) => a.id - b.id);
   const anchorId = Number(params.get("message")) || undefined;
   const anchorInPage = items.find((message) => message.id === anchorId);
   const anchor = useQuery({
@@ -251,7 +273,8 @@ export function ChatThread({ match, myId, realtime, initialDraft = "" }: { match
         body: JSON.stringify({ content: entry.content, message_type: entry.type, client_id: entry.id,
           reply_to_id: entry.replyId, opening_move_id: entry.openingId }),
       });
-      await refresh();
+      await client.invalidateQueries({ queryKey: ["messages", match.id] }, { cancelRefetch: false });
+      void client.invalidateQueries({ queryKey: ["matches"] }, { cancelRefetch: false });
       setOutbox((previous) => previous.filter((item) => item.id !== entry.id));
     } catch (error) {
       setOutbox((previous) => previous.map((item) => item.id === entry.id

@@ -63,7 +63,6 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
         discovery_preferences=profile.discovery_json or {},
         poll=profile.poll_json,
         voice=voice_prompt(user),
-        handle=profile.handle,
         display_name=profile.display_name,
         pronouns=profile.pronouns,
         gender=profile.gender,
@@ -103,7 +102,6 @@ def serialize_profile(user: User, profile: Profile) -> ProfileOut:
 def serialize_preview(profile: Profile) -> MatchUserPreview:
     return MatchUserPreview(
         user_id=profile.user_id,
-        handle=profile.handle,
         display_name=profile.display_name,
         department=profile.department if profile.show_department else None,
         graduation_year=None if profile.hide_graduation_year else profile.graduation_year,

@@ -20,7 +20,7 @@ async function registerStudent(page: Page, verifyAge = false) {
   await form.getByLabel("Campus", { exact: true }).selectOption("srm-ktr");
   await form.getByLabel("Institutional email").fill(email);
   await form.getByLabel("Display name").fill("Casey Student");
-  await form.getByLabel("Campus handle").fill(handle);
+  await expect(form.getByLabel(/handle|username/i)).toHaveCount(0);
   await form.getByLabel("Department").fill("Computer Science");
   await form.getByLabel("Graduation year").fill("2027");
   await form.getByLabel("Date of birth").fill(verifyAge ? new Date().toISOString().slice(0, 10) : "2004-04-22");
@@ -39,7 +39,10 @@ async function registerStudent(page: Page, verifyAge = false) {
   await code.getByRole("button", { name: "Verify and enter AfterClass" }).click();
   await expect(page).toHaveURL(/\/onboarding$/);
   await expectStep(page, 1);
-  return { handle, email, password };
+  const token = (await (await page.request.get("/api/v1/auth/session")).json()).access_token;
+  const me = await page.request.get("/api/v1/profile/me", { headers: { Authorization: "Bearer " + token } });
+  expect((await me.json()).handle).toBeUndefined();
+  return { id: (await me.json()).user_id, email, password };
 }
 
 async function expectStep(page: Page, step: number) {
@@ -56,6 +59,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const account = await registerStudent(page, true);
+  await page.screenshot({ path: "playwright-report/round2/onboarding.png" });
 
   const observer = await browser.newContext();
   try {
@@ -67,8 +71,8 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
       expect(response.ok()).toBe(true);
       return response.json();
     }
-    expect(await observerFeed()).not.toEqual(expect.arrayContaining([expect.objectContaining({ handle: account.handle })]));
-    const lookup = await observer.request.get(`/api/v1/profile/by-handle/${account.handle}`, { headers: observerHeaders });
+    expect(await observerFeed()).not.toEqual(expect.arrayContaining([expect.objectContaining({ user_id: account.id })]));
+    const lookup = await observer.request.get(`/api/v1/profile/card/${account.id}`, { headers: observerHeaders });
     expect(lookup.status()).toBe(404);
 
     await page.goto("/discover");
@@ -166,7 +170,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
     const feed = await observerFeed();
     expect(feed).toEqual(expect.arrayContaining([expect.objectContaining({
-      handle: account.handle, display_name: "Casey A.", department: null, graduation_year: null, bio: "",
+      user_id: account.id, display_name: "Casey A.", department: null, graduation_year: null, bio: "",
     })]));
     const access = await page.request.get("/api/v1/auth/session");
     const ownFeed = await page.request.get("/api/v1/discovery/feed", {
@@ -193,7 +197,7 @@ test("registration, draft resume, photos, optional fields and Discovery eligibil
     await page.getByRole("dialog", { name: "Delete your account?" })
       .getByRole("button", { name: "Permanently delete account" }).click();
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-    expect(await observerFeed()).not.toEqual(expect.arrayContaining([expect.objectContaining({ handle: account.handle })]));
+    expect(await observerFeed()).not.toEqual(expect.arrayContaining([expect.objectContaining({ user_id: account.id })]));
   } finally {
     await observer.close();
   }

@@ -19,7 +19,9 @@ export function SecretCrushPage() {
   const field = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
   const [panel, setPanel] = useState<CrushDialog | null>(null);
-  const [handle, setHandle] = useState("");
+  const [name, setName] = useState("");
+  const [choices, setChoices] = useState<{user_id: number; display_name: string; department?: string; photo?: string}[]>([]);
+  const [selected, setSelected] = useState<number>();
   const [pending, setPending] = useState(false);
   const [inputError, setInputError] = useState("");
   const [pageError, setPageError] = useState("");
@@ -47,7 +49,9 @@ export function SecretCrushPage() {
   }, [panel]);
 
   function openAdd() {
-    setHandle("");
+    setName("");
+    setChoices([]);
+    setSelected(undefined);
     setInputError("");
     setPanel({ kind: "add" });
   }
@@ -70,24 +74,26 @@ export function SecretCrushPage() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
-    const normalized = handle.trim().replace(/^@/, "").toLowerCase();
+    const display_name = name.trim();
     setInputError("");
-    if (!/^[a-z0-9._]{3,48}$/.test(normalized)) {
-      setInputError("Enter a handle with 3–48 letters, numbers, dots, or underscores.");
-      return;
-    }
-    if (normalized === profile.data?.handle) {
-      setInputError("You cannot add your own handle.");
-      return;
-    }
-    if (entries.some((entry) => entry.target_handle === normalized)) {
-      setInputError("That handle is already in your private list.");
+    if (display_name.length < 2 || display_name.includes("@")) {
+      setInputError("Enter a display name.");
       return;
     }
     void mutate(async () => {
+      if (!selected) {
+        const matches = await apiFetch<typeof choices>("/api/v1/secret-crush/choices", {
+          method: "POST", body: JSON.stringify({ display_name }),
+        });
+        if (matches.length) {
+          setChoices(matches);
+          setInputError("Choose the person you mean.");
+          return;
+        }
+      }
       const entry = await apiFetch<SecretCrushItem>("/api/v1/secret-crush", {
         method: "POST",
-        body: JSON.stringify({ target_handle: normalized }),
+        body: JSON.stringify({ display_name, user_id: selected }),
       });
       client.setQueryData<SecretCrushItem[]>(crushKey, (saved = []) =>
         [...saved.filter((item) => item.id !== entry.id), entry]
@@ -98,7 +104,7 @@ export function SecretCrushPage() {
         setPanel({ kind: "reveal", entry, celebrate: true });
       } else {
         dialog.current?.close();
-        setStatus(entry.is_revealed ? "Your mutual crush is in your list." : "Handle saved privately.");
+        setStatus(entry.is_revealed ? "Your mutual crush is in your list." : "Name saved privately.");
         listTitle.current?.focus({ preventScroll: true });
       }
     }, setInputError);
@@ -134,7 +140,7 @@ export function SecretCrushPage() {
         <div className="crush-emblem" aria-hidden="true"><Heart className="crush-emblem-back" /><Heart className="crush-emblem-front" /></div>
         <h1 id="crush-title">Secret Crush</h1>
         <p className="crush-tagline">Some things are better mutual.</p>
-        <p>Add up to five campus handles you already know. If you both add each other and are eligible, AfterClass reveals the match and opens a chat.</p>
+        <p>Add up to five people you know by display name. If you both add each other and are eligible, AfterClass reveals the match and opens a chat.</p>
         <div className="crush-private"><LockKeyhole size={16} aria-hidden="true" /> Unmatched crushes stay private.</div>
         {hidden && optedIn && <p className="crush-setting">Reveals are paused while you use Incognito or Pause Discovery. <Link to="/profile">Profile settings</Link></p>}
       </section>
@@ -169,12 +175,12 @@ export function SecretCrushPage() {
                             : mutual ? <HeartHandshake size={19} /> : <LockKeyhole size={17} />}
                         </div>
                         <div className="crush-slot-copy">
-                          <strong>@{entry.target_handle}</strong>
+                          <strong>{entry.display_name}</strong>
                           <span>{mutual ? `Mutual Reveal! ${entry.matched_user?.display_name}` : "Saved privately"}</span>
                         </div>
                         <div className="crush-slot-actions">
                           {mutual && <button type="button" className="crush-link" disabled={pending} onClick={() => viewReveal(entry.id)}>View reveal</button>}
-                          <button type="button" className="crush-icon-button" disabled={pending} aria-label={`Remove @${entry.target_handle}`} onClick={() => remove(entry)}><Trash2 size={17} aria-hidden="true" /></button>
+                          <button type="button" className="crush-icon-button" disabled={pending} aria-label={`Remove ${entry.display_name}`} onClick={() => remove(entry)}><Trash2 size={17} aria-hidden="true" /></button>
                         </div>
                       </>
                     ) : optedIn && number === entries.length + 1 ? (
@@ -208,13 +214,18 @@ export function SecretCrushPage() {
         </div>
         {panel?.kind === "add" && (
           <form className="crush-form" onSubmit={submit} noValidate>
-            <p>Use their exact campus handle. Saving it keeps the entry private and doesn’t confirm an account exists.</p>
-            <label htmlFor="crush-handle">Campus handle</label>
-            <input id="crush-handle" ref={field} value={handle} placeholder="Enter campus handle" maxLength={49}
+            <p>Use their exact display name. Saving it keeps the entry private and doesn’t confirm an account exists.</p>
+            <label htmlFor="crush-name">Display name</label>
+            <input id="crush-name" ref={field} value={name} disabled={pending} placeholder="Enter display name" maxLength={80}
               autoComplete="off" autoCapitalize="none" spellCheck={false}
-              aria-invalid={Boolean(inputError)} aria-describedby={inputError ? "crush-handle-error" : undefined}
-              onChange={(event) => { setHandle(event.target.value); setInputError(""); }} />
-            {inputError && <p className="crush-error" id="crush-handle-error" role="alert">{inputError}</p>}
+              aria-invalid={Boolean(inputError)} aria-describedby={inputError ? "crush-name-error" : undefined}
+              onChange={(event) => { setName(event.target.value); setChoices([]); setSelected(undefined); setInputError(""); }} />
+            {choices.map((choice, i) => <button key={choice.user_id} type="button" className="interaction-button"
+              aria-pressed={choice.user_id === selected} onClick={() => { setSelected(choice.user_id); setInputError(""); }}>
+              {choice.photo && <img src={choice.photo} width={40} alt="" />}
+              {choice.display_name} · {choice.department || "Profile " + (i + 1)}
+            </button>)}
+            {inputError && <p className="crush-error" id="crush-name-error" role="alert">{inputError}</p>}
             <button type="submit" className="crush-button ac-primary" disabled={pending}>
               {pending ? "Saving…" : "Add Secret Crush"} <Heart size={16} aria-hidden="true" />
             </button>

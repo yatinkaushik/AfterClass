@@ -48,8 +48,7 @@ class CampusCreate(BaseModel):
 class RegisterRequest(BaseModel):
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=8, max_length=128)
-    display_name: str = Field(min_length=2, max_length=80)
-    handle: str = Field(min_length=3, max_length=48, pattern=r"^[a-zA-Z0-9._]+$")
+    display_name: str = Field(min_length=2, max_length=80, pattern=r"^[^@\x00-\x1f]+$")
     campus_slug: str = Field(default="srm-ktr")
     birth_date: date
     age_confirmed_18_plus: bool
@@ -62,12 +61,15 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        return v.strip().lower()
+        email = v.strip().lower()
+        if email.count("@") != 1 or email.startswith("@") or any(c.isspace() for c in email):
+            raise ValueError("Enter your institutional email.")
+        return email
 
-    @field_validator("handle")
+    @field_validator("display_name", mode="before")
     @classmethod
-    def normalize_handle(cls, v: str) -> str:
-        return v.strip().lower()
+    def trim_name(cls, v):
+        return v.strip() if isinstance(v, str) else v
 
 
 class LoginRequest(BaseModel):
@@ -161,7 +163,6 @@ class ProfileOut(BaseModel):
     poll: ProfilePoll | None = None
     voice: VoicePrompt | None = None
     user_id: int
-    handle: str
     display_name: str
     pronouns: Optional[str] = None
     gender: str
@@ -198,7 +199,7 @@ class ProfileOut(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    display_name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=80, pattern=r"^[^@\x00-\x1f]+$")
     pronouns: Optional[str] = Field(default=None, max_length=32)
     gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
     interested_in: Optional[list[str]] = None
@@ -251,7 +252,6 @@ class DiscoveryCardOut(BaseModel):
     voice: VoicePrompt | None = None
     poll_context: PollContext | None = None
     user_id: int
-    handle: str
     display_name: str
     pronouns: Optional[str] = None
     age: int
@@ -327,7 +327,6 @@ class SwipeResultOut(BaseModel):
 
 class MatchUserPreview(BaseModel):
     user_id: int
-    handle: str
     display_name: str
     department: Optional[str]
     graduation_year: Optional[int]
@@ -353,23 +352,18 @@ class MatchOut(BaseModel):
 
 
 class SecretCrushCreate(BaseModel):
-    target_handle: str = Field(min_length=3, max_length=48, pattern=r"^[a-z0-9._]+$")
-
-    @field_validator("target_handle", mode="before")
-    @classmethod
-    def clean_handle(cls, v: str) -> str:
-        return v.strip().removeprefix("@").lower() if isinstance(v, str) else v
+    display_name: str = Field(min_length=2, max_length=80, pattern=r"^[^@\x00-\x1f]+$")
+    user_id: int | None = Field(default=None, gt=0, lt=2**63)
 
 
 class SecretCrushPreview(BaseModel):
-    handle: str
     display_name: str
     photo_url: str | None = None
 
 
 class SecretCrushOut(BaseModel):
     id: int
-    target_handle: str
+    display_name: str
     is_revealed: bool
     revealed_at: Optional[datetime]
     created_at: datetime
@@ -520,7 +514,7 @@ class ReportOut(BaseModel):
     id: int
     reporter_id: int
     reported_user_id: int
-    reported_handle: str
+    reported_name: str
     category: str
     details: str
     status: str

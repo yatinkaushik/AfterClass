@@ -139,15 +139,15 @@ def test_discovery_incognito_and_mutual_match(client: TestClient):
     # Tara is incognito, but she liked Aarav -> she MUST be visible in likes-received
     likes = client.get("/api/v1/discovery/likes-received", headers=aarav_hdr)
     assert likes.status_code == 200
-    liked_handles = [c["handle"] for c in likes.json()]
-    assert "tara.design" in liked_handles
-    assert "ananya.ece" in liked_handles
+    liked_handles = [c["display_name"] for c in likes.json()]
+    assert "Tara Krishnan" in liked_handles
+    assert "Ananya Iyer" in liked_handles
 
     # Rohan has not liked Tara; Tara must NOT appear in Rohan's discovery feed (incognito privacy)
     rohan_hdr = _login(client, "rohan.ai@demo.afterclass.example")
     rohan_feed = client.get("/api/v1/discovery/feed", headers=rohan_hdr)
     assert rohan_feed.status_code == 200
-    assert "tara.design" not in [c["handle"] for c in rohan_feed.json()]
+    assert "Tara Krishnan" not in [c["display_name"] for c in rohan_feed.json()]
 
     ananya_prof = client.get("/api/v1/profile/me", headers=ananya_hdr).json()
 
@@ -161,7 +161,7 @@ def test_discovery_incognito_and_mutual_match(client: TestClient):
     created = [reply.json() for reply in replies if reply.json()["new_match"]]
     assert len(created) == 1 and created[0]["matched"]
     matches = client.get("/api/v1/matches", headers=aarav_hdr).json()
-    assert [row["id"] for row in matches if row["other_user"]["handle"] == "ananya.ece"] == [created[0]["match_id"]]
+    assert [row["id"] for row in matches if row["other_user"]["display_name"] == "Ananya Iyer"] == [created[0]["match_id"]]
 
 
 def test_secret_crush_mutual_reveal(client: TestClient):
@@ -171,12 +171,12 @@ def test_secret_crush_mutual_reveal(client: TestClient):
     res = client.post(
         "/api/v1/secret-crush",
         headers=aarav_hdr,
-        json={"target_handle": "@ananya.ece"},
+        json={"display_name": "Ananya Iyer"},
     )
     assert res.status_code == 201, res.text
     data = res.json()
     assert data["is_revealed"] is True
-    assert data["matched_user"]["handle"] == "ananya.ece"
+    assert data["matched_user"]["display_name"] == "Ananya Iyer"
 
 
 def test_photo_upload_and_delete(client: TestClient):
@@ -260,15 +260,17 @@ def test_security_privacy_and_access_controls(client: TestClient, monkeypatch):
     add_one_sided = client.post(
         "/api/v1/secret-crush",
         headers=rohan_hdr,
-        json={"target_handle": "diya.mba"},
+        json={"display_name": "Diya Menon"},
     )
     assert add_one_sided.status_code == 201
     assert add_one_sided.json()["is_revealed"] is False
     diya_hdr = _login(client, "diya.mba@demo.afterclass.example")
     assert client.get("/api/v1/secret-crush", headers=diya_hdr).json() == []
 
-    # 2. Incognito profile cannot be accessed by handle without authorization
-    incog_lookup = client.get("/api/v1/profile/by-handle/tara.design", headers=rohan_hdr)
+    # 2. Incognito profile cannot be accessed by ID without authorization
+    tara = _login(client, "tara.design@demo.afterclass.example")
+    tara_id = client.get("/api/v1/profile/me", headers=tara).json()["user_id"]
+    incog_lookup = client.get(f"/api/v1/profile/card/{tara_id}", headers=rohan_hdr)
     assert incog_lookup.status_code == 404
 
     # 3. Unauthorized / non-participant user cannot read or send messages in another match
@@ -295,7 +297,8 @@ def test_security_privacy_and_access_controls(client: TestClient, monkeypatch):
         ).status_code
         == 403
     )
-    assert client.get("/api/v1/profile/by-handle/rohan.ai", headers=kabir_hdr).status_code == 404
+    rohan_id = client.get("/api/v1/profile/me", headers=rohan_hdr).json()["user_id"]
+    assert client.get(f"/api/v1/profile/card/{rohan_id}", headers=kabir_hdr).status_code == 404
 
     # 5. Dev-only outbox is disabled in production
     from app.core.config import settings
@@ -418,7 +421,7 @@ def test_phase2_blind_match_privacy_logout_and_verification(client: TestClient):
     # 3. Data export & Pause discovery privacy
     exp = client.get("/api/v1/profile/export", headers=aarav_hdr)
     assert exp.status_code == 200
-    assert exp.json()["profile"]["handle"] == "aarav.cse"
+    assert exp.json()["profile"]["display_name"] == "Aarav Sharma" and "handle" not in exp.json()["profile"]
 
     client.put("/api/v1/profile/me", headers=aarav_hdr, json={"is_paused": True})
     assert client.get("/api/v1/discovery/feed", headers=aarav_hdr).json() == []
@@ -524,7 +527,7 @@ def test_onboarding_progress_session_and_discovery_gate(client: TestClient):
     assert client.get("/api/v1/discovery/feed", headers=headers).json() == []
 
     other = _login(client, "ananya.ece@demo.afterclass.example")
-    assert client.get("/api/v1/profile/by-handle/onboarding.test", headers=other).status_code == 404
+    assert client.get(f"/api/v1/profile/card/{user_id}", headers=other).status_code == 404
     assert client.post("/api/v1/discovery/swipe", headers=other, json={
         "target_user_id": user_id, "action": "like",
     }).status_code == 404
@@ -605,9 +608,9 @@ def test_demo_seed_portraits_diversity_and_discovery_filters(client: TestClient)
         excluded[0].onboarding_completed = False
         excluded[1].is_paused = True
         excluded[2].is_incognito = True
-        excluded_handles = {profile.handle for profile in excluded} | {"tara.design"}
+        excluded_handles = {profile.display_name for profile in excluded} | {"Tara Krishnan"}
         blocked = next(profile for profile in profiles if profile.handle == "meera.arch")
-        blocked_id, blocked_handle = blocked.user_id, blocked.handle
+        blocked_id, blocked_handle = blocked.user_id, blocked.display_name
         db.commit()
     finally:
         session.close()
@@ -615,10 +618,10 @@ def test_demo_seed_portraits_diversity_and_discovery_filters(client: TestClient)
     headers = _login(client, "rohan.ai@demo.afterclass.example")
     assert client.post(f"/api/v1/safety/block/{blocked_id}", headers=headers).status_code == 201
     feed = client.get("/api/v1/discovery/feed", headers=headers, params={"limit": 50}).json()
-    assert feed and not ({card["handle"] for card in feed} & (excluded_handles | {blocked_handle}))
-    lookup = "/api/v1/profile/by-handle"
-    hidden = client.get(f"{lookup}/tara.design", headers=headers)
-    absent = client.get(f"{lookup}/fictional.missing", headers=headers)
+    assert feed and not ({card["display_name"] for card in feed} & (excluded_handles | {blocked_handle}))
+    lookup = "/api/v1/profile/card"
+    hidden = client.get(f"{lookup}/{blocked_id}", headers=headers)
+    absent = client.get(f"{lookup}/99999999", headers=headers)
     assert hidden.status_code == absent.status_code == 404 and hidden.json() == absent.json()
     for mode in ("friends", "activity_partner"):
         cards = client.get("/api/v1/discovery/feed", headers=headers, params={"intent": mode, "limit": 50}).json()
@@ -630,29 +633,29 @@ def test_demo_seed_portraits_diversity_and_discovery_filters(client: TestClient)
 def test_secret_crush_private_slot_validation_and_ownership(client: TestClient):
     endpoint = "/api/v1/secret-crush"
     assert client.get(endpoint).status_code == 401
-    assert client.post(endpoint, json={"target_handle": "ananya.ece"}).status_code == 401
+    assert client.post(endpoint, json={"display_name": "Ananya Iyer"}).status_code == 401
     assert client.delete(f"{endpoint}/1").status_code == 401
 
     aarav = _login(client, "aarav.cse@demo.afterclass.example")
     rohan = _login(client, "rohan.ai@demo.afterclass.example")
     assert client.get(f"{endpoint}/suggestions", headers=aarav).status_code == 404
-    assert client.post(endpoint, headers=aarav, json={"target_handle": " @AARAV.CSE "}).status_code == 400
+    assert client.post(endpoint, headers=aarav, json={"display_name": " Aarav Sharma "}).status_code == 400
 
     def add(handle):
-        return client.post(endpoint, headers=aarav, json={"target_handle": handle})
+        return client.post(endpoint, headers=aarav, json={"display_name": handle})
 
-    known = add(" @MEERA.ARCH ")
+    known = add(" Meera Nair ")
     unknown = add("fictional.unknown")
     for response in (known, unknown):
         assert response.status_code == 201
         assert response.headers["Cache-Control"] == "no-store"
         data = response.json()
         assert data == {
-            "id": data["id"], "target_handle": data["target_handle"], "created_at": data["created_at"],
+            "id": data["id"], "display_name": data["display_name"], "created_at": data["created_at"],
             "is_revealed": False, "revealed_at": None, "matched_user": None, "match_id": None, "new_reveal": False,
         }
-    assert known.json()["target_handle"] == "meera.arch"
-    assert add("MEERA.arch").status_code == 409
+    assert known.json()["display_name"] == "Meera Nair"
+    assert add("MEERA NAIR").status_code == 409
     assert client.get(endpoint, headers=rohan).json() == []
     assert client.delete(f'{endpoint}/{known.json()["id"]}', headers=rohan).status_code == 404
     for handle in ("private.3", "private.4", "private.5"):
@@ -675,13 +678,13 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
     ananya = _login(client, "ananya.ece@demo.afterclass.example")
     assert client.get(endpoint, headers=aarav).json() == []
     owned = client.get(endpoint, headers=ananya).json()[0]
-    assert owned["target_handle"] == "aarav.cse" and owned["match_id"] is None
+    assert owned["display_name"] == "Private entry" and owned["match_id"] is None
     actor = client.get("/api/v1/profile/me", headers=aarav).json()
     target = client.get("/api/v1/profile/me", headers=ananya).json()
     assert client.post(f'/api/v1/safety/block/{target["user_id"]}', headers=aarav).status_code == 201
 
     def add():
-        result = client.post(endpoint, headers=aarav, json={"target_handle": "ananya.ece"})
+        result = client.post(endpoint, headers=aarav, json={"display_name": "Ananya Iyer"})
         assert result.status_code == 201, result.text
         return result.json()
 
@@ -722,11 +725,11 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
         session.close()
 
     assert client.put("/api/v1/profile/me", headers=aarav, json={"secret_crush_opt_in": False}).status_code == 200
-    assert client.post(endpoint, headers=aarav, json={"target_handle": "ananya.ece"}).status_code == 403
+    assert client.post(endpoint, headers=aarav, json={"display_name": "Ananya Iyer"}).status_code == 403
     assert client.put("/api/v1/profile/me", headers=aarav, json={"secret_crush_opt_in": True}).status_code == 200
     entry = add()
     assert entry["new_reveal"] and entry["is_revealed"]
-    assert set(entry["matched_user"]) == {"handle", "display_name", "photo_url"}
+    assert set(entry["matched_user"]) == {"display_name", "photo_url"}
     for headers in (aarav, ananya):
         saved = client.get(endpoint, headers=headers).json()[0]
         assert saved["match_id"] == entry["match_id"] and not saved["new_reveal"]
@@ -737,6 +740,8 @@ def test_secret_crush_eligibility_and_notification_deduplication(client: TestCli
     notifications = client.get("/api/v1/notifications", headers=ananya).json()
     assert sum(item["type"] == "secret_crush" and item["link"] == f'/chat/{entry["match_id"]}' for item in notifications) == 1
     assert client.post(f'/api/v1/safety/block/{actor["user_id"]}', headers=ananya).status_code == 201
+    assert not client.get("/api/v1/notifications/indicators", headers=ananya).json()["secret-crush"]
+    assert not any(row["type"] == "secret_crush" for row in client.get("/api/v1/notifications", headers=ananya).json())
     assert client.get(endpoint, headers=aarav).json()[0]["matched_user"] is None
     assert client.delete("/api/v1/profile/me", headers=ananya).status_code == 204
     orphan = client.get(endpoint, headers=aarav).json()[0]
@@ -753,7 +758,7 @@ def test_likes_read_accept_pass_and_notifications(client: TestClient):
     def cards(category, headers):
         response = client.get(f"{endpoint}/likes-{category}", headers=headers)
         assert response.status_code == 200
-        return {card["handle"]: card for card in response.json()}
+        return {card["display_name"]: card for card in response.json()}
 
     def respond(card, action):
         return client.post(f"{endpoint}/swipe", headers=aarav, json={
@@ -762,22 +767,22 @@ def test_likes_read_accept_pass_and_notifications(client: TestClient):
 
     assert client.get(f"{endpoint}/likes-received").status_code == 401
     received = cards("received", aarav)
-    note, photo = received["ananya.ece"], received["tara.design"]
+    note, photo = received["Ananya Iyer"], received["Tara Krishnan"]
     assert note["unread"] and note["interaction_kind"] == "super_note" and note["liked_you_note"]
     assert note["liked_item_type"] == "prompt"
     assert photo["unread"] and photo["liked_item_type"] == "photo"
     assert cards("received", rohan) == {}
-    assert "aarav.cse" in cards("sent", tara)
+    assert "Aarav Sharma" in cards("sent", tara)
 
     seen = f"{endpoint}/likes-received/{note['user_id']}/seen"
     assert client.post(seen, headers=rohan).status_code == 204
-    assert cards("received", aarav)["ananya.ece"]["unread"]
+    assert cards("received", aarav)["Ananya Iyer"]["unread"]
     assert client.post(seen, headers=aarav).status_code == 204
-    assert not cards("received", aarav)["ananya.ece"]["unread"]
+    assert not cards("received", aarav)["Ananya Iyer"]["unread"]
 
     assert respond(photo, "pass").json()["matched"] is False
-    assert "tara.design" not in cards("received", aarav)
-    assert "aarav.cse" in cards("sent", tara)
+    assert "Tara Krishnan" not in cards("received", aarav)
+    assert "Aarav Sharma" in cards("sent", tara)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(lambda _: respond(note, "like"), range(2)))
@@ -790,9 +795,9 @@ def test_likes_read_accept_pass_and_notifications(client: TestClient):
     match_id = result["match_id"]
     retry = respond(note, "like").json()
     assert retry["matched"] and not retry["new_match"] and retry["match_id"] == match_id
-    assert "ananya.ece" not in cards("received", aarav)
-    assert "aarav.cse" not in cards("sent", ananya)
-    match_card = cards("matched", aarav)["ananya.ece"]
+    assert "Ananya Iyer" not in cards("received", aarav)
+    assert "Aarav Sharma" not in cards("sent", ananya)
+    match_card = cards("matched", aarav)["Ananya Iyer"]
     assert match_card["match_id"] == match_id and match_card["liked_you_note"] == note["liked_you_note"]
     chat = f"/api/v1/matches/{match_id}/messages"
     initial = client.get(chat, headers=aarav).json()
@@ -831,9 +836,9 @@ def test_like_item_validation_compliments_withdraw_and_deleted_accounts(client: 
         assert send(recipient["user_id"], liked_item_type=kind, liked_item_ref="unrelated").status_code == 422
         assert send(recipient["user_id"], liked_item_type=kind).status_code == 422
     assert send(tara_id).status_code == 404
-    public_profile = client.get("/api/v1/profile/by-handle/kabir.biotech", headers=rohan).json()
+    public_profile = client.get(f"/api/v1/profile/card/{recipient['user_id']}", headers=rohan).json()
     assert "interested_in" not in public_profile and "secret_crush_opt_in" not in public_profile
-    assert client.get("/api/v1/profile/by-handle/tara.design", headers=rohan).status_code == 404
+    assert client.get(f"/api/v1/profile/card/{tara_id}", headers=rohan).status_code == 404
 
     photo = recipient["photos"][0]["id"]
     assert send(recipient["user_id"], liked_item_type="photo", liked_item_ref=photo, note="Great photo!").is_success
@@ -867,7 +872,7 @@ def test_photo_compliment_moves_into_chat_and_context_revokes_when_photo_is_remo
         email = f"{handle}@srmist.edu.in"
         response = client.post("/api/v1/auth/register", json={
             "email": email, "password": "Synthetic-test-password-2026", "display_name": f"Mobile {role.title()}",
-            "handle": handle, "campus_slug": "srm-ktr", "birth_date": "2002-04-12",
+            "campus_slug": "srm-ktr", "birth_date": "2002-04-12",
             "age_confirmed_18_plus": True, "gender": gender,
         })
         assert response.status_code == 201
@@ -957,9 +962,9 @@ def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):
     original_campus = profile.user.campus_id
 
     def assert_hidden():
-        assert all(card["handle"] != "ananya.ece" for card in
+        assert all(card["display_name"] != "Ananya Iyer" for card in
                    client.get(f"{endpoint}/likes-received", headers=aarav).json())
-        assert client.get("/api/v1/profile/by-handle/ananya.ece", headers=aarav).status_code == 404
+        assert client.get(f"/api/v1/profile/card/{profile.user_id}", headers=aarav).status_code == 404
         assert client.post(f"{endpoint}/swipe", headers=aarav, json={
             "target_user_id": profile.user_id, "action": "like", "require_incoming": True,
         }).status_code == 404
@@ -989,7 +994,7 @@ def test_chat_idempotent_sends_pagination_receipts_and_blocking(client: TestClie
     outsider = _login(client, "rohan.ai@demo.afterclass.example")
     matches = "/api/v1/matches"
     match = next(row for row in client.get(matches, headers=aarav).json()
-                 if row["other_user"]["handle"] == "meera.arch")
+                 if row["other_user"]["display_name"] == "Meera Nair")
     thread = f"{matches}/{match['id']}"
     messages = f"{thread}/messages"
     body = {"content": "One message, even after a network retry.", "client_id": str(uuid4())}
@@ -1044,7 +1049,7 @@ def test_websocket_cookie_origin_logout_and_authorized_typing(client: TestClient
     meera = _login(client, "meera.arch@demo.afterclass.example")
     rohan = _login(client, "rohan.ai@demo.afterclass.example")
     match = next(row for row in client.get("/api/v1/matches", headers=aarav).json()
-                 if row["other_user"]["handle"] == "meera.arch")
+                 if row["other_user"]["display_name"] == "Meera Nair")
 
     def headers(auth, request_origin=origin):
         return {"origin": request_origin, "cookie": f"afterclass_session={auth['Authorization'].split()[1]}"}
@@ -1138,7 +1143,7 @@ def test_blind_match_anonymity_withdraw_mutual_reveal_and_retry(client: TestClie
     items = client.get(f"{url}/messages", headers=b).json()
     assert len(items) == 1 and items[0]["content"] == message["content"]
     assert items[0]["client_id"] is None and "sender_id" not in items[0]
-    assert all("diya.mba" != m["other_user"]["handle"]
+    assert all("Diya Menon" != m["other_user"]["display_name"]
                for m in client.get("/api/v1/matches", headers=a).json())
     assert not any("Blind Match" in row["title"] for row in client.get("/api/v1/notifications", headers=b).json())
 
@@ -1148,7 +1153,7 @@ def test_blind_match_anonymity_withdraw_mutual_reveal_and_retry(client: TestClie
     assert not withdrawal["my_reveal_consent"]
     assert client.post(f"{url}/reveal", headers=b).json()["revealed_user"] is None
     result = client.post(f"{url}/reveal", headers=a).json()
-    assert result["revealed_user"]["handle"] == "diya.mba"
+    assert result["revealed_user"]["display_name"] == "Diya Menon"
     match_id = result["match_id"]
     assert status(b)["session"]["match_id"] == match_id
     assert client.post(f"{url}/reveal", headers=a).json()["match_id"] == match_id
@@ -1341,8 +1346,8 @@ def test_weekly_pick_stability_eligibility_and_refresh(client: TestClient, monke
 def test_weekly_pick_uses_existing_mutual_match_path(client: TestClient):
     viewer = _login(client, "aarav.cse@demo.afterclass.example")
     pick = client.get("/api/v1/discovery/weekly-pick", headers=viewer).json()
-    assert pick["card"]["handle"] in ("ananya.ece", "tara.design")
-    partner = _login(client, f"{pick['card']['handle']}@demo.afterclass.example")
+    assert pick["card"]["display_name"] in ("Ananya Iyer", "Tara Krishnan")
+    partner = _login(client, ("ananya.ece" if pick["card"]["display_name"] == "Ananya Iyer" else "tara.design") + "@demo.afterclass.example")
     body = {"target_user_id": pick["card"]["user_id"], "action": "like", "weekly_period": pick["week_start"]}
     swipe = "/api/v1/discovery/swipe"
     first = client.post(swipe, headers=viewer, json=body).json()
@@ -1513,7 +1518,7 @@ def test_profile_preferences_and_export_stay_private(client: TestClient):
     assert saved["bio"] == "I make playlists for the campus shuttle."
     assert (saved["min_age"], saved["max_age"]) == (19, 24)
     assert saved["blind_match_opt_in"] and not saved["secret_crush_opt_in"]
-    public = client.get(endpoint + "/by-handle/ananya.ece", headers=peer).json()
+    public = client.get(endpoint + f"/card/{saved['user_id']}", headers=peer).json()
     assert public["department"] is None and public["graduation_year"] is None
     assert {"email", "birth_date", "min_age", "is_incognito"}.isdisjoint(public)
     export = client.get(endpoint + "/export", headers=owner)
@@ -1597,7 +1602,8 @@ def test_music_insights_and_private_date_idea_bookmarks(client: TestClient):
             "music_taste": {"artists": [artist], "genres": [genre], "anthem": track},
         })
         assert response.is_success
-    card = client.get("/api/v1/profile/by-handle/meera.arch", headers=one).json()
+    peer_id = client.get("/api/v1/profile/me", headers=two).json()["user_id"]
+    card = client.get(f"/api/v1/profile/card/{peer_id}", headers=one).json()
     assert set(item.casefold() for item in card["shared_music"]) == {"public radio", "dream pop", "a quiet night"}
     assert any("Shared favourite genre" in reason for reason in card["compatibility_reasons"])
     chats = client.get("/api/v1/matches", headers=one).json()

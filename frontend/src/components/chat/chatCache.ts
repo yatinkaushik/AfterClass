@@ -11,7 +11,8 @@ export async function forgetChatContent(client: QueryClient, matchId: number, me
     if (!messageId || (item.id === messageId && hidden)) return null;
     if (item.id === messageId) return {
       ...item, content: "", voice_url: null, duration_ms: null, edited_at: null, opening_question: null,
-      reply: null, reactions: {}, my_reaction: null, message_type: "removed", withdrawn: true,
+      reply: null, profile_context: null, moment_context: null, music: null,
+      reactions: {}, my_reaction: null, message_type: "removed", withdrawn: true,
       can_edit: false, can_withdraw: false, is_read: false,
     };
     if (item.reply?.id === messageId) return {

@@ -19,9 +19,7 @@ const loginSchema = z.object({
 const registerSchema = z.object({
   email: loginSchema.shape.email,
   password: z.string().min(8, "Use at least 8 characters.").max(128),
-  display_name: z.string().trim().min(2, "Enter your display name.").max(80),
-  handle: z.string().min(3, "Use at least 3 characters.").max(48)
-    .regex(/^[a-zA-Z0-9._]+$/, "Use only letters, numbers, dots, and underscores."),
+  display_name: z.string().trim().min(2, "Enter your display name.").max(80).regex(/^[^@]+$/, "Use a name without an email address."),
   campus_slug: z.string().min(1, "Choose your campus."),
   birth_date: z.string().min(1, "Enter your date of birth."),
   age_confirmed_18_plus: z.boolean().refine(Boolean, "Confirm that you are 18 or older and a current student."),
@@ -92,7 +90,7 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
   const normalizedEmail = email.trim().toLowerCase();
   const outbox = useQuery({
     queryKey: ["dev-outbox", normalizedEmail],
-    queryFn: () => apiFetch<OutboxMessage[]>(`/api/v1/auth/dev-outbox?email=${encodeURIComponent(normalizedEmail)}`),
+    queryFn: () => apiFetch<OutboxMessage[]>("/api/v1/auth/dev-outbox", { method: "POST", body: JSON.stringify({ email: normalizedEmail }) }),
     enabled: development && showOutbox && Boolean(normalizedEmail),
     gcTime: 0,
     retry: false,
@@ -248,10 +246,7 @@ export function LandingAuthDialog({ dialogRef, mode, setMode }: {
             <Field label="Institutional email" error={errors.email?.message}>
               <input type="email" autoComplete="email" placeholder="you@campus.example" {...register("email")} />
             </Field>
-            <div className="landing-form-grid">
-              <Field label="Display name" error={errors.display_name?.message}><input autoComplete="nickname" {...register("display_name")} /></Field>
-              <Field label="Campus handle" error={errors.handle?.message}><input autoCapitalize="none" spellCheck={false} {...register("handle")} /></Field>
-            </div>
+            <Field label="Display name" error={errors.display_name?.message}><input autoComplete="nickname" {...register("display_name")} /></Field>
             <div className="landing-form-grid">
               <Field label="Department" error={errors.department?.message}><input {...register("department")} /></Field>
               <Field label="Graduation year" error={errors.graduation_year?.message}><input type="number" inputMode="numeric" min={2024} max={2035} {...register("graduation_year")} /></Field>
