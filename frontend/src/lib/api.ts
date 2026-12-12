@@ -12,19 +12,38 @@ export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const { accessToken, logout } = useAuthStore.getState();
-  const headers = new Headers(options.headers || {});
-  if (accessToken) {
-    headers.set("Authorization", `Bearer ${accessToken}`);
+  const send = (token: string | null) => {
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    else headers.delete("Authorization");
+    if (!(options.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    return fetch(path, { cache: "no-store", ...options, headers });
+  };
+  let res: Response;
+  try {
+    res = await send(useAuthStore.getState().accessToken);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    useAuthStore.setState({ sessionError: "Connection interrupted. Check your network and retry; your session has not been cleared." });
+    throw new ApiError(0, "Could not reach AfterClass. Check your connection and try again.");
   }
-  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
+  const originalToken = useAuthStore.getState().accessToken;
+  if (res.status === 401 && originalToken) {
+    const recovery = await useAuthStore.getState().recoverSession();
+    if (recovery === "restored") {
+      try {
+        res = await send(useAuthStore.getState().accessToken);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
+        useAuthStore.setState({ sessionError: "Connection interrupted. Your signed-in session is being kept while AfterClass reconnects." });
+        throw new ApiError(0, "Could not reach AfterClass. Check your connection and try again.");
+      }
+      if (res.status === 401) await useAuthStore.getState().logout();
+    } else if (recovery === "unavailable") {
+      throw new ApiError(0, "Couldn't confirm your session because AfterClass is unreachable. Reconnect and retry.");
+    }
   }
-
-  const res = await fetch(path, { cache: "no-store", ...options, headers });
-  if (res.status === 401 && accessToken) {
-    logout();
-  }
+  if (res.ok) useAuthStore.setState({ sessionError: null });
   if (res.status === 204) {
     return undefined as T;
   }

@@ -102,3 +102,7 @@ Poll choices are local until sent as a contextual swipe. The stored question and
    - **Bidirectional Blocking**: Blocking hides profiles, deactivates matches, and prevents activity/crush interactions.
 6. **Content Guardrails**:
    - Local moderation guardrail checks bios, prompts, hangouts, swipe notes, and chat messages.
+
+### Browser session recovery
+
+Browser sessions use same-origin `HttpOnly`, `SameSite=Strict` cookies for the access and refresh tokens. Refresh tokens share the access session ID, so revoking that session invalidates every token in the session. The `/auth/session` endpoint is non-cacheable and renews the browser cookies only after checking account verification, suspension, account generation, token version and session revocation. A network failure or WebSocket interruption is not treated as proof of logout; the client retains its current auth state and offers retry. A confirmed anonymous/invalid session, password reset, suspension or explicit sign-out still revokes or clears the session.

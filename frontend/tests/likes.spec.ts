@@ -98,3 +98,18 @@ test("a mutual like reveals both people once and opens its exact conversation", 
   await expect(match.getByRole("link", { name: "Open conversation" })).toHaveAttribute("href", `/chat/${result.match_id}`);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("a contextual prompt compliment is carried into the new conversation", async ({ page }) => {
+  await openLikes(page);
+  const incoming = page.getByRole("article").filter({ hasText: "Ananya" });
+  await expect(incoming).toBeVisible();
+  const response = page.waitForResponse((entry) => entry.url().endsWith("/discovery/swipe"));
+  await incoming.getByRole("button", { name: "Like back", exact: true }).click();
+  const result = await (await response).json();
+  expect(result.new_match).toBe(true);
+  await page.goto(`/chat/${result.match_id}`);
+  const conversation = page.getByRole("region", { name: /Conversation with Ananya/ });
+  await expect(conversation.getByText(/Saw your Java Green prompt/)).toBeVisible();
+  await expect(conversation.getByText("Comment on prompt", { exact: true })).toBeVisible();
+  await expect(conversation.getByText("My ideal AfterClass evening on campus", { exact: true })).toBeVisible();
+});

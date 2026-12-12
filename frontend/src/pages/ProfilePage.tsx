@@ -139,7 +139,7 @@ export function ProfilePage() {
     });
   }
   const [index, setIndex] = useState(0);
-  const [panel, setPanel] = useState<"edit" | "preview" | "remove" | "delete">();
+  const [panel, setPanel] = useState<"edit" | "preview" | "remove" | "delete" | "signout">();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
@@ -239,6 +239,7 @@ export function ProfilePage() {
     <nav className="profile-tabs" aria-label="Profile sections">
       <button className="interaction-button" aria-pressed={mode === "profile"} onClick={() => setMode("profile")}>Profile</button>
       <button className="interaction-button" aria-pressed={mode === "privacy"} onClick={() => setMode("privacy")}>Privacy &amp; safety</button>
+      <button className="interaction-button profile-signout" onClick={() => show("signout")}>Sign out</button>
     </nav>
     {status && <p className="profile-notice" role="status">{status}</p>}
     {error && !panel && <p className="profile-error" role="alert">{error}</p>}
@@ -371,14 +372,12 @@ export function ProfilePage() {
         <div className="profile-actions">
           <button className="interaction-button" disabled={busy} onClick={() => void run(exportData, "Profile export downloaded.")}>Download profile data</button>
           {profile.voice && <a href={profile.voice.url} download="afterclass-voice.wav" className="interaction-button">Download voice recording</a>}
-          <button className="interaction-button profile-mobile-signout" disabled={busy}
-            onClick={() => void run(useAuthStore.getState().logout, "")}>Sign out</button>
           <button className="interaction-button profile-danger" disabled={busy} onClick={() => show("delete")}>Delete account</button>
         </div>
       </Section>
     </div>}
 
-    {panel && <InteractionDialog title={{ edit: "Edit profile", preview: "Public profile preview", remove: "Remove photo?", delete: "Delete your account?" }[panel]}
+    {panel && <InteractionDialog title={{ edit: "Edit profile", preview: "Public profile preview", remove: "Remove photo?", delete: "Delete your account?", signout: "Sign out?" }[panel]}
       onClose={() => show(undefined)} closeable={!busy}>
       {error && <p className="profile-error" role="alert">{error}</p>}
       {panel === "edit" && <EditForm profile={profile} busy={busy} onSave={(fields) => void run(
@@ -403,6 +402,13 @@ export function ProfilePage() {
           await apiFetch(root + "/me", { method: "DELETE" });
           await useAuthStore.getState().logout();
         }, "", true)}>Permanently delete account</button>
+      </div>}
+      {panel === "signout" && <div className="profile-stack">
+        <p>You will need to sign in again to use AfterClass.</p>
+        <div className="profile-actions">
+          <button className="interaction-button" onClick={() => show(undefined)}>Stay signed in</button>
+          <button className="interaction-button profile-danger" onClick={() => void useAuthStore.getState().logout()}>Sign out</button>
+        </div>
       </div>}
     </InteractionDialog>}
   </div>;

@@ -162,6 +162,7 @@ test("register, verify, sign in and recover a password against the local API", a
   await expect(page.getByRole("heading", { name: "Your profile", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Privacy & safety", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("dialog", { name: "Sign out?" }).getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 
   login = await openLogin(page);

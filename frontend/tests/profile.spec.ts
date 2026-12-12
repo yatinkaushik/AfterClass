@@ -120,6 +120,33 @@ test("profile editing, photo controls, private preview and privacy settings pers
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Privacy & safety", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const signout = page.getByRole("dialog", { name: "Sign out?" });
+  await expect(signout.getByText("You will need to sign in again to use AfterClass.")).toBeVisible();
+  await signout.getByRole("button", { name: "Stay signed in" }).click();
+  await expect(signout).toBeHidden();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("dialog", { name: "Sign out?" }).getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  const session = await page.request.get("/api/v1/auth/session");
+  expect((await session.json()).access_token).toBeNull();
   expect((await page.request.get(coverUrl)).status()).toBe(401);
+});
+
+test("a transient API interruption retains the authenticated account and recovers on retry", async ({ page }) => {
+  await login(page, "rohan.ai");
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "Your profile", exact: true })).toBeVisible();
+  await page.route("**/api/v1/profile/me", async (route) => {
+    if (route.request().method() === "PUT") await route.abort("failed");
+    else await route.continue();
+  });
+  await page.getByRole("button", { name: "Privacy & safety", exact: true }).click();
+  await page.getByLabel("Pause Discovery").click();
+  await expect(page.getByRole("status").filter({ hasText: /session has not been cleared/i })).toBeVisible();
+  await expect(page).toHaveURL(/\/profile\?section=privacy$/);
+  await page.unroute("**/api/v1/profile/me");
+  await page.getByRole("status").filter({ hasText: /session has not been cleared/i })
+    .getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("heading", { name: "Your profile", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /session has not been cleared/i })).toHaveCount(0);
 });

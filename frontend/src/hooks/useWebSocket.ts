@@ -144,7 +144,12 @@ export function useRealtimeSocket() {
         if (stopped) return;
         setTyping(undefined);
         if (code === 4401) {
-          void useAuthStore.getState().logout();
+          void useAuthStore.getState().recoverSession().then((result) => {
+            if (result === "unavailable" && !stopped) {
+              setConnection("reconnecting");
+              retry = window.setTimeout(connect, Math.min(1000 * 2 ** attempt++, 15000));
+            }
+          });
           return;
         }
         setConnection("reconnecting");

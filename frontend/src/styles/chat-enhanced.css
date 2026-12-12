@@ -18,6 +18,8 @@
   border-left: 2px solid var(--ac-lavender); border-radius: .25rem; background: var(--ac-surface); color: var(--ac-muted);
   overflow-wrap: anywhere; font-size: .82rem; }
 .chat-quote strong { color: var(--ac-text); }
+.profile-comment-context { display: grid; gap: .2rem; }
+.profile-comment-context img { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: .55rem; margin-top: .25rem; }
 .chat-message footer .chat-message-action {
   display: inline-grid; place-items: center; width: 32px; height: 32px; min-height: 32px;
   border-radius: 50%; color: var(--ac-muted); margin-inline-end: auto;

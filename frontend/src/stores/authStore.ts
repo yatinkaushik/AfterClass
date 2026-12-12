@@ -13,6 +13,7 @@ interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   sessionReady: boolean;
+  sessionError: string | null;
   theme: "dark" | "light";
   toasts: ToastItem[];
   setTokens: (access: string, refresh: string) => void;
@@ -20,6 +21,7 @@ interface AuthState {
   toggleTheme: () => void;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
+  recoverSession: () => Promise<"restored" | "anonymous" | "unavailable">;
   pushToast: (toast: Omit<ToastItem, "id">) => void;
   dismissToast: (id: string) => void;
 }
@@ -31,7 +33,23 @@ const applyTheme = (theme: "dark" | "light") => {
   }
 };
 
-let sessionRestore: Promise<void> | undefined;
+type BrowserSession = { status: "restored"; accessToken: string; refreshToken: string }
+  | { status: "anonymous" }
+  | { status: "unavailable" };
+let sessionRestore: Promise<BrowserSession> | undefined;
+
+async function requestBrowserSession(): Promise<BrowserSession> {
+  try {
+    const response = await fetch("/api/v1/auth/session", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) return { status: "unavailable" };
+    const body = await response.json();
+    if (body?.access_token === null) return { status: "anonymous" };
+    if (typeof body?.access_token !== "string" || typeof body?.refresh_token !== "string") return { status: "unavailable" };
+    return { status: "restored", accessToken: body.access_token, refreshToken: body.refresh_token };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -39,23 +57,44 @@ export const useAuthStore = create<AuthState>()(
       accessToken: null,
       refreshToken: null,
       sessionReady: false,
+      sessionError: null,
       theme: "dark",
       toasts: [],
       setTokens: (accessToken, refreshToken) => {
         if (!get().accessToken) clearMomentDrafts();
-        set({ accessToken, refreshToken, sessionReady: true });
+        set({ accessToken, refreshToken, sessionReady: true, sessionError: null });
       },
       restoreSession: () => {
         if (get().sessionReady) return Promise.resolve();
-        sessionRestore ??= fetch("/api/v1/auth/session", { cache: "no-store" })
-          .then(async (response) => response.ok ? (await response.json()).access_token as string | null : null)
-          .catch(() => null)
-          .then((accessToken) => {
-            if (!accessToken) clearMomentDrafts();
-            if (!get().sessionReady) set({ accessToken, sessionReady: true });
-          })
-          .finally(() => { sessionRestore = undefined; });
-        return sessionRestore;
+        sessionRestore ??= requestBrowserSession();
+        const pending = sessionRestore;
+        return pending.then((result) => {
+          if (get().sessionReady) return;
+          if (result.status === "restored") {
+            set({ accessToken: result.accessToken, refreshToken: result.refreshToken, sessionReady: true, sessionError: null });
+          } else if (result.status === "anonymous") {
+            clearMomentDrafts();
+            set({ accessToken: null, refreshToken: null, sessionReady: true, sessionError: null });
+          } else {
+            set({ sessionError: "Connection interrupted. AfterClass is trying to restore your session. Check your network and retry." });
+          }
+        }).finally(() => { if (sessionRestore === pending) sessionRestore = undefined; });
+      },
+      recoverSession: async () => {
+        sessionRestore ??= requestBrowserSession();
+        const pending = sessionRestore;
+        const result = await pending.finally(() => { if (sessionRestore === pending) sessionRestore = undefined; });
+        if (result.status === "unavailable") {
+          set({ sessionError: "Connection interrupted. Your session is being kept while AfterClass reconnects." });
+          return "unavailable";
+        }
+        if (result.status === "anonymous") {
+          await get().logout();
+          set({ sessionReady: true, sessionError: null });
+          return "anonymous";
+        }
+        get().setTokens(result.accessToken, result.refreshToken);
+        return "restored";
       },
       setTheme: (theme) => {
         applyTheme(theme);
@@ -69,7 +108,7 @@ export const useAuthStore = create<AuthState>()(
       logout: async () => {
         const token = get().accessToken;
         clearMomentDrafts();
-        set({ accessToken: null, refreshToken: null, sessionReady: !token });
+        set({ accessToken: null, refreshToken: null, sessionReady: true, sessionError: null });
         if (token) {
           await fetch("/api/v1/auth/logout", {
             method: "POST",

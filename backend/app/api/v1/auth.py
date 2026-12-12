@@ -48,6 +48,7 @@ DEMO_EMAILS = frozenset(demo_identities())
 
 SESSION_COOKIE = "afterclass_session"
 SESSION_PATH = "/api/v1/auth"
+REFRESH_COOKIE = "afterclass_refresh"
 MEDIA_COOKIE = "afterclass_media"
 MEDIA_PATH = "/uploads"
 
@@ -75,9 +76,7 @@ def _set_media_cookie(request: Request, response: Response, token: str) -> None:
     )
 
 
-def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
-    session_id = uuid4().hex
-    tokens = _session_tokens(user, session_id)
+def _set_browser_cookies(user: User, request: Request, response: Response, tokens: TokenResponse) -> None:
     is_https = request.url.scheme == "https" or (
         settings.ALLOW_PROXY_HEADERS and request.headers.get("x-forwarded-proto") == "https"
     )
@@ -86,10 +85,36 @@ def _start_browser_session(user: User, request: Request, response: Response) -> 
         secure=is_https or settings.APP_ENV == "production",
         path=SESSION_PATH, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
+    response.set_cookie(
+        REFRESH_COOKIE, tokens.refresh_token, httponly=True, samesite="strict",
+        secure=is_https or settings.APP_ENV == "production",
+        path=SESSION_PATH, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+    )
     response.headers["Cache-Control"] = "no-store"
     if user.is_verified:
         _set_media_cookie(request, response, tokens.access_token)
+
+
+def _start_browser_session(user: User, request: Request, response: Response) -> TokenResponse:
+    tokens = _session_tokens(user, uuid4().hex)
+    _set_browser_cookies(user, request, response, tokens)
     return tokens
+
+
+def _browser_refresh_tokens(db: Session, token: str | None) -> tuple[User, TokenResponse] | None:
+    payload = decode_token(token or "")
+    if not payload or payload.get("type") != "refresh" or not payload.get("sid"):
+        return None
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    user = db.get(User, user_id)
+    if (not user or not user.is_active or user.is_suspended or not user.is_verified
+            or payload.get("version", 0) != user.session_version
+            or not token_belongs_to_account(user, payload) or session_revoked(db, token or "", payload)):
+        return None
+    return user, _session_tokens(user, payload["sid"])
 
 
 def _session_tokens(user: User, session_id: str) -> TokenResponse:
@@ -111,11 +136,20 @@ def browser_session(request: Request, response: Response, db: Session = Depends(
         try:
             user = get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
             if user.is_verified:
-                _set_media_cookie(request, response, token)
-                return {"access_token": token}
+                payload = decode_token(token) or {}
+                if payload.get("sid"):
+                    tokens = _session_tokens(user, payload["sid"])
+                    _set_browser_cookies(user, request, response, tokens)
+                    return tokens.model_dump()
         except HTTPException:
             pass
-        response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    restored = _browser_refresh_tokens(db, request.cookies.get(REFRESH_COOKIE))
+    if restored:
+        user, tokens = restored
+        _set_browser_cookies(user, request, response, tokens)
+        return tokens.model_dump()
+    response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    response.delete_cookie(REFRESH_COOKIE, path=SESSION_PATH)
     response.delete_cookie(MEDIA_COOKIE, path=MEDIA_PATH)
     return {"access_token": None}
 
@@ -401,7 +435,8 @@ def dev_demo_login(handle: str, request: Request, response: Response, db: Sessio
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def refresh_token(payload: RefreshTokenRequest, request: Request, response: Response,
+                  db: Session = Depends(get_db)) -> TokenResponse:
     decoded = decode_token(payload.refresh_token)
     if not decoded or decoded.get("type") != "refresh" or not decoded.get("sid"):
         raise HTTPException(status_code=401, detail="Invalid refresh token.")
@@ -412,7 +447,12 @@ def refresh_token(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -
             or not token_belongs_to_account(user, decoded)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable.")
 
-    return _session_tokens(user, decoded["sid"])
+    tokens = _session_tokens(user, decoded["sid"])
+    cookie_refresh = request.cookies.get(REFRESH_COOKIE)
+    cookie_session = decode_token(request.cookies.get(SESSION_COOKIE, ""))
+    if cookie_refresh == payload.refresh_token and cookie_session and cookie_session.get("sid") == decoded["sid"]:
+        _set_browser_cookies(user, request, response, tokens)
+    return tokens
 
 
 @router.post("/logout")
@@ -424,6 +464,7 @@ async def logout(
 ) -> dict:
     _validate_cookie_csrf(request)
     response.delete_cookie(SESSION_COOKIE, path=SESSION_PATH)
+    response.delete_cookie(REFRESH_COOKIE, path=SESSION_PATH)
     response.delete_cookie(MEDIA_COOKIE, path=MEDIA_PATH)
     tokens = {credentials.credentials if credentials else None, request.cookies.get(SESSION_COOKIE)}
     for token in tokens - {None}:
@@ -436,9 +477,22 @@ async def logout(
             continue
         payload = decode_token(token)
         digest = session_digest(token, payload or {})
-        db.add(RevokedSession(token_hash=digest, user_id=user.id))
-        db.commit()
+        if not db.query(RevokedSession.id).filter_by(token_hash=digest).first():
+            db.add(RevokedSession(token_hash=digest, user_id=user.id))
+            db.commit()
         await ws_manager.close_session(user.id, digest)
+    refresh = request.cookies.get(REFRESH_COOKIE)
+    refresh_payload = decode_token(refresh or "")
+    if refresh and refresh_payload and refresh_payload.get("type") == "refresh" and refresh_payload.get("sid"):
+        try:
+            refresh_user_id = int(refresh_payload["sub"])
+            digest = session_digest(refresh, refresh_payload)
+            if not db.query(RevokedSession.id).filter_by(token_hash=digest).first():
+                db.add(RevokedSession(token_hash=digest, user_id=refresh_user_id))
+                db.commit()
+            await ws_manager.close_session(refresh_user_id, digest)
+        except (KeyError, TypeError, ValueError):
+            db.rollback()
     return {"ok": True}
 
 

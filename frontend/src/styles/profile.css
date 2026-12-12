@@ -14,6 +14,7 @@
   letter-spacing: -.075em;
 }
 .profile-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
+.profile-signout { margin-inline-start: auto; }
 .profile-tabs [aria-pressed="true"] {
   color: var(--ac-rose-ink);
   background: color-mix(in srgb, var(--ac-rose) 14%, var(--ac-surface));

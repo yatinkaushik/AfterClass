@@ -4,11 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LandingAuthPage } from "@/pages/LandingAuthPage";
 import { useAuthStore } from "@/stores/authStore";
+import { apiFetch } from "@/lib/api";
 
 describe("AfterClass Frontend", () => {
   beforeEach(() => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
-    useAuthStore.setState({ accessToken: null, refreshToken: null, toasts: [] });
+    useAuthStore.setState({ accessToken: null, refreshToken: null, sessionReady: false, sessionError: null, toasts: [] });
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>
@@ -59,5 +60,22 @@ describe("AfterClass Frontend", () => {
     expect(persisted.state).toEqual({ theme: expect.any(String) });
     useAuthStore.getState().logout();
     expect(useAuthStore.getState().accessToken).toBeNull();
+  });
+
+  it("keeps the signed-in state when an API fetch is interrupted", async () => {
+    useAuthStore.setState({ accessToken: "live-access", refreshToken: "live-refresh", sessionReady: true });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(apiFetch("/api/v1/profile/me")).rejects.toThrow(/check your connection/i);
+    expect(useAuthStore.getState().accessToken).toBe("live-access");
+    expect(useAuthStore.getState().sessionError).toMatch(/session has not been cleared/i);
+  });
+
+  it("preserves a browser session during temporary session-endpoint failure", async () => {
+    useAuthStore.setState({ accessToken: "saved-access", refreshToken: "saved-refresh", sessionReady: false });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await useAuthStore.getState().restoreSession();
+    expect(useAuthStore.getState().accessToken).toBe("saved-access");
+    expect(useAuthStore.getState().sessionReady).toBe(false);
+    expect(useAuthStore.getState().sessionError).toMatch(/Connection interrupted/i);
   });
 });

@@ -296,6 +296,7 @@ class Message(Base):
     send_digest: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     reply_to_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     opening_question: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    profile_context_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     edited_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     withdrawn_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     receipt_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")

@@ -113,15 +113,35 @@ export function App() {
   const token = useAuthStore((state) => state.accessToken);
   const ready = useAuthStore((state) => state.sessionReady);
   const restoreSession = useAuthStore((state) => state.restoreSession);
+  const sessionError = useAuthStore((state) => state.sessionError);
+  const recoverSession = useAuthStore((state) => state.recoverSession);
   const queryClient = useMemo(() => new QueryClient({
     defaultOptions: { queries: { retry: 1, staleTime: 15_000 } },
   }), [token]);
 
   useEffect(() => { void restoreSession(); }, [restoreSession]);
+  useEffect(() => {
+    const recover = () => {
+      if (sessionError && document.visibilityState === "visible" && navigator.onLine) void recoverSession();
+    };
+    window.addEventListener("online", recover);
+    document.addEventListener("visibilitychange", recover);
+    return () => {
+      window.removeEventListener("online", recover);
+      document.removeEventListener("visibilitychange", recover);
+    };
+  }, [recoverSession, sessionError]);
 
-  if (!ready) return <p className="p-6" role="status">Opening AfterClass...</p>;
+  if (!ready) return sessionError
+    ? <main className="m-auto grid max-w-lg gap-4 p-6" role="alert">
+      <p>{sessionError}</p><button className="ac-control min-h-11 rounded-xl px-4" onClick={() => void restoreSession()}>Retry connection</button>
+    </main>
+    : <p className="p-6" role="status">Opening AfterClass...</p>;
   return (
     <QueryClientProvider client={queryClient}>
+      {sessionError && <div className="fixed inset-x-3 top-3 z-[100] mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface)] p-3 shadow-lg" role="status">
+        <span>{sessionError}</span><button className="ac-control min-h-11 shrink-0 rounded-xl px-4" onClick={() => void recoverSession()}>Retry</button>
+      </div>}
       <ToastHost />
       <Routes>
         <Route

@@ -553,6 +553,7 @@ async def delete_message(match_id: int, message_id: MessageID, everyone: bool = 
         message.withdrawn_at = utcnow()
         message.content = ""
         message.opening_question = message.reply_to_id = message.send_digest = None
+        message.profile_context_json = None
         db.query(ChatVoice).filter_by(message_id=message.id).delete()
         db.query(MusicShare).filter_by(message_id=message.id).update(
             {"content": None, "playlist_id": None, "game_seq": None, "expires_at": utcnow()},

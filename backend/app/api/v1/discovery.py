@@ -10,7 +10,7 @@ from app.matching.discovery import (
 )
 from app.matching.engine import compute_compatibility, recommendation_signals
 from app.matching.preferences import allows_dealbreakers, public_attributes
-from app.models import Match, Notification, Profile, Swipe, User, WeeklyPick
+from app.models import Match, Message, Notification, Profile, Swipe, User, WeeklyPick
 from app.models.models import DailyRecommendation
 from app.moderation.guardrails import check_text_safety
 from app.schemas import (
@@ -36,6 +36,7 @@ from app.services.campus_engagement import CAMPUS_TIME, campus_ideas, campus_tim
 from app.security.rate_limit import check_rate_limit
 from app.utils.profile_helpers import discovery_age_range, calculate_age, get_blocked_user_ids, voice_prompt
 from app.websocket.manager import ws_manager
+from uuid import NAMESPACE_URL, uuid5
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
 
@@ -489,6 +490,21 @@ async def swipe_user(
                       compatibility_score=score, is_active=True)
         db.add(match)
         db.flush()
+        # Carry each original compliment into the new chat once. Context is a
+        # reference and is re-authorized against the owner's current profile.
+        for interaction in db.query(Swipe).filter(
+            Swipe.from_user_id.in_((u1, u2)), Swipe.to_user_id.in_((u1, u2)),
+            Swipe.action.in_(POSITIVE_ACTIONS), Swipe.note.is_not(None),
+        ).all():
+            context = None
+            if interaction.liked_item_type in {"photo", "prompt"} and interaction.liked_item_ref:
+                context = {"kind": interaction.liked_item_type, "ref": interaction.liked_item_ref,
+                           "owner_id": interaction.to_user_id}
+            db.add(Message(
+                match_id=match.id, sender_id=interaction.from_user_id, content=interaction.note,
+                message_type="text", client_id=str(uuid5(NAMESPACE_URL, f"afterclass-swipe-note:{interaction.id}")),
+                profile_context_json=context,
+            ))
         notification = Notification(user_id=target.id, type="match", title="New AfterClass match",
                                     body="You have a new mutual match.", link=f"/chat/{match.id}")
     elif notify_note:
@@ -507,6 +523,9 @@ async def swipe_user(
         await push_notification(notification)
     if payload.action in POSITIVE_ACTIONS:
         await ws_manager.send_to_user(target.id, "likes_changed", {})
+    if result.match_id:
+        await ws_manager.send_to_user(current_user.id, "conversation_updated", {"match_id": result.match_id})
+        await ws_manager.send_to_user(target.id, "conversation_updated", {"match_id": result.match_id})
     return result
 
 

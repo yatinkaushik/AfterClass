@@ -62,3 +62,12 @@ Historical captures are retained locally in `docs/screenshots/`. Current browser
 - `05-chat.png`
 - `06-admin.png`
 - `07-mobile-discover.png`
+
+## 5. Physical mobile session and contextual comment regression (12 December 2026)
+
+- Backend: **132 passed**. Includes a fresh two-account registration/verification/onboarding and photo-comment → reciprocal match → chat journey; profile removal makes the referenced media context unavailable without deleting the comment.
+- Vitest: **4 passed**. Confirms session state survives interrupted API and session-restoration requests.
+- Playwright: **80 passed serially and 80 passed with two workers**. Covers visible Profile/Privacy & Safety sign-out, accessible confirmation, server session revocation, session recovery after transient API interruption, and the chat display for an original contextual prompt comment.
+- TypeScript and production build: passed.
+- Fresh Alembic upgrade to `c2d6a8f11740`: passed.
+- These are isolated automated tests, not a physical-device verification. The user must retest the LAN deployment after its backend and frontend are restarted.

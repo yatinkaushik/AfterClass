@@ -443,6 +443,13 @@ class MessageQuote(BaseModel):
     message_type: str | None = None
 
 
+class ProfileMessageContext(BaseModel):
+    kind: Literal["photo", "prompt"]
+    label: str
+    image_url: str | None = None
+    unavailable: bool = False
+
+
 class MessageOut(BaseModel):
     client_id: str | None = None
     id: int
@@ -459,6 +466,7 @@ class MessageOut(BaseModel):
     reply: MessageQuote | None = None
     opening_question: str | None = None
     moment_context: MomentContext | None = None
+    profile_context: ProfileMessageContext | None = None
     music: dict | None = None
     reactions: dict[str, int] = Field(default_factory=dict)
     my_reaction: str | None = None

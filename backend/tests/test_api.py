@@ -1,6 +1,7 @@
 import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
@@ -500,7 +501,12 @@ def test_onboarding_progress_session_and_discovery_gate(client: TestClient):
     token = verified.json()["access_token"]
     assert "HttpOnly" in verified.headers["set-cookie"]
     assert "SameSite=strict" in verified.headers["set-cookie"]
-    assert client.get("/api/v1/auth/session").json()["access_token"] == token
+    from app.security.jwt import decode_token
+    restored_session = client.get("/api/v1/auth/session").json()
+    assert restored_session["access_token"] and restored_session["refresh_token"]
+    assert decode_token(restored_session["access_token"])["sid"] == decode_token(token)["sid"]
+    assert client.get("/api/v1/profile/me", headers={
+        "Authorization": f"Bearer {restored_session['access_token']}"}).status_code == 200
     assert client.get("/api/v1/profile/me").status_code == 401
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -548,7 +554,8 @@ def test_onboarding_progress_session_and_discovery_gate(client: TestClient):
     assert "birth_date" not in discovered
 
     fresh = _login(client, email, "SampleOnly2026")
-    assert client.get("/api/v1/auth/session").json()["access_token"] == fresh["Authorization"].split(" ")[1]
+    refreshed = client.get("/api/v1/auth/session").json()
+    assert decode_token(refreshed["access_token"])["sid"] == decode_token(fresh["Authorization"].split(" ")[1])["sid"]
     assert client.post("/api/v1/auth/logout").status_code == 200
     assert client.get("/api/v1/auth/session").json()["access_token"] is None
     assert client.get("/api/v1/profile/me", headers=fresh).status_code == 401
@@ -788,7 +795,13 @@ def test_likes_read_accept_pass_and_notifications(client: TestClient):
     match_card = cards("matched", aarav)["ananya.ece"]
     assert match_card["match_id"] == match_id and match_card["liked_you_note"] == note["liked_you_note"]
     chat = f"/api/v1/matches/{match_id}/messages"
-    assert client.get(chat, headers=aarav).json() == []
+    initial = client.get(chat, headers=aarav).json()
+    assert len(initial) == 1
+    assert initial[0]["content"] == note["liked_you_note"]
+    assert initial[0]["sender_id"] == client.get("/api/v1/profile/me", headers=ananya).json()["user_id"]
+    assert initial[0]["profile_context"] == {
+        "kind": "prompt", "label": "My ideal AfterClass evening on campus", "image_url": None, "unavailable": False,
+    }
     assert client.get(chat, headers=rohan).status_code == 404
     assert client.delete(f"{endpoint}/likes-sent/{note['user_id']}", headers=aarav).status_code == 409
     notifications = client.get("/api/v1/notifications", headers=ananya).json()
@@ -844,6 +857,91 @@ def test_like_item_validation_compliments_withdraw_and_deleted_accounts(client: 
     assert client.delete("/api/v1/profile/me", headers=kabir).status_code == 204
     assert client.get(f"{endpoint}/likes-sent", headers=rohan).json() == []
     assert send(recipient["user_id"]).status_code == 404
+
+
+def test_photo_compliment_moves_into_chat_and_context_revokes_when_photo_is_removed(client: TestClient):
+    nonce = uuid4().hex[:10]
+
+    def fresh_student(role: str, gender: str, interested_in: str) -> dict[str, str]:
+        handle = f"mobile.{role}.{nonce}"
+        email = f"{handle}@srmist.edu.in"
+        response = client.post("/api/v1/auth/register", json={
+            "email": email, "password": "Synthetic-test-password-2026", "display_name": f"Mobile {role.title()}",
+            "handle": handle, "campus_slug": "srm-ktr", "birth_date": "2002-04-12",
+            "age_confirmed_18_plus": True, "gender": gender,
+        })
+        assert response.status_code == 201
+        code = client.get("/api/v1/auth/dev-outbox", params={"email": email}).json()[0]["code"]
+        verified = client.post("/api/v1/auth/verify", json={"email": email, "code": code})
+        assert verified.status_code == 200
+        headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
+        for step, fields in (
+            (1, {"adult_acknowledged": True}),
+            (2, {"display_name": f"Mobile {role.title()}", "department": f"Synthetic {role.title()}",
+                 "graduation_year": 2027, "gender": gender}),
+            (3, {"interested_in": [interested_in], "intent": "dating"}),
+            (4, {}), (5, {"bio": "A fictional account used only by an isolated automated test."}),
+            (6, {}), (7, {}),
+        ):
+            saved = client.put("/api/v1/profile/onboarding", headers=headers,
+                               json={"step": step, "advance": True, **fields})
+            assert saved.status_code == 200, saved.text
+        return headers
+
+    sender = fresh_student("sender", "woman", "man")
+    owner = fresh_student("owner", "man", "woman")
+    sender_id = client.get("/api/v1/profile/me", headers=sender).json()["user_id"]
+    image = io.BytesIO()
+    Image.new("RGB", (640, 800), color=(170, 120, 130)).save(image, format="PNG")
+    uploaded = client.post("/api/v1/profile/photos", headers=owner,
+                           files={"file": ("fictional-test.png", image.getvalue(), "image/png")})
+    assert uploaded.status_code == 200
+    owned = uploaded.json()
+    photo = owned["photos"][0]
+    first = client.post("/api/v1/discovery/swipe", headers=sender, json={
+        "target_user_id": owned["user_id"], "action": "like", "note": "That campus photo made me smile.",
+        "liked_item_type": "photo", "liked_item_ref": photo["id"],
+    })
+    assert first.status_code == 200
+    assert client.get("/api/v1/matches").status_code == 401
+    reciprocal = client.post("/api/v1/discovery/swipe", headers=owner, json={
+        "target_user_id": sender_id, "action": "like",
+    })
+    assert reciprocal.status_code == 200 and reciprocal.json()["new_match"]
+    match_id = reciprocal.json()["match_id"]
+    chat_path = f"/api/v1/matches/{match_id}/messages"
+    sent = client.get(chat_path, headers=sender).json()
+    assert len(sent) == 1 and sent[0]["content"] == "That campus photo made me smile."
+    assert sent[0]["profile_context"] == {
+        "kind": "photo", "label": "Photo they liked", "image_url": photo["thumb_url"], "unavailable": False,
+    }
+    received = client.get(chat_path, headers=owner).json()
+    assert received[0]["sender_id"] == sender_id
+    assert received[0]["content"] == sent[0]["content"]
+    removed = client.delete(f"/api/v1/profile/photos/{photo['id']}", headers=owner)
+    assert removed.status_code == 200
+    after_removal = client.get(chat_path, headers=sender).json()[0]
+    assert after_removal["content"] == sent[0]["content"]
+    assert after_removal["profile_context"] == {
+        "kind": "photo", "label": "Profile content unavailable", "image_url": None, "unavailable": True,
+    }
+
+
+def test_browser_refresh_cookie_recovers_access_and_logout_revokes_session(client: TestClient):
+    login = client.post("/api/v1/auth/login", json={
+        "email": "rohan.ai@demo.afterclass.example", "password": DEMO_PASSWORD,
+    })
+    assert login.status_code == 200
+    access = login.json()["access_token"]
+    assert "afterclass_session" in client.cookies and "afterclass_refresh" in client.cookies
+    client.cookies.set("afterclass_session", "expired-access-token", path="/api/v1/auth")
+    restored = client.get("/api/v1/auth/session")
+    assert restored.status_code == 200 and restored.json()["access_token"]
+    recovered_access = restored.json()["access_token"]
+    assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {recovered_access}"}).status_code == 200
+    assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {recovered_access}"}).status_code == 200
+    assert client.get("/api/v1/auth/session").json()["access_token"] is None
+    assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {recovered_access}"}).status_code == 401
 
 
 def test_likes_exclude_ineligible_campus_and_profiles(client: TestClient):

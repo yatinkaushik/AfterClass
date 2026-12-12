@@ -131,6 +131,28 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
     voices = dict(db.query(ChatVoice.message_id, ChatVoice.duration_ms).filter(
         ChatVoice.message_id.in_(ids), ChatVoice.expires_at > now,
     )) if any(row.message_type == "voice" and not row.withdrawn_at for row in items) else {}
+    profile_contexts = {}
+    context_rows = [(row.id, row.profile_context_json) for row in items
+                    if row.profile_context_json and not row.withdrawn_at]
+    allowed_owners = {viewer.id, partner.user_id}
+    owner_ids = {context.get("owner_id") for _, context in context_rows
+                 if isinstance(context, dict) and context.get("owner_id") in allowed_owners}
+    profiles = {profile.user_id: profile for profile in db.query(Profile).filter(Profile.user_id.in_(owner_ids))} if owner_ids else {}
+    for message_id, context in context_rows:
+        if not isinstance(context, dict) or context.get("kind") not in {"photo", "prompt"}:
+            continue
+        owner = profiles.get(context.get("owner_id"))
+        label, image_url, unavailable = "Profile content unavailable", None, True
+        if owner and context["kind"] == "photo":
+            photo = next((item for item in owner.photos_json or [] if item.get("id") == context.get("ref")), None)
+            if photo:
+                label, image_url, unavailable = "Photo they liked", photo.get("thumb_url") or photo.get("url"), False
+        elif owner and context["kind"] == "prompt":
+            prompt = next((item for item in owner.prompts_json or [] if item.get("question") == context.get("ref")), None)
+            if prompt:
+                label, unavailable = prompt.get("question", "Profile prompt"), False
+        profile_contexts[message_id] = {"kind": context["kind"], "label": label,
+                                        "image_url": image_url, "unavailable": unavailable}
     reactions = {}
     mine_reacted = {}
     for message_id, user_id, emoji in db.query(MessageReaction.message_id, MessageReaction.user_id, MessageReaction.emoji).filter(
@@ -161,6 +183,7 @@ def message_outputs(db: Session, items: list[Message], viewer: User, partner: Pr
             and viewer.profile.show_read_receipts and partner.show_read_receipts,
             reply=quote, opening_question=None if withdrawn else row.opening_question,
             moment_context=contexts.get(row.id),
+            profile_context=profile_contexts.get(row.id),
             music=music.get(row.id),
             duration_ms=duration, voice_url=f"/uploads/chat-voice/{row.match_id}/{row.id}" if duration else None,
             reactions=reactions.get(row.id, {}), my_reaction=mine_reacted.get(row.id),

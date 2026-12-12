@@ -207,10 +207,12 @@ export interface ActivityItem {
 }
 
 export type MomentContext = { id: string | null; expires_at: string | null };
+export type ProfileMessageContext = { kind: "photo" | "prompt"; label: string; image_url: string | null; unavailable: boolean };
 
 export interface MessageItem {
   music?: MusicAttachment | null;
   moment_context?: MomentContext | null;
+  profile_context?: ProfileMessageContext | null;
   client_id: string | null;
   id: number;
   match_id: number;

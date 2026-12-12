@@ -66,6 +66,12 @@ export function ConversationMessage({ message, myId, partner, status, onActions,
       {message.opening_question && <blockquote className="chat-quote">
         <strong>Opening Move</strong> {message.opening_question}
       </blockquote>}
+      {message.profile_context && <div className="chat-quote profile-comment-context">
+        <strong>{message.profile_context.unavailable ? "Profile content unavailable" : `Comment on ${message.profile_context.kind}`}</strong>
+        {!message.profile_context.unavailable && <p>{message.profile_context.label}</p>}
+        {message.profile_context.image_url && <img loading="lazy" src={message.profile_context.image_url}
+          alt="The profile photo this comment refers to" onError={(event) => { event.currentTarget.hidden = true; }} />}
+      </div>}
       {message.moment_context && <MomentContextLink context={message.moment_context} />}
       {message.music && <MusicCard music={message.music} match={message.match_id} messageId={message.id} />}
       {message.message_type === "voice"
