@@ -134,4 +134,42 @@ test("register, verify, sign in and recover a password against the local API", a
   await page.getByLabel("Password", { exact: true }).fill(newPassword);
   await page.getByRole("button", { name: "Sign in to AfterClass" }).click();
   await expect(page).toHaveURL(/\/onboarding$/);
+
+  // Complete the new-account path, visit the core mobile destinations, and
+  // prove the same verified credentials work after a real sign-out.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (let step = 1; step <= 6; step++) {
+    if (step === 1) await page.getByLabel("I am 18 or older and a current student.").check();
+    const action = step === 5 ? "Add these later" : "Continue";
+    await page.getByRole("button", { name: action, exact: true }).click();
+    await expect(page.getByText(`Step ${step + 1} of 7`)).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Enter Discovery", exact: true }).click();
+  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+
+  const mobileNavigation = page.locator(".ac-bottom-nav");
+  await mobileNavigation.getByRole("link", { name: "Profile", exact: true }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole("heading", { name: "Your profile", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+  await page.getByLabel("Bio", { exact: true }).fill("A fictional mobile onboarding regression profile.");
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
+  await expect(page.locator("p").getByText("A fictional mobile onboarding regression profile.")).toBeVisible();
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole("heading", { name: "Your profile", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Privacy & safety", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  login = await openLogin(page);
+  await login.getByLabel("Institutional email").fill(email);
+  await login.getByLabel("Password", { exact: true }).fill(newPassword);
+  await login.getByRole("button", { name: "Sign in to AfterClass" }).click();
+  await expect(page).toHaveURL(/\/discover$/);
+  await page.reload();
+  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
 });
